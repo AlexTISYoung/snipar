@@ -177,3 +177,79 @@ information calculation with a linear number of score evaluations. The R
 suite compares those calculations with independent finite-difference oracles
 for interior and boundary fits. See the `lme4 performance guide
 <https://cran.r-project.org/web/packages/lme4/vignettes/lmerperf.html>`_.
+
+Exact-output optimization of the family pipeline
+-------------------------------------------------
+
+The baseline is ``4a374b5``. This comparison uses the phased and unphased
+chromosome 22 panels in `SIBLING_IBD_EVALUATION.rst <SIBLING_IBD_EVALUATION.rst>`_.
+Candidate changes were benchmarked independently before combining them.
+All comparisons use the same seed, marker filters, thresholds, and thread
+limits. This follows the isolated experiments and exact output gates in
+`auto-optimize <https://github.com/jmschrei/auto-optimize>`_.
+
+* Packed BGEN decoding combines validation, sample selection, bit extraction,
+  and probability lookup in a compiled loop. On 29,021 markers with one
+  thread, the warm read fell from 0.546 to 0.169 s for 92 of 740 samples and
+  from 0.695 to 0.263 s for all 740 samples. The returned float32 bit patterns
+  matched exactly.
+* Phased IBD emissions use scalars for the four haplotype comparisons.
+  The labeled decoder uses log emission weights directly. On four
+  28,413-marker pairs per group, the collapsed decoder took 44.1% less
+  time with zero genotyped parents, 25.6% less with one, and 25.5% less
+  with two. Hard paths, IBD-count marginals, full state marginals, and
+  switch posteriors matched bitwise across all 120 pairs.
+* Packed LD uses three population counts per dosage product and caches
+  centered variances when samples are fully called. The cache uses eight
+  bytes per retained marker. On 29,021 markers, the kernel took 5.2% less
+  time with 240 complete rows and two threads, and 7.0% less with 1,000
+  complete rows and four threads. Timings with 0.5% missing calls were
+  within run-to-run variation. LD scores matched bitwise in each case.
+
+To reproduce the full command comparison, use two compiled checkouts or
+unpacked wheels in the same Python environment. The phased BGEN arm uses
+the prepared Beagle BGEN files from ``benchmark_ibd_imputation.py run``.
+
+.. code-block:: sh
+
+   python benchmarks/compare_family_pipeline.py /path/to/evaluation \
+       /path/to/baseline /path/to/candidate /tmp/family-comparison --rounds 3
+
+The runner alternates warm timed invocations. It compares the set of
+output files, the decompressed bytes of gzipped outputs, and the shape,
+dtype, and bits of HDF5 datasets and attributes. It keeps the warm-up
+outputs and records each run's arguments, timings, and digests.
+
+The following medians are from three paired warm runs per workload on
+Apple Silicon with Python 3.12 and two threads. All three workflows infer
+IBD, write the hard calls and marginals, and impute parents. The VCF workflow
+also exports parent-of-origin haplotypes. Every measured output passed
+the exact comparison.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Workload
+     - Baseline seconds
+     - Optimized seconds
+     - Baseline RSS (MiB)
+     - Optimized RSS (MiB)
+   * - Phased VCF, 120 sibling pairs
+     - 12.455
+     - 10.470
+     - 587.0
+     - 589.8
+   * - Phased BGEN, 1,200 sibling pairs
+     - 48.437
+     - 42.550
+     - 633.0
+     - 600.5
+   * - Unphased BED, 120 sibling pairs
+     - 4.491
+     - 4.543
+     - 473.7
+     - 493.8
+
+The phased runs took 15.9% and 12.2% less elapsed time, respectively. BED
+timings overlapped across the trials. RSS is the sampled peak of the
+command process.

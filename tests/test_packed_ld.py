@@ -40,3 +40,19 @@ def test_equal_called_counts_can_have_different_missingness_patterns():
     pack_ld_hardcalls(calls, packed)
     positions = np.array([.1, .2, .3])
     np.testing.assert_array_equal(compute_ld_scores_packed(packed, positions), compute_ld_scores(calls, positions))
+
+
+def test_cached_variance_with_complete_and_partial_called_sets():
+    calls = np.random.default_rng(781).integers(0, 3, (130, 29), dtype=np.int8)
+    calls[:, 0] = 2
+    calls[:, 1] = 1
+    calls[[2, 67, 129], :] = -127
+    calls[3, 5::3] = -127
+    calls[4, 6::3] = -127
+    packed = np.empty((29, 3, 3), dtype=np.uint64)
+    pack_ld_hardcalls(calls, packed)
+
+    positions = np.repeat(np.arange(15) / 10, 2)[:29]
+    expected = compute_ld_scores(calls, positions, .4)
+    actual = compute_ld_scores_packed(packed, positions, .4)
+    np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))

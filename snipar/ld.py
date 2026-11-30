@@ -53,6 +53,11 @@ def _r2_from_moments(n, x, y, xx, yy, xy):
     vy = yy - y*y/n
     if vx <= eps*xx or vy <= eps*yy:
         return 0.0
+    return _r2_from_variances(n, x, y, vx, vy, xy)
+
+
+@njit(cache=True, inline='always')
+def _r2_from_variances(n, x, y, vx, vy, xy):
     cov = xy - x*y/n
     r2 = min(1.0, cov*cov / (vx*vy))
     return r2 - (1.0 - r2) / (n - 2)
@@ -121,18 +126,25 @@ def _packed_moments(packed, columns):
 
 @njit(cache=True, inline='always')
 def _packed_product(x1, x2, y1, y2):
-    # g = I[g >= 1] + I[g == 2]. Missing genotypes have both bits clear.
-    return _popcount(x1 & y1) + _popcount(x1 & y2) + _popcount(x2 & y1) + _popcount(x2 & y2)
+    # Products 1, 2 and 4 contribute to the first mask; 2 and 4 also
+    # contribute to the second; 4 needs two more copies.
+    return (_popcount(x1 & y1) + _popcount((x1 & y2) | (x2 & y1))
+            + 2 * _popcount(x2 & y2))
 
 
 @njit(cache=True, inline='always')
-def _packed_r2(first, second, first_moments, second_moments, ever_called):
+def _packed_r2(first, second, first_moments, second_moments, ever_called, vx=None, vy=None):
     xy = 0
     # When both sets have the size of their union across all markers, both
     # markers have identical called sets. Reuse their centered input moments.
     if first_moments[0] == ever_called and second_moments[0] == ever_called:
+        if vx is not None and vy is not None and (vx == 0. or vy == 0.):
+            return 0.0
         for word in range(first.shape[1]):
             xy += _packed_product(first[1, word], first[2, word], second[1, word], second[2, word])
+        if vx is not None and vy is not None:
+            return _r2_from_variances(ever_called, np.float64(first_moments[1]), np.float64(second_moments[1]),
+                                      vx, vy, np.float64(xy))
         return _r2_from_moments(ever_called, np.float64(first_moments[1]), np.float64(second_moments[1]),
                                 np.float64(first_moments[2]), np.float64(second_moments[2]), np.float64(xy))
 
@@ -151,24 +163,42 @@ def _packed_r2(first, second, first_moments, second_moments, ever_called):
                             np.float64(x1 + 3*x2), np.float64(y1 + 3*y2), np.float64(xy))
 
 
+@njit(cache=True)
+def _packed_variances(moments, ever_called):
+    """Cache the variance used when a marker covers the full called sample set."""
+    variances = np.zeros(len(moments))
+    if ever_called >= 3:
+        eps = 4 * np.finfo(np.float64).eps * ever_called
+        for i in range(len(moments)):
+            if moments[i, 0] == ever_called:
+                x = np.float64(moments[i, 1])
+                xx = np.float64(moments[i, 2])
+                variance = xx - x*x/ever_called
+                if variance > eps*xx:
+                    variances[i] = variance
+    return variances
+
+
 @njit(cache=True, parallel=True)
 def compute_ld_scores_packed(packed, map, max_dist=1, columns=None):
     """Compute LD scores for packed hard calls in increasing genetic-map order."""
     if columns is None:
         columns = np.arange(packed.shape[0])
     moments, ever_called = _packed_moments(packed, columns)
+    variances = _packed_variances(moments, ever_called)
     scores = np.ones(len(columns), dtype=np.float64)
     for i in prange(len(columns)):
         first, first_moments = packed[columns[i]], moments[i]
+        vx = variances[i]
         score = 1.0
         for j in range(i - 1, -1, -1):
             if map[i] - map[j] >= max_dist:
                 break
-            score += _packed_r2(first, packed[columns[j]], first_moments, moments[j], ever_called)
+            score += _packed_r2(first, packed[columns[j]], first_moments, moments[j], ever_called, vx, variances[j])
         for j in range(i + 1, len(columns)):
             if map[j] - map[i] >= max_dist:
                 break
-            score += _packed_r2(first, packed[columns[j]], first_moments, moments[j], ever_called)
+            score += _packed_r2(first, packed[columns[j]], first_moments, moments[j], ever_called, vx, variances[j])
         scores[i] = score
     return scores
 

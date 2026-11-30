@@ -76,31 +76,33 @@ def _allele_likelihood(observed, allele, error):
     return 1 - error if observed == allele else error
 
 
+@njit(cache=True, inline="always")
+def _haplotype_emission(first, second, f, q, first_error, second_error):
+    first0 = _allele_likelihood(first, 0, first_error)
+    first1 = _allele_likelihood(first, 1, first_error)
+    second0 = _allele_likelihood(second, 0, second_error)
+    second1 = _allele_likelihood(second, 1, second_error)
+    shared = q * first0 * second0 + f * first1 * second1
+    independent = (q * first0 + f * first1) * (q * second0 + f * second1)
+    return shared, independent
+
+
 @njit(cache=True)
-def _emissions(phase, f, errors, weight, likelihood, log_likelihood):
+def _emissions(phase, f, errors, weight, likelihood, log_likelihood, linear=True):
     if weight == 0:
         likelihood[:] = 1
         log_likelihood[:] = 0
         return True
-    l1, l2 = np.empty((2, 2)), np.empty((2, 2))
-    for hap in range(2):
-        for allele in range(2):
-            l1[hap, allele] = _allele_likelihood(phase[0, hap], allele, errors[0])
-            l2[hap, allele] = _allele_likelihood(phase[1, hap], allele, errors[1])
     q = 1 - f
     maximum = 0.
     for c in range(2):
-        shared, independent = np.empty(2), np.empty(2)
-        for hap in range(2):
-            other = hap ^ c
-            shared[hap] = q * l1[hap, 0] * l2[other, 0] + f * l1[hap, 1] * l2[other, 1]
-            independent[hap] = ((q * l1[hap, 0] + f * l1[hap, 1]) *
-                                (q * l2[other, 0] + f * l2[other, 1]))
+        shared0, independent0 = _haplotype_emission(phase[0, 0], phase[1, c], f, q, errors[0], errors[1])
+        shared1, independent1 = _haplotype_emission(phase[0, 1], phase[1, 1 ^ c], f, q, errors[0], errors[1])
         for u0 in range(2):
             for u1 in range(2):
                 state = 4 * c + 2 * u0 + u1
-                p0 = shared[0] if u0 else independent[0]
-                p1 = shared[1] if u1 else independent[1]
+                p0 = shared0 if u0 else independent0
+                p1 = shared1 if u1 else independent1
                 likelihood[state] = p0 * p1
                 maximum = max(maximum, likelihood[state])
     if maximum == 0:
@@ -110,14 +112,15 @@ def _emissions(phase, f, errors, weight, likelihood, log_likelihood):
         probability = likelihood[state]
         log_p = weight * (np.log(probability) - normalizer) if probability > 0 else -np.inf
         log_likelihood[state] = log_p
-        likelihood[state] = np.exp(log_p)
+        if linear:
+            likelihood[state] = np.exp(log_p)
     return True
 
 
 @njit(cache=True)
 def _labeled_emissions(phase, f, errors, weight, origins, copies, other_copies, origin_errors, copy_errors,
                        log_likelihood, pair_likelihood, pair_log_likelihood):
-    if not _emissions(phase, f, errors, weight, pair_likelihood, pair_log_likelihood):
+    if not _emissions(phase, f, errors, weight, pair_likelihood, pair_log_likelihood, linear=False):
         return False
     first, second = origins
     a, b = origin_errors

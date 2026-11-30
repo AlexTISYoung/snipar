@@ -182,6 +182,52 @@ def test_packed_bgen_subset_matches_full_decoder(tmp_path, monkeypatch, compress
     assert all(value == packed_expected for value in used)
 
 
+@pytest.mark.parametrize('bits,phased', [(1, False), (1, True), (8, True)])
+def test_dense_packed_decoder_preserves_probability_bits(tmp_path, monkeypatch, bits, phased):
+    from snipar import bgen_packed
+    from snipar.read.bgen import _first_allele_dosage, read_diploid_probabilities, read_hard_calls
+
+    pytest.importorskip('bgen_reader')
+    count = 257
+    rng = np.random.default_rng(2026)
+    records = []
+    maximum = (1 << bits) - 1
+    for row in range(18):
+        first = rng.integers(maximum + 1, size=count)
+        second = rng.integers(maximum + 1 if phased else maximum + 1 - first, size=count)
+        missing = (np.arange(count) + row) % 7 == 0
+        states = np.column_stack((first, second))
+        states[missing] = 0
+        records.append((phased, np.where(missing, 130, 2), states.ravel()))
+    filename = tmp_path / 'dense.bgen'
+    _write_bgen(filename, [f'sample{i}' for i in range(count)], records, bits=bits)
+    rows = np.r_[np.arange(count - 1, -1, -1), -1, 0]
+    columns = np.r_[np.arange(17, -1, -1), 0, -2]
+    original_read = bgen_packed.PackedBgenSubset.read
+    used = []
+
+    def track_read(self, offset):
+        result = original_read(self, offset)
+        used.append(result is not None)
+        return result
+
+    def read(reader):
+        return (read_diploid_probabilities(reader, rows, columns, phased, num_threads=2),
+                _first_allele_dosage(reader, rows, columns, num_threads=2),
+                read_hard_calls(reader, rows, columns, phased, nan_integer, num_threads=2))
+
+    with open_bgen(filename) as reader:
+        with monkeypatch.context() as reference:
+            reference.setattr(bgen_packed.PackedBgenSubset, 'from_stream', lambda *args, **kwargs: None)
+            expected_prob, expected_dose, expected_calls = read(reader)
+        monkeypatch.setattr(bgen_packed.PackedBgenSubset, 'read', track_read)
+        prob, dose, calls = read(reader)
+    assert any(used) == (bits == 1)
+    np.testing.assert_array_equal(prob.view(np.uint32), expected_prob.view(np.uint32))
+    np.testing.assert_array_equal(dose.view(np.uint32), expected_dose.view(np.uint32))
+    np.testing.assert_array_equal(calls, expected_calls)
+
+
 @pytest.fixture
 def unphased_bgen(tmp_path):
     filename = tmp_path / "calls.bgen"

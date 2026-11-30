@@ -149,7 +149,10 @@ def _legacy_diploid(reader, samples, n_samples, variants, num_threads, store):
     if np.any(alleles != 2):
         raise ValueError('Expected diploid, biallelic BGEN genotypes')
     count = len(reader.samples)
-    selected = subset_samples(samples, count, n_samples)
+    dense = n_samples > count // 4
+    # Long reads can amortize a layout probe. One-bit calls from VCF
+    # conversion decode efficiently even when most samples are used.
+    selected = subset_samples(samples, count, n_samples, allow_dense=len(offsets) >= 16)
     all_selected = slice(None)
 
     def fill(start, stop):
@@ -157,7 +160,7 @@ def _legacy_diploid(reader, samples, n_samples, variants, num_threads, store):
             packed = None
             if selected is not None:
                 stream = contexts.enter_context(open(reader._filepath, 'rb'))
-                packed = PackedBgenSubset.from_stream(stream, count, selected)
+                packed = PackedBgenSubset.from_stream(stream, count, selected, one_bit_only=dense)
             source = None
             for column in range(start, stop):
                 offset = int(offsets[column])

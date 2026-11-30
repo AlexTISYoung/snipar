@@ -6,6 +6,7 @@ import struct
 import sys
 import zlib
 
+from numba import njit
 import numpy as np
 
 _ZSTD_ERROR = zlib.error
@@ -46,9 +47,9 @@ _UINT32 = struct.Struct('<I')
 _NATIVE_PHASED_8 = platform.machine().lower() not in ('amd64', 'x86_64')
 
 
-def subset_samples(samples, count, selected_count, *, minimum_count=256):
+def subset_samples(samples, count, selected_count, *, minimum_count=256, allow_dense=False):
     """Choose the packed path only when it can avoid substantial decoding work."""
-    if count < minimum_count or not 0 < selected_count <= count // 4:
+    if count < minimum_count or selected_count <= 0 or (not allow_dense and selected_count > count // 4):
         return None
     if isinstance(samples, slice):
         return np.arange(*samples.indices(count), dtype=np.intp)
@@ -74,11 +75,49 @@ def _probability_table(bits, native):
     return probabilities
 
 
+@njit(cache=True, nogil=True)
+def _decode_probabilities(data, samples, count, bits, phased, table):
+    """Decode and validate the selected genotypes in one pass."""
+    result = np.empty((len(samples), 4 if phased else 3), dtype=np.float32)
+    start = count + 10
+    maximum = (1 << bits) - 1
+    for row, sample in enumerate(samples):
+        ploidy = data[8 + sample]
+        if (ploidy & 127) != 2:
+            return None
+        bit_offset = 2 * bits * sample
+        offset = start + (bit_offset >> 3)
+        if bits < 8:
+            word = np.int64(data[offset])
+            shift = bit_offset & 7
+            first = (word >> shift) & maximum
+            second = (word >> (shift + bits)) & maximum
+        elif bits == 8:
+            first, second = np.int64(data[offset]), np.int64(data[offset + 1])
+        else:
+            first = np.int64(data[offset]) | (np.int64(data[offset + 1]) << 8)
+            second = np.int64(data[offset + 2]) | (np.int64(data[offset + 3]) << 8)
+        if not phased and first + second > maximum:
+            return None
+        if ploidy == 130:
+            result[row, :] = np.nan
+        elif phased:
+            result[row, 0] = table[first]
+            result[row, 1] = table[maximum - first]
+            result[row, 2] = table[second]
+            result[row, 3] = table[maximum - second]
+        else:
+            result[row, 0] = table[first]
+            result[row, 1] = table[second]
+            result[row, 2] = table[maximum - first - second]
+    return result
+
+
 class PackedBgenSubset:
     """Read fixed-width states for the requested diploid samples from each block."""
 
     @classmethod
-    def from_stream(cls, stream, count, samples, *, native=False, native_table=False):
+    def from_stream(cls, stream, count, samples, *, native=False, native_table=False, one_bit_only=False):
         # The layout and compression flags are the final word of the file header.
         stream.seek(4)
         length_bytes = stream.read(4)
@@ -97,15 +136,16 @@ class PackedBgenSubset:
             return None
         if compression == 2 and _zstd_decompress is None:
             return None
-        return cls(stream, count, samples, compression, native, native_table)
+        return cls(stream, count, samples, compression, native, native_table, one_bit_only)
 
-    def __init__(self, stream, count, samples, compression, native, native_table):
+    def __init__(self, stream, count, samples, compression, native, native_table, one_bit_only=False):
         self.stream = stream
         self.count = count
         self.samples = samples
         self.compression = compression
         self.native = native
         self.native_table = native_table
+        self.one_bit_only = one_bit_only
         self.active = True
         self.minimum_length = 10 + count + (count + 3) // 4
         self.maximum_length = 10 + 5 * count
@@ -155,7 +195,7 @@ class PackedBgenSubset:
         if data is None or _BLOCK_HEADER.unpack_from(data) != (self.count, 2, 2, 2):
             return None
         phased, bits = data[self.count + 8:self.count + 10]
-        if phased not in (0, 1) or bits not in (1, 2, 4, 8, 16):
+        if phased not in (0, 1) or bits not in (1, 2, 4, 8, 16) or (self.one_bit_only and bits != 1):
             return None
         if self.native and bits != 1 and not (bits == 8 and self.native_table and
                                               (not phased or _NATIVE_PHASED_8)):
@@ -163,33 +203,7 @@ class PackedBgenSubset:
         if len(data) != self.count + 10 + (2 * self.count * bits + 7) // 8:
             return None
 
-        ploidy = np.frombuffer(data, np.uint8, self.count, 8)[self.samples]
-        if np.any((ploidy & 127) != 2):
-            return None
-        start = self.count + 10
-        maximum = (1 << bits) - 1
-        if bits < 8:
-            sample_bits = 2 * bits * self.samples
-            packed = np.frombuffer(data, np.uint8, offset=start)[sample_bits // 8]
-            shifts = sample_bits % 8
-            first = (packed >> shifts) & maximum
-            second = (packed >> (shifts + bits)) & maximum
-        else:
-            dtype = np.uint8 if bits == 8 else '<u2'
-            states = np.frombuffer(data, dtype, offset=start).reshape(self.count, 2)[self.samples]
-            first, second = states.T
         table = _probability_table(bits, self.native)
-        result = np.empty((len(self.samples), 4 if phased else 3), dtype=np.float32)
-        result[:, 0] = table[first]
-        if phased:
-            result[:, 1] = table[maximum - first]
-            result[:, 2] = table[second]
-            result[:, 3] = table[maximum - second]
-        else:
-            result[:, 1] = table[second]
-            remaining = maximum - first.astype(np.int32) - second
-            if np.any(remaining < 0):
-                return None
-            result[:, 2] = table[remaining]
-        result[ploidy == 130] = np.nan
-        return result, bool(phased)
+        result = _decode_probabilities(np.frombuffer(data, np.uint8), self.samples, self.count, bits,
+                                       bool(phased), table)
+        return None if result is None else (result, bool(phased))
