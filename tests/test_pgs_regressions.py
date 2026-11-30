@@ -174,3 +174,44 @@ def test_batched_pgs_skips_weighted_snp_absent_from_imputed_genotypes(tmp_path):
     np.testing.assert_allclose(batches.gts, all_scores.gts)
     np.testing.assert_allclose(all_scores.gts,
                                [[0., 0., 2.], [0., 0., 2.]])
+
+
+def test_grandparent_scores_keep_copy_and_scalar_imputation_bits():
+    ids = np.array(['first', 'father', 'second', 'third', 'other'])
+    scores = np.ma.array(
+        [[.1, .21, .32], [.5, 1.3, 1.6], [2.5, -2.6, -.65], [.22, .43, 1.19], [.2, 1.7, -1.3]],
+        mask=[[0, 0, 0], [0, 1, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]],
+        dtype=np.float32,
+    )
+    pedigree = np.array([
+        ['f0', 'first', 'other', 'other'],
+        ['f1', 'father', 'missing', 'missing'],
+        ['f2', 'second', 'missing', 'father'],
+        ['f3', 'third', 'missing', 'missing'],
+        ['f4', 'other', 'missing', 'missing'],
+        ['f0', 'first', 'father', 'missing'],
+    ])
+    array = pgs.pgarray(scores, ids, np.array(['proband', 'paternal', 'maternal']),
+                        par_status=np.array([[0, 0], [1, 1], [0, 0], [0, 0], [1, 1]]), ped=pedigree)
+    r = np.float64(.3173)
+    means = np.mean(scores[[0, 2, 3], :], axis=0)
+
+    def impute(index, column):
+        return means[column] + (1 + r) * (scores[index, column] - means[column]) / 2.0
+
+    expected = np.full((len(ids), 4), np.nan)
+    expected[0, :2] = scores[1, 1:3]
+    expected[0, 2:] = impute(0, 2)
+    expected[2, :2] = impute(2, 1)
+    expected[2, 2:] = scores[1, 1:3]
+    expected[3, :2] = impute(3, 1)
+    expected[3, 2:] = impute(3, 2)
+
+    rows = array.compute_grandpar(r)
+
+    np.testing.assert_array_equal(rows, pedigree[[5, 2, 3]])
+    np.testing.assert_array_equal(array.sid[-4:], ['gpp', 'gmp', 'gpm', 'gmm'])
+    actual = array.gts[:, 3:]
+    np.testing.assert_array_equal(actual.mask, np.isnan(expected))
+    assert actual.dtype == expected.dtype
+    assert actual.data.tobytes() == expected.tobytes()

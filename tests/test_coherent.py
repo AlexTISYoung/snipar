@@ -291,6 +291,20 @@ def test_invalid_inputs_are_rejected(fault):
         estimator.fit_covariance(effects, sampling, ldscores=ld)
 
 
+def test_common_sampling_covariance_still_checks_later_differences():
+    effects = np.ones((50, 2))
+    sampling = np.tile(np.eye(2), (len(effects), 1, 1))
+    _, validated, _ = estimator._validate(effects, sampling, None)
+    np.testing.assert_array_equal(validated.view(np.uint64), sampling.view(np.uint64))
+
+    sampling[-1] = [[1, 1], [1, 1]]
+    with pytest.raises(ValueError, match='positive definite'):
+        estimator._validate(effects, sampling, None)
+    sampling[:] = sampling[-1]
+    with pytest.raises(ValueError, match='positive definite'):
+        estimator._validate(effects, sampling, None)
+
+
 def test_homogeneous_covariance_refits_weighted_psd_solution():
     # A correlated sampling covariance makes clipping eigenvalues in the
     # original units differ from clipping after whitening.

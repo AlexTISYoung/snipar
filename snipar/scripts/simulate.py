@@ -64,6 +64,17 @@ parser.add_argument('--unphased_impute',action='store_true',help='Impute parenta
 add_vcf_options(parser, phased_only=True, bgen_quality=True)
 __doc__ = __doc__.replace("@parser@", get_parser_doc(parser))
 
+def _write_simulated_bed(prefix, chromosome, samples, bim):
+    # Complete simulated diploid calls fit in int8. Retain that dtype through
+    # the BED writer and imputation, avoiding an intermediate float64 matrix.
+    dosage = np.add(chromosome[..., 0], chromosome[..., 1], dtype=np.int8)
+    gts = SnpData(iid=samples, sid=bim[:, 1], pos=bim[:, [0, 2, 3]],
+                  val=dosage.reshape(-1, chromosome.shape[2]), _require_float32_64=False)
+    Bed.write(prefix + '.bed', gts, count_A1=True, _require_float32_64=False)
+    np.savetxt(prefix + '.bim', bim, fmt='%s', delimiter='\t')
+    return dosage
+
+
 def _vcf_founders(args, available_ids):
     if not args.n_stabilizing and args.nfam is not None and args.nfam > 0:
         return available_ids[:2 * args.nfam]
@@ -173,21 +184,15 @@ def main(args):
     for i in range(len(new_haps)):
         print('Writing genotypes for chromosome '+str(chroms[i]))
         bim_i = np.vstack((np.repeat(chroms[i],snp_ids[i].shape[0]),snp_ids[i], maps[i], positions[i], alleles[i][:,0],alleles[i][:,1])).T
-        gts_chr = SnpData(iid=ped[last_gen,0:2],sid=snp_ids[i],pos=bim_i[:,[0,2,3]],
-                          val=np.sum(new_haps[i], axis=3, dtype=np.uint8).reshape((new_haps[i].shape[0]*2,new_haps[i].shape[2])))
-        Bed.write(args.outprefix+'chr_'+str(chroms[i])+'.bed',gts_chr,count_A1=True,_require_float32_64=False)
-        np.savetxt(args.outprefix+'chr_'+str(chroms[i])+'.bim',bim_i,fmt='%s',delimiter='\t')
+        prefix = args.outprefix + 'chr_' + str(chroms[i])
+        calls = _write_simulated_bed(prefix, new_haps[i], ped[last_gen, 0:2], bim_i)
         if args.save_par_gts:
             par_gen = [x.split('_')[0]==str(int(n_last)-1) for x in ped[:,0]]
-            par_gts_chr = SnpData(iid=ped[par_gen,0:2],sid=snp_ids[i],pos=bim_i[:,[0,2,3]],
-                          val=np.sum(haps[i], axis=3, dtype=np.uint8).reshape((haps[i].shape[0]*2,haps[i].shape[2])))
-            Bed.write(args.outprefix+'chr_'+str(chroms[i])+'_par.bed',par_gts_chr,count_A1=True,_require_float32_64=False) 
-            del par_gts_chr
-            np.savetxt(args.outprefix+'chr_'+str(chroms[i])+'_par.bim',bim_i,fmt='%s',delimiter='\t')
+            _write_simulated_bed(prefix + '_par', haps[i], ped[par_gen, 0:2], bim_i)
         # # Imputed parental genotypes
         if args.impute or args.unphased_impute:
             print('Imputing parental genotypes and saving')
-            freqs = np.mean(gts_chr.val, axis=0) / 2.0
+            freqs = np.mean(calls.reshape(-1, calls.shape[2]), axis=0) / 2.0
             imp_ped = ped[last_gen,0:4]
             imp_ped = np.hstack((imp_ped,np.zeros((imp_ped.shape[0],2),dtype=bool)))
             # Phased
@@ -203,10 +208,8 @@ def main(args):
                 hf.close()
             # Unphased
             if args.unphased_impute:
-                ibd[i] = np.sum(ibd[i],axis=2)
-                family_dosages = gts_chr.val.reshape(new_haps[i].shape[:3])
-                imp = impute_all_fams(family_dosages, freqs, ibd[i])
-                del family_dosages
+                ibd[i] = np.add(ibd[i][..., 0], ibd[i][..., 1], dtype=np.uint8)
+                imp = impute_all_fams(calls, freqs, ibd[i])
                 hf = h5py.File(args.outprefix+'unphased_impute_chr_'+str(chroms[i])+'.hdf5','w')
                 hf['imputed_par_gts'] = imp
                 del imp
@@ -215,7 +218,7 @@ def main(args):
                 hf['pedigree'] = encode_str_array(imp_ped)
                 hf['families'] = encode_str_array(imp_ped[0::2,0])
                 hf.close()
-        del gts_chr
+        del calls
     #### Write IBD segments
     sibpairs = ped[last_gen,1]
     sibpairs = sibpairs.reshape((int(sibpairs.shape[0]/2),2))
@@ -223,7 +226,7 @@ def main(args):
         print('Writing IBD segments for chromosome '+str(chroms[i]))
         # Segments
         if not args.unphased_impute:
-            ibd[i] = np.sum(ibd[i],axis=2)
+            ibd[i] = np.add(ibd[i][..., 0], ibd[i][..., 1], dtype=np.uint8)
         write_segs_from_matrix(ibd[i], sibpairs,
                                     snp_ids[i], positions[i],maps[i],chroms[i],
                                     args.outprefix+'chr_'+str(chroms[i])+'.segments.gz', return_segments=False)

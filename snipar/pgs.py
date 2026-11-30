@@ -485,29 +485,40 @@ class pgarray(gtarray):
         gpar = np.zeros((self.gts.shape[0],4))
         gpar[:] = np.nan
         bpg_ped = self.ped[:0]
-        if n_bpg>0:
-            # Find their parents' IDs
-            ped_dict = make_id_dict(self.ped,1)
-            bpg_ped = self.ped[[ped_dict[x] for x in self.ids[bpg]],:]
-            # Find the mean of the mothers and fathers
-            parent_means = np.mean(self.gts[bpg,:],axis=0)[[paternal_index, maternal_index]]
-            ## Fill
-            for i in range(bpg_ped.shape[0]):
-                i_index = self.id_dict[bpg_ped[i,1]]
-                ## Paternal grandparental scores
-                # Find imputed grandparents
-                if bpg_ped[i,2] in self.id_dict:
-                    gpar[i_index, 0:2] = self.gts[self.id_dict[bpg_ped[i,2]],[paternal_index,maternal_index]]
+        if n_bpg:
+            ped_dict = make_id_dict(self.ped, 1)
+            bpg_ped = self.ped[np.fromiter((ped_dict[iid] for iid in self.ids[bpg]),
+                                           dtype=np.intp, count=n_bpg)]
+            score_rows = self.id_dict
+            targets = np.fromiter((score_rows[iid] for iid in bpg_ped[:, 1]),
+                                  dtype=np.intp, count=n_bpg)
+            columns = (paternal_index, maternal_index)
+            parent_means = np.mean(self.gts[bpg, :], axis=0)[list(columns)]
+            data, mask = self.gts.data, ma.getmask(self.gts)
+            for parent, score_column in enumerate(columns):
+                relatives = np.fromiter((score_rows.get(iid, -1) for iid in bpg_ped[:, 2 + parent]),
+                                        dtype=np.intp, count=n_bpg)
+                observed = relatives >= 0
+                output = slice(2 * parent, 2 * parent + 2)
+                # Copy stored scores, as in assignment from the masked array
+                # to the numeric output. Invalid values are masked below.
+                gpar[targets[observed], output] = data[relatives[observed, None], columns]
+                absent = targets[~observed]
+                mean = parent_means[parent]
+                # For masked scalars NumPy's scalar and vector expressions
+                # can store different underlying values. Keep scalar rules there.
+                if ma.is_masked(mean) or np.ndim(r):
+                    exceptional, absent = absent, absent[:0]
+                elif np.ndim(mask):
+                    masked = mask[absent, score_column]
+                    exceptional, absent = absent[masked], absent[~masked]
                 else:
-                    # linear imputation from father if no imputed
-                    gpar[i_index, 0:2] = parent_means[0]+(1+r)*(self.gts[i_index, paternal_index]-parent_means[0])/2.0
-                ## Maternal grandparental scores
-                # Find imputed grandparents
-                if bpg_ped[i,3] in self.id_dict:
-                    gpar[i_index, 2:4] = self.gts[self.id_dict[bpg_ped[i,3]],[paternal_index,maternal_index]]
-                else:
-                    # linear imputation from mother if no imputed
-                    gpar[i_index, 2:4] = parent_means[1]+(1+r)*(self.gts[i_index, maternal_index]-parent_means[1])/2.0
+                    exceptional = ()
+                if absent.size:
+                    estimates = mean + (1 + r) * (data[absent, score_column] - mean) / 2.0
+                    gpar[absent, output] = estimates[:, None]
+                for row in exceptional:
+                    gpar[row, output] = mean + (1 + r) * (self.gts[row, score_column] - mean) / 2.0
         ## Append to PGS matrix
         self.gts = ma.column_stack((self.gts, ma.masked_invalid(gpar)))
         self.sid = np.hstack((self.sid,np.array(['gpp','gmp','gpm','gmm'])))

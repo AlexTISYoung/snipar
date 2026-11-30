@@ -8,7 +8,7 @@ from numpy.testing import assert_allclose
 import pytest
 
 from snipar.gwas import _batch_slices, _bounded_results, split_batches
-from snipar.slmm import LinearMixedModel, build_sib_arr
+from snipar.slmm import LinearMixedModel, _FamilyFactor, _FamilyPartition, _family_information, build_sib_arr
 
 
 @pytest.mark.parametrize('fixed_effects', [False, True])
@@ -32,6 +32,23 @@ def test_structured_covariance_matches_sparse_reml_and_snp_gls(fixed_effects):
     for actual, expected in zip(blocked.fit_snps_eff(gts), sparse.fit_snps_eff(gts)):
         assert_allclose(actual, expected, atol=1e-12, equal_nan=True)
     assert blocked._component_mats is None
+
+
+@pytest.mark.parametrize('dtype,n_covariates', [(np.float32, 0), (np.float64, 3)])
+def test_family_information_agrees_bitwise_for_marker_major_inputs(dtype, n_covariates):
+    rng = np.random.default_rng(1711)
+    labels = rng.permutation(np.repeat(['a', 'b', 'c'], [3, 1, 5]))
+    partition = _FamilyPartition(labels)
+    factor = _FamilyFactor(partition, .3, .6)
+    gts = rng.uniform(0, 2, (len(labels), 3, 513)).astype(dtype)
+    gts[2, 0, -1] = np.nan
+    gts[:, 1, -1] = -0.0
+    marker_major = np.ascontiguousarray(gts.transpose(2, 0, 1)).transpose(1, 2, 0)
+    terms = (partition.rows, partition.offsets, factor.within_precision, factor.mean_precision,
+             rng.normal(size=len(labels)), rng.normal(size=(len(labels), n_covariates)))
+    for expected, actual in zip(_family_information(gts, *terms), _family_information(marker_major, *terms),
+                                strict=True):
+        np.testing.assert_array_equal(expected.view(np.uint64), actual.view(np.uint64))
 
 
 @pytest.mark.parametrize('loci,workers,maximum', [(1, 4, None), (37, 3, 5), (29, 4, 1), (0, 1, None)])

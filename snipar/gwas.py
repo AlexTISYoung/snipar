@@ -119,10 +119,10 @@ def write_txt_output(chrom, snp_ids, pos, alleles, outfile, parsum, sib, sib_dif
                             for i in range(len(effects)))
                 data.extend(np.round(covariance[:, i, j] / (se[:, i] * se[:, j]), 6)
                             for i, j in corr_pairs)
-            # Keep numeric columns numeric until formatting each row.
-            blocks = [np.asarray(block).reshape(len(betas), -1) for block in data]
-            output.writelines(' '.join(str(value) for part in row for value in part) + '\n'
-                              for row in zip(*blocks))
+            # Zip each NumPy column directly so %s still formats the original scalar dtype.
+            columns = [column for block in data for column in np.asarray(block).reshape(len(betas), -1).T]
+            row_format = ' '.join(['%s'] * len(columns)) + '\n'
+            output.writelines(map(row_format.__mod__, zip(*columns)))
 
 
 def split_batches(nsnp: int, num_workers: int, batch_size = None) -> List[np.ndarray]:

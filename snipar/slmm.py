@@ -256,14 +256,10 @@ class _FamilyFactor:
 
 
 @njit(cache=True, nogil=True)
-def _family_information(gts, rows, offsets, within_precision, mean_precision,
-                        precision_y, precision_z):
-    """Accumulate small SNP information matrices without solving for every genotype."""
+def _family_information_slab(gts, rows, offsets, within_precision, mean_precision,
+                             precision_y, precision_z, information, scores, cross):
     _, p, n_loci = gts.shape
     n_covariates = precision_z.shape[1]
-    information = np.zeros((n_loci, p, p))
-    scores = np.zeros((n_loci, p))
-    cross = np.zeros((n_loci, p, n_covariates))
     family_sum = np.empty((p, n_loci))
     for family in range(len(mean_precision)):
         start, end = offsets[family], offsets[family + 1]
@@ -296,6 +292,27 @@ def _family_information(gts, rows, offsets, within_precision, mean_precision,
     for a in range(p):
         for b in range(a):
             information[:, b, a] = information[:, a, b]
+
+
+@njit(cache=True, nogil=True)
+def _family_information(gts, rows, offsets, within_precision, mean_precision,
+                        precision_y, precision_z):
+    """Accumulate small SNP information matrices without solving for every genotype."""
+    _, p, n_loci = gts.shape
+    information = np.zeros((n_loci, p, p))
+    scores = np.zeros((n_loci, p))
+    cross = np.zeros((n_loci, p, precision_z.shape[1]))
+    # Filtering can store complete SNP columns together. Visit a small slab
+    # before revisiting families so these reads fit in cache. SNPs are
+    # independent, so every sum still follows the original family and row order.
+    if n_loci >= 512 and abs(gts.strides[2]) > abs(gts.strides[0]):
+        for first in range(0, n_loci, 32):
+            markers = slice(first, first + 32)
+            _family_information_slab(gts[..., markers], rows, offsets, within_precision, mean_precision,
+                                     precision_y, precision_z, information[markers], scores[markers], cross[markers])
+    else:
+        _family_information_slab(gts, rows, offsets, within_precision, mean_precision,
+                                 precision_y, precision_z, information, scores, cross)
     return information, scores, cross
 
 

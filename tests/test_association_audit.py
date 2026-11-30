@@ -221,6 +221,21 @@ def test_text_sumstats_uses_parental_average_and_stable_normal_tail(tmp_path):
     assert_allclose(summary['population_SE'], np.sqrt(1.75), atol=1e-6)
 
 
+def test_text_sumstats_preserves_numpy_scalar_format(tmp_path):
+    output = tmp_path / 'summary.gz'
+    gwas.write_txt_output(np.array([1, 1]), np.array(['001', '002']), np.array([100, 200]),
+                          np.array([['A', 'C'], ['C', 'T']]), str(output), False, False, True,
+                          np.array([[-0.0], [np.nan]], dtype=np.float32),
+                          np.array([1., np.nan], dtype=np.float32).reshape(2, 1, 1), [1.],
+                          np.array([.123, np.nan], dtype=np.float32))
+    with gzip.open(output, 'rt') as stream:
+        fields = [line.split() for line in stream.readlines()[1:]]
+    assert fields[0][:5] == ['1', '001', '100', 'A', 'C']
+    assert fields[0][5] == '0.123'
+    assert fields[0][7:10] == ['-0.0', '1.0', '-0.0']
+    assert fields[1][5:] == ['nan'] * 6
+
+
 def test_genotype_matrix_cli_writes_each_chromosome_and_applies_maf(tmp_path):
     for suffix in (1, 2):
         shutil.copyfile(DATA / 'chr_1_trios.bgen', tmp_path / f'input_{suffix}.bgen')

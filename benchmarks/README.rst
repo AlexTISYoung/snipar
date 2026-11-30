@@ -253,3 +253,76 @@ the exact comparison.
 The phased runs took 15.9% and 12.2% less elapsed time, respectively. BED
 timings overlapped across the trials. RSS is the sampled peak of the
 command process.
+
+Exact-output optimization beyond the family pipeline
+----------------------------------------------------
+
+This round compares with ``0c9c86c``. The optimizations operate at different
+stages of the workflows.
+
+* GWAS traverses marker-major genotype designs in 32-SNP blocks. Each SNP
+  retains the original family and sample accumulation order. The text
+  writer formats the existing NumPy scalars directly. For a 600-person,
+  7,200-marker design the information kernel fell from 125 to 60 ms. The
+  summary-statistics checks covered separate parental effects, sibling
+  differences, and parental sums with sibling effects.
+* Grandparental PGS uses indexed array operations to copy observed scores
+  and impute from centered parental scores. Masked cases retain the original
+  scalar calculations. The grandparent calculation fell from 1.034 to 0.232 s
+  for 150,000 scored rows, about 96,000 of them eligible for grandparents.
+* Simulation keeps complete diploid dosages in int8 during BED export and
+  imputation. The IBD segment writer stages bounded blocks of text and
+  overlaps compression with formatting when multiple threads are available.
+  A comparison helper seeds Python, serial Numba, and the Numba workers.
+* Genetic correlation checks one representative covariance when the
+  sampling matrices have identical bits. The Gaussian product kernel
+  specializes its inner loops for two and three effects while preserving
+  arithmetic order. The complete three-effect API fit fell from 0.437 to
+  0.116 s with 500,000 SNPs, common sampling covariance, and 50 jackknife
+  blocks. At 250,000 SNPs, the common-covariance CLI timings overlapped
+  because they also include parsing and process startup. All five output
+  files matched in both the common and heterogeneous CLI comparisons.
+
+The table gives medians over three alternating warm measurements on Apple
+Silicon and Python 3.12. GWAS and PGS times include process startup and
+output I/O. Simulation times cover the seeded command body and file output.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Workload
+     - Baseline seconds
+     - Optimized seconds
+     - Elapsed time reduction
+   * - Family GWAS, 600 people and 29,021 input variants
+     - 3.244
+     - 3.035
+     - 6.4%
+   * - Grandparental PGS, 140,000 scored people and 48 variants
+     - 3.243
+     - 2.641
+     - 18.5%
+   * - Unlinked simulation, 3,000 families and 1,200 loci
+     - 2.320
+     - 1.693
+     - 27.0%
+   * - Linked simulation, 250 families from phased chromosome 22
+     - 1.612
+     - 1.060
+     - 34.2%
+
+The GWAS uses the 1000 Genomes-derived five-sibling panel from
+`SIBLING_IBD_EVALUATION.rst <SIBLING_IBD_EVALUATION.rst>`_, with covariates,
+``--vc_list .4 .6 --batch_size 8192 --cpus 1 --threads 1``. The linked
+simulation uses that panel's Beagle BGEN with 400 causal variants, one
+random and one assortative mating generation, ``--r_par .3``, parental
+genotype output and phased imputation. The unlinked case uses three
+assortative mating generations with ``--r_par .5`` and both imputation
+outputs. The PGS fixture has 60,000 two-sibling families and a genotyped
+grandparental pair for the first 20,000 fathers. It runs with
+``--grandpar --threads 2``. Both simulations use two threads and reset the
+Python and Numba random streams before every call.
+
+The compared payloads include HDF5 arrays and attributes, PGS text, and
+all 13 linked and 14 unlinked simulation output files. Compressed text
+files are compared after decompression.

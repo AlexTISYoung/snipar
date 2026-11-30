@@ -108,9 +108,9 @@ def _row_algebra(y, s, sigma, row, p, need_criterion):
     return ia, ib, ic, idd, ie, iff, logdet, quadratic, True
 
 
-@njit(cache=True, nogil=True)
-def _normal_equations_jit(y, s, weight, sigma):
-    n, p = y.shape
+@njit(inline='always', cache=True, nogil=True)
+def _equations_for_dimension(y, s, weight, sigma, p):
+    n = len(y)
     q = p*(p+1)//2
     left, right = np.empty(q, np.int64), np.empty(q, np.int64)
     mult = np.empty(q)
@@ -151,6 +151,14 @@ def _normal_equations_jit(y, s, weight, sigma):
         for ell in range(k):
             information[k, ell] = information[ell, k]
     return information, rhs, bad
+
+
+@njit(cache=True, nogil=True)
+def _normal_equations_jit(y, s, weight, sigma):
+    # Literal dimensions let LLVM specialize the small triangular loops.
+    if y.shape[1] == 2:
+        return _equations_for_dimension(y, s, weight, sigma, 2)
+    return _equations_for_dimension(y, s, weight, sigma, 3)
 
 
 @njit(cache=True, nogil=True)

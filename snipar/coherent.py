@@ -140,11 +140,17 @@ def _validate(effects, sampling_covariance, ldscores):
         raise ValueError('sampling_covariance must have shape (n,p,p) matching effects')
     if not np.all(np.isfinite(y)) or not np.all(np.isfinite(s)):
         raise ValueError('effects and sampling covariances must be finite; filter complete SNP vectors first')
-    magnitudes = np.max(np.abs(s), axis=(1, 2))
-    if np.any(np.max(np.abs(s - s.transpose(0, 2, 1)), axis=(1, 2)) > 1e-10 * magnitudes):
+    # A common sampling covariance only needs one symmetry and spectrum check.
+    # Check a short prefix first so heterogeneous inputs normally skip the full comparison.
+    words = s.view(np.uint64)
+    common = np.all(words[:16] == words[:1]) and np.all(words == words[:1])
+    check = s[:1] if common else s
+    magnitudes = np.max(np.abs(check), axis=(1, 2))
+    if np.any(np.max(np.abs(check - check.transpose(0, 2, 1)), axis=(1, 2)) > 1e-10 * magnitudes):
         raise ValueError('sampling covariance matrices must be symmetric')
+    del words, check
     s = (s + s.transpose(0, 2, 1)) / 2
-    eigenvalues = np.linalg.eigvalsh(s)
+    eigenvalues = np.linalg.eigvalsh(s[:1] if common else s)
     if np.any(eigenvalues[:, 0] <= 1e-12 * eigenvalues[:, -1]) or np.any(eigenvalues[:, -1] <= 0):
         raise ValueError('sampling covariance matrices must be positive definite and numerically nonsingular; use a nonredundant effect basis')
     ld = np.ones(n) if ldscores is None else np.ma.asarray(ldscores, dtype=float).filled(np.nan)

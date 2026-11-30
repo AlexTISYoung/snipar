@@ -96,3 +96,20 @@ def test_ordinary_simulation_validates_requested_allele_frequencies(tmp_path, op
                                       option, '0.7'])
     with pytest.raises(ValueError, match='MAF must be between'):
         simulate.main(args)
+
+
+def test_simulation_segment_batches_preserve_text_and_row_order(tmp_path, monkeypatch):
+    from snipar import ibd
+
+    monkeypatch.setattr(ibd, 'get_num_threads', lambda: 2)
+    marker_count = 18_001
+    positions = np.arange(marker_count) * 2 + 1
+    states = np.vstack((np.arange(marker_count) % 3, np.zeros(marker_count, dtype=int)))
+    pairs = [('sibling-A', 'sibling-B'), ('sibling-C', 'sibling-D')]
+    snps = [f'variant-{j}' for j in range(marker_count)]
+    genetic_map = positions * .125
+    in_memory, streamed = tmp_path / 'array.gz', tmp_path / 'stream.gz'
+    ibd.write_segs_from_matrix(states, pairs, snps, positions, genetic_map, 1, in_memory)
+    ibd.write_segs_from_matrix(states, pairs, snps, positions, genetic_map, 1, streamed,
+                               return_segments=False)
+    assert gzip.decompress(in_memory.read_bytes()) == gzip.decompress(streamed.read_bytes())

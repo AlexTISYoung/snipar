@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import gzip
 from pathlib import Path
@@ -528,27 +529,63 @@ def write_segs_from_matrix(ibd, sibpairs, snps, pos, map, chrom, outfile, *, ret
         allsegs = [find_segments(path, map, snps, pos) for path in ibd]
         write_segs(sibpairs, allsegs, chrom, outfile)
         return allsegs
-    # Simulated chromosomes can contain millions of short segments. Stream
-    # one sibling pair at a time for callers that only need the file.
-    snps, positions = list(snps), [str(p) for p in pos]
     with gzip.open(outfile, "wt", compresslevel=3) as handle:
         handle.write(_SEGMENT_HEADER)
-        for i, ((id1, id2), path) in enumerate(zip(sibpairs, ibd)):
-            if not len(path):
-                continue
-            changes = np.flatnonzero(path[1:] != path[:-1]) + 1
-            starts = np.concatenate(([0], changes))
-            ends = np.concatenate((changes - 1, [len(path) - 1]))
-            states = path[starts].tolist()
-            lengths = (map[ends] - map[starts]).tolist()
-            prefix = f"{id1}\t{id2}\t"
-            lines = [
-                f"{prefix}{state}\t{chrom}\t{positions[a]}\t{positions[b]}\t{snps[a]}\t{snps[b]}\t{length}"
-                for a, b, state, length in zip(starts.tolist(), ends.tolist(), states, lengths)
-            ]
-            handle.write("\n".join(lines))
-            if i != len(sibpairs) - 1:
-                handle.write("\n")
+        blocks = _segment_text_blocks(ibd, sibpairs, snps, pos, map, chrom)
+        first = next(blocks, None)
+        if first is None:
+            return
+        second = next(blocks, None)
+        if second is None:
+            handle.write(first)
+            return
+        if get_num_threads() == 1:
+            handle.write(first)
+            handle.write(second)
+            handle.writelines(blocks)
+            return
+        # zlib releases the GIL. Compress one block while formatting the
+        # next and wait for each write to preserve the original row order.
+        with ThreadPoolExecutor(max_workers=1) as writer:
+            pending = writer.submit(handle.write, first)
+            block = second
+            for next_block in blocks:
+                pending.result()
+                pending = writer.submit(handle.write, block)
+                block = next_block
+            pending.result()
+            handle.write(block)
+
+
+def _segment_text_blocks(ibd, sibpairs, snps, pos, genetic_map, chrom):
+    snps, positions = list(snps), [str(p) for p in pos]
+    chunks, size = [], 0
+    for i, ((id1, id2), path) in enumerate(zip(sibpairs, ibd)):
+        if not len(path):
+            continue
+        changes = np.flatnonzero(path[1:] != path[:-1]) + 1
+        starts = np.concatenate(([0], changes))
+        ends = np.concatenate((changes - 1, [len(path) - 1]))
+        prefix = f"{id1}\t{id2}\t"
+        for first in range(0, len(starts), 4096):
+            subset = slice(first, first + 4096)
+            left, right = starts[subset], ends[subset]
+            states = path[left].tolist()
+            lengths = (genetic_map[right] - genetic_map[left]).tolist()
+            block = "\n".join(
+                [f"{prefix}{state}\t{chrom}\t{positions[a]}\t{positions[b]}\t{snps[a]}\t{snps[b]}\t{length}"
+                 for a, b, state, length in zip(left.tolist(), right.tolist(), states, lengths)]
+            )
+            if i != len(sibpairs) - 1 or first + 4096 < len(starts):
+                block += "\n"
+            chunks.append(block)
+            size += len(block)
+            if size >= 256 * 1024:
+                yield "".join(chunks)
+                chunks, size = [], 0
+    if chunks:
+        yield "".join(chunks)
+
 
 def _workspace(stack, scratch, name, shape, dtype, memory, order='C'):
     if np.prod(shape, dtype=np.int64) * np.dtype(dtype).itemsize <= memory:
