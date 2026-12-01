@@ -71,12 +71,12 @@ parser.add_argument('--ibdmatrix',action='store_true',default=False,help='Output
 parser.add_argument('--posterior', action='store_true',
                     help='Write marginal IBD0, IBD1, and IBD2 probabilities at retained SNPs to HDF5.')
 model = parser.add_mutually_exclusive_group()
-model.add_argument('--joint', action='store_true',
-                   help='Jointly model complete sets of three or four genotyped siblings, using unphased dosages.')
+parser.add_argument('--joint', action='store_true',
+                   help='Jointly infer IBD for complete sets of three or four genotyped siblings, using phase when available.')
 model.add_argument('--phased-ibd', action='store_true',
                    help='Require phased VCF or BGEN. By default SNIPar uses phased IBD when the input supports it.')
 model.add_argument('--unphased-ibd', action='store_true',
-                   help='Use the unphased pair model, including with phased input.')
+                   help='Use dosage IBD, including with phased input. Combine with --joint for joint dosage inference.')
 parser.add_argument('--no-duohmm', action='store_true',
                     help='Run phased IBD without duoHMM parent-of-origin calls.')
 parser.add_argument('--phase-switch-rate', type=float, default=.002,
@@ -89,7 +89,7 @@ __doc__ = __doc__.replace("@parser@", get_parser_doc(parser))
 
 def phase_mode(args):
     """True requires phase, False uses dosages, and None detects phase."""
-    if getattr(args, 'joint', False) or getattr(args, 'unphased_ibd', False):
+    if getattr(args, 'unphased_ibd', False):
         return False
     return True if getattr(args, 'phased_ibd', False) else None
 
@@ -292,21 +292,32 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
         elif indices:
             print(f'Using genotyping error probability {error_prob:g}; no parent-offspring pedigree available')
 
-    joint_groups = []
-    if getattr(args, 'joint', False):
-        from snipar.ibd_joint import joint_pair_groups
-
-        joint_groups = joint_pair_groups(sibpairs)
-    joint_mask = np.zeros(len(sibpairs), dtype=bool)
-    for rows in joint_groups:
-        joint_mask[rows] = True
-    batches = (_pair_batches(sibpairs, args.batches, joint_groups=joint_groups) if len(sibpairs) and not origin_only
-               else [np.empty(0, dtype=np.intp)])
     relatedness = Relatedness(sibpairs)
     phase = phase_mode(args)
     use_pedigree = (_phased_with_duos(args) or all_parental_origin or origin_only) and not getattr(args, 'no_duohmm', False)
     outputs = []
     for i, chrom in enumerate(chroms):
+        joint = getattr(args, 'joint', False) and not origin_only
+        if joint and args.batches > 1 and len(sibpairs):
+            # Determine eligibility before partitioning the chromosome so an
+            # incomplete/larger family cannot become a joint clique by a split.
+            from snipar.ibd_joint import joint_pair_groups
+            from snipar.observed import open_observed
+            from snipar.read.family import IdIndex
+
+            with open_observed(bedfiles[i], bgenfiles[i], num_threads=num_threads) as source:
+                indexed = IdIndex(source.ids).lookup(sibpairs)
+            present = np.flatnonzero((indexed >= 0).all(axis=1))
+            groups = joint_pair_groups(indexed[present])
+            eligible = np.zeros(len(sibpairs), dtype=bool)
+            for edges in groups:
+                eligible[present[edges]] = True
+            batches = ([present[b] for b in _pair_batches(indexed[present], args.batches, joint_groups=groups)]
+                       if len(present) else [present])
+        else:
+            eligible = None
+            batches = (_pair_batches(sibpairs, args.batches) if len(sibpairs) and not origin_only
+                       else [np.empty(0, dtype=np.intp)])
         for j, rows in enumerate(batches, 1):
             outprefix = args.out
             if args.batches > 1:
@@ -314,14 +325,13 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                 outprefix += str(j)
             posterior = outprefix if getattr(args, 'posterior', False) else None
             with relatedness.chromosome_batch(rows, posterior) as store:
-                joint_rows = joint_mask[rows]
                 files = snipar.ibd.infer_ibd_chr(
                     sibpairs[rows], error_prob, error_probs[i], outprefix, bedfile=bedfiles[i],
                     bgenfile=bgenfiles[i], chrom=None if chrom == 0 else int(chrom),
                     min_length=min_length, mapfile=args.map, ibdmatrix=args.ibdmatrix,
                     ld_out=args.ld_out, min_maf=min_maf, max_missing=max_missing,
                     max_error=max_error, num_threads=num_threads, posterior_callback=store,
-                    joint=joint_rows.any(), joint_pair_mask=joint_rows,
+                    joint=joint, joint_pair_mask=None if eligible is None else eligible[rows],
                     phased_ibd=phase, phase_switch_rate=getattr(args, 'phase_switch_rate', .002),
                     pedigree=ped if use_pedigree else None, all_parental_origin=all_parental_origin,
                     allow_no_siblings=allow_no_siblings, origin_only=origin_only,

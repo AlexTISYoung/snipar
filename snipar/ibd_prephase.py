@@ -106,10 +106,10 @@ def write_parent_origins(path, chrom, pairs, sample_ids, packed, markers, positi
 
 
 class PhasedPairInference:
-    """Reuse shared marker data and a bounded thread pool across IBD pair batches."""
+    """Decode phased pairs or complete sibships, sharing marker data across a bounded thread pool."""
 
     def __init__(self, stack, genotypes, markers, freqs, genetic_map, weights, errors, switch_rate,
-                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior):
+                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior, max_sibship=2):
         self.genotypes = genotypes
         self.markers = markers
         self.freqs = freqs
@@ -132,15 +132,20 @@ class PhasedPairInference:
             self.origin_columns = origin_columns[self.has_origin_column]
             per_pair += 16 * (len(origin_markers) + len(markers))
         worker_bytes = 320 * len(markers) + 16 * 1024
+        if max_sibship > 2:
+            from snipar.ibd_phased_joint import joint_workspace_bytes
+
+            worker_bytes = max(worker_bytes, joint_workspace_bytes(max_sibship, len(markers), posterior)
+                               + 96 * len(markers))
         workers, _ = plan_batches(n_pairs, per_pair, workers=threads, fixed_bytes_per_worker=worker_bytes)
         cap = max(1, min(10000, (64 * 1024**2) // per_pair))
         _, self.batch_size = plan_batches(n_pairs, per_pair, batch_size=cap, fixed_bytes=workers * worker_bytes)
         self.executor = stack.enter_context(ThreadPoolExecutor(max_workers=workers)) if workers > 1 else None
 
-    def _read_labels(self, pairs):
+    def _read_labels(self, members):
         if self.origin is None:
             return None, None, None
-        duo_rows = self.duo_by_child[pairs]
+        duo_rows = self.duo_by_child[members]
         present = duo_rows >= 0
         if not present.any() or not self.has_origin_column.any():
             return None, None, None
@@ -155,47 +160,77 @@ class PhasedPairInference:
             labels.append(data)
         return local, *labels
 
-    def _pair_labels(self, pair, local, origins, copies):
+    def _family_labels(self, members, local, origins, copies):
         father, mother = origins[local[:, 0]], origins[local[:, 1]]
         maternal_origin = np.where(mother >= 0, 1 - mother, -1)
         paternal_origin = np.where(father >= 0, father, maternal_origin)
         conflict = (father >= 0) & (maternal_origin >= 0) & (father != maternal_origin)
         paternal_origin[conflict] = -1
         labels = {'parent_origin': paternal_origin}
-        pair_duos = self.duo_by_child[pair]
+        member_duos = self.duo_by_child[members]
         for role, name in enumerate(('parent_haplotype', 'other_parent_haplotype')):
-            left, right = pair_duos[:, role]
-            if left >= 0 and right >= 0 and self.duos[left, 0] == self.duos[right, 0]:
+            rows = member_duos[:, role]
+            rows = rows[rows >= 0]
+            if len(rows) >= 2 and np.all(self.duos[rows, 0] == self.duos[rows[0], 0]):
                 homologs = copies[local[:, role]]
                 homologs[conflict] = -1
                 labels[name] = homologs
         return labels
 
-    def __call__(self, pairs):
-        local, origins, copies = self._read_labels(pairs)
+    def __call__(self, pairs, joint_labels=None, groups=()):
+        if joint_labels is None:
+            tasks = list(enumerate(pairs))
+        else:
+            tasks = [(i, pairs[i]) for i in np.flatnonzero(joint_labels < 0)]
+            joint = np.flatnonzero(joint_labels >= 0)
+            if joint.size:
+                joint = joint[np.argsort(joint_labels[joint], kind='stable')]
+                boundaries = np.flatnonzero(np.diff(joint_labels[joint])) + 1
+                for edges in np.split(joint, boundaries):
+                    tasks.append((edges, groups[joint_labels[edges[0]]]))
+
+        # Read every required child's labels once, on the calling thread. A
+        # kernel can receive a subset of a family's output edges but always
+        # observes every genotyped sibling in the family.
+        local = None
+        if self.origin is not None:
+            samples = np.unique(np.concatenate([members for _, members in tasks]))
+            local, origins, copies = self._read_labels(samples)
         nmarkers = len(self.markers)
         paths = np.empty((len(pairs), nmarkers), dtype=np.int8)
         posterior = np.empty((len(pairs), nmarkers, 3), dtype=np.float32) if self.posterior else None
 
-        def infer(index):
-            calls = _unpack(self.genotypes, pairs[index], self.markers, -1)
+        def infer(task):
+            edges, members = task
+            calls = _unpack(self.genotypes, members, self.markers, -1)
             following = calls[:, 1:]
             heterozygous = (following[:, :, 0] >= 0) & (following[:, :, 1] >= 0)
             heterozygous &= following[:, :, 0] != following[:, :, 1]
-            labels = {}
-            if local is not None and (local[index] >= 0).any():
-                labels = self._pair_labels(pairs[index], local[index], origins, copies)
-            paths[index], probabilities = infer_phased_pair_ibd(
-                calls, self.freqs, self.genetic_map, self.switch_rate * heterozygous,
-                self.errors, weights=self.weights, posterior=self.posterior, **labels,
-            )
+            options = dict(weights=self.weights, posterior=self.posterior)
+            if local is not None:
+                child_rows = local[np.searchsorted(samples, members)]
+                if np.any(child_rows >= 0):
+                    options.update(self._family_labels(members, child_rows, origins, copies))
+            switches = self.switch_rate * heterozygous
+            if len(members) == 2:
+                hard, probabilities = infer_phased_pair_ibd(
+                    calls, self.freqs, self.genetic_map, switches, self.errors, **options,
+                )
+            else:
+                from snipar.ibd_phased_joint import infer_phased_joint_family
+
+                family_pairs = np.searchsorted(members, pairs[edges])
+                hard, probabilities = infer_phased_joint_family(
+                    calls, family_pairs, self.freqs, self.genetic_map, switches, self.errors, **options,
+                )
+            paths[edges] = hard
             if posterior is not None:
-                posterior[index] = probabilities
+                posterior[edges] = probabilities
 
         if self.executor is None:
-            for index in range(len(pairs)):
-                infer(index)
+            for task in tasks:
+                infer(task)
         else:
-            for _ in self.executor.map(infer, range(len(pairs))):
+            for _ in self.executor.map(infer, tasks):
                 pass
         return paths, posterior

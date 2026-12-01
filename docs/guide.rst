@@ -152,7 +152,10 @@ worked well when applied to typical genotyping array data.
 The HMM writes :ref:`gzipped IBD segments <ibd_segments_file>` and a
 genome-wide relatedness summary for each pair. Use ``--posterior`` to also
 save marker-level probabilities for parental imputation. Use ``--joint`` to
-infer sharing together for complete three- or four-sibling families.
+infer sharing together for complete three- or four-sibling families. With
+phased VCF or BGEN, this uses all sibling haplotypes and the available
+duoHMM parent-of-origin labels. Use ``--joint --unphased-ibd`` for the
+dosage-based joint model.
 :ref:`The ibd.py reference <ibd.py>` describes the output files and summary.
 Use ``--ld_out`` to export the SNP weights' underlying LD scores in LDSC format.
 

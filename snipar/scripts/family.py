@@ -216,7 +216,7 @@ parser.add_argument('--p_error', type=float, help='Genotyping error probability.
 model = parser.add_mutually_exclusive_group()
 model.add_argument('--phased-ibd', action='store_true', help='Require input phase for sibling IBD.')
 model.add_argument('--unphased-ibd', action='store_true', help='Use dosages for sibling IBD.')
-model.add_argument('--joint', action='store_true', help='Use the joint dosage model for complete sibships of size three or four.')
+parser.add_argument('--joint', action='store_true', help='Jointly infer IBD for three or four genotyped siblings, using phase when available.')
 origin = parser.add_mutually_exclusive_group()
 origin.add_argument('--no-duohmm', '--no_parent_origin', action='store_true', help='Disable duoHMM parent-of-origin inference.')
 origin.add_argument('--parent-origin', metavar='FILE', help='Use precomputed duoHMM labels for imputation with --ibd-input.')

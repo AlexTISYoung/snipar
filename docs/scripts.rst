@@ -204,7 +204,13 @@ segment files are also written. With ``--batches``, each posterior file uses
 the same batch number as its segment file.
 
 ``--joint`` fits an exact inheritance-vector HMM to each complete set of
-three or four genotyped full siblings, using unphased genotype dosages.
+three or four genotyped full siblings. BED and unphased BGEN/VCF use the
+dosage model. Phased BGEN/VCF use the haplotype model, which infers the
+parental homolog transmitted to each sibling and allows each child's
+statistical phase to switch along the chromosome. For three and four siblings,
+respectively, the phased model has 128 and 1,024 hidden states, compared
+with 16 and 64 for the dosage model. A genotyped parent can supply duoHMM
+labels to the joint model and to parental imputation.
 The hard segments for these families come from one coherent Viterbi path
 without smoothing individual pairs. The optional HDF5 output contains the
 projected pair marginals. SNIPar uses the pair HMM and the usual segment
@@ -218,8 +224,9 @@ transmitted homologs as soft evidence. With neither parent genotyped, it
 uses the eight-state phased pair model.
 ``--no-duohmm`` disables the pre-phasing step. ``--phase-switch-rate`` sets the
 sibling model's switch probability per retained heterozygote (default 0.002).
-``--unphased-ibd`` selects the dosage-pair model. ``--joint`` selects the joint
-unphased sibship model.
+``--unphased-ibd`` selects dosage IBD. Use it with ``--joint`` to fit the
+joint dosage model even with phased inputs. ``--joint --phased-ibd`` requires
+phased input. Without ``--joint``, SNIPar fits each pair separately.
 
 DuoHMM uses the genetic map on the input marker grid before the IBD MAF,
 missingness, and error filters. When it runs, SNIPar saves the origin and

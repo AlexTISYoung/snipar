@@ -77,7 +77,7 @@ And to work through the tutorial (https://snipar.readthedocs.io/en/latest/tutori
 | BGEN | `--bgen` | Phased or unphased BGEN prefix, with a `.sample` file when sample IDs are external |
 | VCF | `--vcf` | Phased or unphased diploid, biallelic autosomal `GT` calls in plain, gzip, or BGZF files |
 
-Sibling IBD inference and parental imputation use chromosome-wide phase from BGEN or VCF when available. Run `family.py --impute` to infer sibling IBD and impute missing parents in one command, or `family.py --ibd` for IBD alone. `--parent-origin-out` exports offspring haplotypes in paternal–maternal order as VCF or BGEN.
+Sibling IBD inference and parental imputation use chromosome-wide phase from BGEN or VCF when available. Run `family.py --impute` to infer sibling IBD and impute missing parents in one command, or `family.py --ibd` for IBD alone. Add `--joint` to model three or four genotyped full siblings together. Phased families use haplotypes and available duoHMM parent-of-origin calls. Unphased families use genotype dosages. `--parent-origin-out` exports offspring haplotypes in paternal–maternal order as VCF or BGEN.
 
 VCFs with a recognized quality tag and BGENs with `--bgen-quality` use a default variant quality cutoff of 0.99. [Input file reference](https://snipar.readthedocs.io/en/latest/input%20files.html#observed-genotypes) · [Phased VCF tutorial](https://snipar.readthedocs.io/en/latest/tutorial.html#using-the-phased-vcf)
 

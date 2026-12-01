@@ -678,6 +678,22 @@ def _infer_joint_block(row_pairs, labels, groups, genotypes, markers, transition
     return paths, posterior
 
 
+def _pair_ranges(n_pairs, batch_size, labels):
+    start = 0
+    while start < n_pairs:
+        end = min(start + batch_size, n_pairs)
+        if labels is not None and end < n_pairs and labels[end] >= 0:
+            # Avoid rerunning a joint HMM when consecutive family rows fit
+            # in the next batch. Interleaved input still preserves row order.
+            split = end
+            while split > start and labels[split - 1] == labels[end]:
+                split -= 1
+            if split > start:
+                end = split
+        yield start, end
+        start = end
+
+
 def _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions, emissions,
                        snps, positions, genetic_map, min_length, chrom, outprefix, ibdmatrix,
                        pair_batch, pair_indices, posterior_callback, tables, joint_families,
@@ -694,11 +710,10 @@ def _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions
             matrix = stack.enter_context(gzip.open(outfile_name(outprefix, '.ibdmatrix.gz', chrom),
                                                    'wt', compresslevel=3))
             matrix.write('sib1 sib2 ' + ' '.join(snps) + '\n')
-        for start in range(0, len(pairs), pair_batch):
-            end = min(start + pair_batch, len(pairs))
+        for start, end in _pair_ranges(len(pairs), pair_batch, labels if groups else None):
             joint_labels = labels[start:end] if groups else None
             if phased_inference is not None:
-                paths, posterior = phased_inference(row_pairs[start:end])
+                paths, posterior = phased_inference(row_pairs[start:end], joint_labels, groups)
             elif joint_labels is not None and np.any(joint_labels >= 0):
                 paths, posterior = _infer_joint_block(
                     row_pairs[start:end], joint_labels, groups, genotypes, markers, transitions, emissions,
@@ -796,8 +811,6 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
     calls are written for imputation or parent-of-origin haplotype export.
     """
     threads = get_num_threads() if num_threads is None else num_threads
-    if phased_ibd and joint:
-        raise ValueError('Phased and joint unphased IBD are separate models')
     # Marker decoding and Numba computation execute in separate phases.
     with ExitStack() as stack:
         source = stack.enter_context(open_observed(bedfile, bgenfile, num_threads=threads))
@@ -807,7 +820,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         has_phase = not source.bed and source.phased
         if phased_ibd and not has_phase:
             raise ValueError('Phased IBD requires phased BGEN or phased VCF genotypes')
-        phased = has_phase and (phased_ibd is None or phased_ibd) and not joint and not origin_only
+        phased = has_phase and (phased_ibd is None or phased_ibd) and not origin_only
         make_origins = has_phase and pedigree is not None and (phased or all_parental_origin or origin_only)
         if phased and not 0 <= phase_switch_rate <= .5:
             raise ValueError('Phase switch probability must be between 0 and 0.5')
@@ -941,6 +954,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         weights = 1 / np.where(np.isfinite(ld) & (ld > 0), ld, 1)
         snps, pos = sids[markers], positions[markers]
         marker_freqs, marker_errors = freqs[markers], p_error[markers]
+        joint_families = _joint_families(row_pairs, joint_pair_mask) if joint else (None, [])
         if phased:
             if len(duos):
                 origin_path, origin_markers, duos = _save_origin_sidecar(
@@ -949,7 +963,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
             phased_inference = PhasedPairInference(
                 stack, genotypes, markers, marker_freqs, genetic_map, weights, marker_errors, phase_switch_rate,
                 len(pairs), threads, duos=duos, duo_roles=duo_roles, origin_path=origin_path,
-                origin_markers=origin_markers,
+                origin_markers=origin_markers, max_sibship=max(map(len, joint_families[1]), default=2),
                 posterior=posterior_callback is not None,
             )
             pair_batch = phased_inference.batch_size
@@ -958,7 +972,6 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
             phased_inference = None
             transitions, emissions = _chromosome_hmm(marker_freqs, genetic_map, weights, marker_errors)
             tables = _posterior_tables(transitions, emissions) if posterior_callback is not None else None
-        joint_families = _joint_families(row_pairs, joint_pair_mask) if joint else (None, [])
         if not phased:
             nmarkers = len(markers)
             output_bytes = 1 if tables is None else 13

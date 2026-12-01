@@ -187,3 +187,75 @@ def test_imputation_accepts_existing_ibd_input(tmp_path):
     assert not (tmp_path / "result_chr_1.ibd.segments.gz").exists()
     with h5py.File(output.with_suffix(".hdf5")) as imputed:
         np.testing.assert_array_equal(imputed["imputed_par_gts"][0], np.ones(32))
+
+
+@pytest.mark.parametrize("n_sibs,guided", [(3, False), (4, True)])
+def test_joint_phased_family_uses_all_genotyped_siblings(tmp_path, monkeypatch, n_sibs, guided):
+    from snipar import ibd_phased_joint
+
+    # An additional pedigree child is ungenotyped. The observed family, including
+    # a genotyped mother when guided, is sufficient for joint inference.
+    ids = list("abcd")[:n_sibs]
+    pedigree = _pedigree(tmp_path / "pedigree.txt", [
+        f"f {child} father mother" for child in [*ids, "absent"]
+    ] + ["g x dad mum", "g y dad mum"])
+    rng = np.random.default_rng(2091)
+    haps = rng.integers(0, 2, size=(4, 64))
+    gt = np.array(["0|0", "0|1", "1|0", "1|1"])
+    calls = {child: gt[2 * haps[i % 2] + haps[2 + i // 2]] for i, child in enumerate(ids)}
+    calls.update(x=calls["a"], y=calls["b"])
+    if guided:
+        calls["mother"] = gt[2 * haps[2] + haps[3]]
+    source = _write_vcf(tmp_path / "input.vcf", calls)
+    kernel = ibd_phased_joint.infer_phased_joint_family
+    captured = []
+
+    def record(haplotypes, pairs, *args, **kwargs):
+        hard, probs = kernel(haplotypes, pairs, *args, **kwargs)
+        captured.append((haplotypes.shape[0], pairs, kwargs, hard.copy(), probs.copy()))
+        return hard, probs
+
+    monkeypatch.setattr(ibd_phased_joint, "infer_phased_joint_family", record)
+    output = tmp_path / "out"
+    _run("--impute", "--vcf", source, "--pedigree", pedigree, "--map", _genetic_map(tmp_path / "map"),
+         "--threads", 1, "--p_error", ".001", "--joint", "--out", output, "--ibdmatrix")
+    assert len(captured) == 1
+    count, edges, options, hard, probs = captured[0]
+    assert count == n_sibs
+    assert len(edges) == n_sibs * (n_sibs - 1) // 2
+    assert ("parent_origin" in options) == guided
+    if guided:
+        assert np.any(options["parent_origin"] >= 0)
+        assert np.any(options["other_parent_haplotype"] >= 0)
+        assert "parent_haplotype" not in options
+    with h5py.File(tmp_path / "out_chr_1.ibd.posterior.hdf5") as result:
+        names = result["pairs"].asstr()[:]
+        np.testing.assert_allclose(result["probabilities"][:].sum(axis=2), 1, atol=2e-6)
+        assert len(names) == len(edges) + 1
+        for j, (i, k) in enumerate(edges):
+            pair = [ids[i], ids[k]]
+            row, = np.flatnonzero((names == pair).all(axis=1))
+            np.testing.assert_array_equal(probs[j], result["probabilities"][row])
+    with gzip.open(tmp_path / "out_chr_1.ibdmatrix.gz", "rt") as f:
+        next(f)
+        matrix = {tuple(row[:2]): np.array(row[2:], dtype=int) for row in map(str.split, f)}
+    for edge, path in zip(edges, hard):
+        np.testing.assert_array_equal(matrix[tuple(ids[i] for i in edge)], path)
+    assert (tmp_path / "out_chr_1.ibd.origin.hdf5").exists() == guided
+    with h5py.File(output.with_suffix(".hdf5")) as imputation:
+        assert np.isfinite(imputation["imputed_par_gts"][:]).any()
+
+    if guided:
+        from snipar.scripts import ibd
+
+        # The standalone batched command keeps the four genotyped siblings
+        # together even though the pedigree also contains a fifth child.
+        captured.clear()
+        args = list(map(str, ("--joint", "--vcf", source, "--pedigree", pedigree, "--map", tmp_path / "map",
+                           "--p_error", ".001", "--threads", 1, "--batches", 3, "--out", tmp_path / "batch")))
+        ibd.main(ibd.parser.parse_args(args))
+        assert len(captured) == 1 and len(captured[0][1]) == 6
+        with gzip.open(tmp_path / "batch.ibd.relatedness.tsv.gz", "rt") as f:
+            header = next(f).split()
+            rows = [line.split() for line in f]
+        assert len(rows) == 7 and all(row[header.index("N_CHR")] == "1" for row in rows)

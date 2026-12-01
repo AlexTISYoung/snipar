@@ -121,7 +121,14 @@ def test_phased_bgen_defaults_to_duohmm_for_both_parents(tmp_path):
     ]))
     assert dosage.chromosome == 22 and dosage.stem is not None and dosage.origin is None
     (joint,) = ibd.main(ibd.parser.parse_args([*args, '--joint', '--out', str(tmp_path / 'joint')]))
-    assert joint.origin is None
+    # The pairwise phased fallback uses both parents when the family is too small for joint inference.
+    assert joint.origin is not None
+    with h5py.File(joint.stem + '.posterior.hdf5') as fallback, h5py.File(phased.stem + '.posterior.hdf5') as direct:
+        np.testing.assert_array_equal(fallback['probabilities'][:], direct['probabilities'][:])
+    (dosage_joint,) = ibd.main(ibd.parser.parse_args([
+        *args, '--joint', '--unphased-ibd', '--out', str(tmp_path / 'dosage_joint'),
+    ]))
+    assert dosage_joint.origin is None
 
     (origin_only,) = ibd.run_prepared(ibd.parser.parse_args([
         *args, '--out', str(tmp_path / 'origin_only'),
