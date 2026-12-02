@@ -35,6 +35,8 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
 
 The first analysis detects phase, uses duoHMM when a parent is genotyped, and infers IBD when a sibling pair is available. It writes parental dosages to `family_1.hdf5` and sibling segments and probabilities beside it. The GWAS reads those dosages through the `--imp` prefix. Here `@` expands to the chromosome number. The tutorial also uses these files to calculate and analyze family polygenic scores. [Worked tutorial](docs/tutorial.rst)
 
+[![SNIPar workflow from observed genotypes and relationships through sibling IBD, parental imputation, family GWAS and PGS. A direct route uses observed genotypes and a pedigree.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+
 | To do this | Use |
 | --- | --- |
 | Infer sibling sharing and relatedness in cM and Mb | `family.py --ibd` with the genotype and relationship inputs. Add `--posterior` for per-marker IBD0, IBD1 and IBD2 probabilities. |

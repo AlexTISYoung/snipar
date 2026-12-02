@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720" role="img" aria-labelledby="title description">
+  <title id="title">From observed genotypes to family GWAS and polygenic scores</title>
+  <desc id="description">Family genotypes and relationships enter family.py. Unphased data use a dosage HMM and phased data use a haplotype HMM. The IBD route reports sibling sharing. The imputation route infers sibling IBD when possible and produces parental dosages. GWAS and scoring use observed genotypes with those dosages or with a pedigree alone. GWAS requires a phenotype. Scoring requires variant weights.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 L9 5 L0 10 Z" fill="#48647a"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #203646; }
+      .heading { font-size: 19px; font-weight: 700; }
+      .detail { font-size: 16px; }
+      .small { font-size: 15px; }
+      .code { font-family: Menlo, Consolas, monospace; }
+      .command { font-family: Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; fill: #135371; }
+      .input { fill: #f2f5f7; stroke: #9caeba; stroke-width: 1.3; }
+      .output { fill: white; stroke: #7c99aa; stroke-width: 1.3; }
+      .rule { stroke: #c3d1da; stroke-width: 1; }
+      .route { fill: none; stroke: #48647a; stroke-width: 2; stroke-linejoin: round; }
+      .end { marker-end: url(#arrow); }
+    </style>
+  </defs>
+  <rect width="720" height="720" fill="white"/>
+
+  <!-- Genotypes and family records are common inputs to both routes. -->
+  <rect class="input" x="14" y="12" width="650" height="75" rx="8"/>
+  <line class="rule" x1="341" y1="26" x2="341" y2="73"/>
+  <text x="32" y="42" class="heading">Observed genotypes</text>
+  <text x="32" y="66" class="detail">PLINK BED, BGEN or VCF</text>
+  <text x="360" y="42" class="heading">Family relationships</text>
+  <text x="360" y="66" class="detail">Pedigree, or KING with age and sex</text>
+  <path class="route end" d="M339 87 V115"/>
+  <path class="route end" stroke-dasharray="6 5" d="M665 50 H699 V533 H667"/>
+  <g transform="translate(699 292) rotate(-90)">
+    <rect x="-84" y="-11" width="168" height="22" fill="white"/>
+    <text text-anchor="middle" dominant-baseline="central" class="small">Observed-only analysis</text>
+  </g>
+
+  <!-- The two output requests share the phase-dependent family model. -->
+  <rect x="14" y="119" width="650" height="151" rx="8" fill="#eef6fa" stroke="#5c8ba1" stroke-width="1.4"/>
+  <text x="32" y="153" class="command">family.py</text>
+  <line class="rule" x1="32" y1="167" x2="646" y2="167"/>
+  <text x="32" y="192" class="detail" font-weight="bold">Unphased → dosage HMM</text>
+  <text x="32" y="215" class="small">BED, unphased BGEN or VCF</text>
+  <text x="360" y="192" class="detail" font-weight="bold">Phased → haplotype HMM</text>
+  <text x="360" y="213" class="small">Phased BGEN or VCF. With a genotyped</text>
+  <text x="360" y="232" class="small">parent, duoHMM labels haplotype origin.</text>
+  <text x="32" y="256" class="detail">Sibling pairs by default. Use <tspan class="code">--joint</tspan> for complete sibships of 3 or 4.</text>
+  <path class="route" d="M339 270 V287"/>
+  <path class="route end" d="M339 287 H171 V302"/>
+  <path class="route end" d="M339 287 H507 V302"/>
+
+  <rect class="output" x="14" y="306" width="315" height="161" rx="8"/>
+  <text x="32" y="338" class="command">--ibd</text>
+  <text x="32" y="363" class="detail">Infer sibling sharing.</text>
+  <line class="rule" x1="32" y1="378" x2="311" y2="378"/>
+  <text x="32" y="402" class="detail" font-weight="bold">IBD segments and relatedness</text>
+  <text x="32" y="425" class="small">Sharing in cM and Mb. Add</text>
+  <text x="32" y="447" class="small"><tspan class="code">--posterior</tspan> for IBD probabilities.</text>
+
+  <rect class="output" x="350" y="306" width="314" height="161" rx="8"/>
+  <text x="368" y="338" class="command">--impute</text>
+  <text x="368" y="363" class="detail">Use siblings or a parent–child duo.</text>
+  <line class="rule" x1="368" y1="378" x2="646" y2="378"/>
+  <text x="368" y="402" class="detail" font-weight="bold">Parental dosages (HDF5)</text>
+  <text x="368" y="425" class="small">With siblings, also infer IBD and save</text>
+  <text x="368" y="447" class="small">segments and per-marker probabilities.</text>
+  <path class="route end" d="M507 467 V494"/>
+
+  <rect class="input" x="14" y="498" width="650" height="70" rx="8"/>
+  <text x="32" y="526" class="heading">Observed genotypes for analysis</text>
+  <text x="32" y="550" class="detail">Supply parental dosages with <tspan class="code">--imp</tspan> or the pedigree with <tspan class="code">--pedigree</tspan>.</text>
+  <path class="route" d="M339 568 V584"/>
+  <path class="route end" d="M339 584 H171 V600"/>
+  <path class="route end" d="M339 584 H507 V600"/>
+
+  <rect class="output" x="14" y="604" width="315" height="103" rx="8"/>
+  <text x="32" y="635" class="command">gwas.py</text>
+  <text x="32" y="659" class="detail">Add a phenotype.</text>
+  <text x="32" y="689" class="detail" font-weight="bold">Family GWAS summary statistics</text>
+  <rect class="output" x="350" y="604" width="314" height="103" rx="8"/>
+  <text x="368" y="635" class="command">pgs.py</text>
+  <text x="368" y="659" class="detail">Add variant weights.</text>
+  <text x="368" y="689" class="detail" font-weight="bold">Offspring and parental scores</text>
+</svg>

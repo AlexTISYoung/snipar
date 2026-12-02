@@ -68,11 +68,22 @@ Workflow
 --------
 .. _workflow:
 
+.. _family_workflow_figure:
+
+.. figure:: snipar_flowchart.*
+   :alt: Observed genotypes and family relationships feed family.py for sibling IBD or parental imputation. GWAS and PGS use observed genotypes with either the imputation file or a pedigree.
+   :align: center
+   :width: 100%
+
+   SNIPar family analysis workflow. Follow the dashed arrow to analyze observed
+   families directly. The imputation route also saves IBD segments and posterior
+   probabilities when siblings are available. On phased data with a genotyped
+   parent, add ``--parent-origin-out`` to export the child's ordered haplotypes.
+
 Start with :ref:`observed genotypes <observed genotypes>` and a
-:ref:`pedigree <pedigree>`. Use :ref:`family.py <family.py>` to prepare the
-parental genotypes used by :ref:`gwas.py <gwas.py>` and :ref:`pgs.py <pgs.py>`.
-For example, these commands analyze one chromosome from a set of VCF files.
-The same prefix links the two steps.
+:ref:`pedigree <pedigree>`. In this one-chromosome VCF example,
+:ref:`family.py <family.py>` imputes the missing parents and
+:ref:`gwas.py <gwas.py>` reads the results using the same prefix.
 
 .. code-block:: sh
 

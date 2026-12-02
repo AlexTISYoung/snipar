@@ -11,8 +11,9 @@ haplotypes and export them.
 For families with three or four genotyped siblings, the
 :ref:`joint IBD simulation exercise <sibling_sharing_exercise>` compares
 independently fitted pairs with a single family inheritance model using known
-transmissions. The :doc:`guide` explains how input phase and available relatives
-determine which model runs on your own data.
+transmissions. The :ref:`workflow figure <family_workflow_figure>` in the guide
+shows how input phase and available relatives determine the route from observed
+genotypes to family GWAS and polygenic scores.
 
 .. toctree::
    :maxdepth: 2
