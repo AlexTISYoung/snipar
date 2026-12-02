@@ -127,8 +127,25 @@ class SiblingIBDPosteriors:
             for target_columns, source_columns in column_runs:
                 self.probabilities.read_direct(values, np.s_[source_rows, source_columns, :],
                                                np.s_[target_rows, target_columns, :])
-        if np.any(~np.isfinite(values)) or np.any(values < 0) or np.any(values > 1):
+        # Earlier phased pair files accumulated four rounded float32 hidden-state
+        # masses for IBD1. A valid, nearly certain state can exceed one by one ULP.
+        upper = values.max(initial=0)
+        eps = np.finfo(np.float32).eps
+        if not (values.min(initial=0) >= 0 and upper <= 1 + eps):
             raise ValueError("Sibling IBD posterior probabilities must be finite and between zero and one")
+        if upper > 1:
+            if self.probabilities.dtype.kind != 'f' or self.probabilities.dtype.itemsize != 4:
+                raise ValueError("Invalid sibling IBD posterior precision near the upper probability boundary")
+            # Limit temporary masks even if a third-party file has many bad rows.
+            flat = values.reshape(-1, 3)
+            for start in range(0, len(flat), 65536):
+                block = flat[start:start + 65536]
+                over = np.any(block > 1, axis=1)
+                if np.any(over):
+                    bounded = np.minimum(block[over], 1)
+                    if np.any(bounded.sum(axis=1, dtype=np.float64) > 1 + float(eps)):
+                        raise ValueError("Invalid sibling IBD posterior mass near the upper probability boundary")
+                    block[over] = bounded
         if np.array_equal(source, left) and np.array_equal(left, right):
             return values
         result = np.zeros((n_pairs, stop - first, 3), dtype=np.float32)

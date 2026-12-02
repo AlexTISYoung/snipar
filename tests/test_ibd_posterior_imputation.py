@@ -174,3 +174,37 @@ def test_ibd_cli_sidecar_is_consumed_and_larger_families_keep_hard_estimates(tmp
         np.testing.assert_array_equal(source["imputed_par_gts"][row], source["robust_imputed_par_gts"][row])
         assert 0 < source["posterior_num_sibships"][:].sum()
         assert source["posterior_num_sibships"][:].max() == 1
+
+
+@pytest.mark.parametrize('dtype', ['<f4', '>f4'])
+def test_older_posterior_with_one_ulp_roundoff_and_valid_total_mass(tmp_path, dtype):
+    path = tmp_path / 'legacy.hdf5'
+    above_one = np.nextafter(np.float32(1), np.float32(2))
+    data = np.array([[[1e-17, above_one, 0.], [.25, .5, .25]]], dtype=np.float32)
+    pair = [b'a', b'b']
+    _sidecar(path, [pair], [100, 200], ['a', 'b'], data)
+    with h5py.File(path, 'r+') as file:
+        del file['probabilities']
+        file.create_dataset('probabilities', data=data, dtype=dtype)
+    with SiblingIBDPosteriors(path, pd.DataFrame({'IID': [pair]})) as source:
+        source.align(np.array([100, 200]), [b'a', b'b'])
+        expected = data.copy()
+        expected[0, 0, 1] = 1
+        np.testing.assert_array_equal(source.read(0, 2).view('u4'), expected.view('u4'))
+    with h5py.File(path) as f:
+        np.testing.assert_array_equal(f['probabilities'][:], data)
+
+
+@pytest.mark.parametrize('value', [
+    [np.nextafter(np.float32(1), np.float32(2)), .001, 0.],
+    [1. + 2 * np.finfo(np.float32).eps, 0., 0.],
+    [-1e-9, 1., 0.], [np.nan, 1., 0.], [0., np.inf, 0.],
+])
+def test_invalid_posterior_still_rejected(tmp_path, value):
+    path = tmp_path / 'invalid.hdf5'
+    pair = [b'a', b'b']
+    _sidecar(path, [pair], [10], ['x'], [[value]])
+    with SiblingIBDPosteriors(path, pd.DataFrame({'IID': [pair]})) as source:
+        source.align(np.array([10]), [b'x'])
+        with pytest.raises(ValueError, match='posterior'):
+            source.read(0, 1)

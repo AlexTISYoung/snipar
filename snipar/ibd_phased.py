@@ -157,6 +157,10 @@ def _store_posterior(probability, scale, output):
         output[:] = 0
         for state in range(8):
             output[_IBD_COUNT[state]] += np.float32(probability[state] / scale)
+        # Four rounded hidden-state masses contribute to IBD1. Their float32
+        # sum can overshoot one even though their normalized mass cannot.
+        for ibd in range(3):
+            output[ibd] = min(output[ibd], 1.)
 
 
 @njit(cache=True, nogil=True)
@@ -440,6 +444,7 @@ def infer_phased_pair(haplotypes, freqs, genetic_map, phase_switch, allele_error
         other_parent_haplotype, parent_origin_error, parent_haplotype_error, posterior=True, full=True,
     )
     ibd_posterior = np.column_stack([posterior[:, _IBD_COUNT == k].sum(axis=1) for k in range(3)])
+    np.minimum(ibd_posterior, 1, out=ibd_posterior)
     return PhasedPairResult(path, _IBD_COUNT[path], posterior, ibd_posterior, switches)
 
 

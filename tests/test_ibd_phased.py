@@ -281,3 +281,23 @@ def test_invalid_duo_label_inputs(option, invalid):
     options = {'parent_origin': [[0, 1], [1, 0]], option: invalid}
     with pytest.raises(ValueError, match=option):
         infer_phased_pair(np.full((2, 2, 2), -1), [.3, .3], [0., 1.], .01, .01, **options)
+
+
+def test_phased_marginal_cannot_exceed_one_after_rounding(monkeypatch):
+    from snipar import ibd_phased
+
+    # The IBD1 substate masses (1, 1, 4, 1) / 7 sum to 1 in real arithmetic
+    # and to the next float32 above 1 when individually rounded and added.
+    mass = np.array([0., 1., 1., 0., 0., 4., 1., 0.])
+    joint = np.empty(8, dtype=np.float32)
+    compact = np.empty(3, dtype=np.float32)
+    ibd_phased._store_posterior(mass, 7., joint)
+    ibd_phased._store_posterior(mass, 7., compact)
+    assert joint[[1, 2, 5, 6]].sum() == np.nextafter(np.float32(1), np.float32(2))
+    np.testing.assert_array_equal(compact, [0., 1., 0.])
+
+    # Exercise the public full decoder's projection of the same eight states.
+    monkeypatch.setattr(ibd_phased, '_decode_phased_pair', lambda *args, **kwargs:
+                        (np.zeros(1, dtype=np.int8), joint[None, :], np.empty((2, 0))))
+    full = ibd_phased.infer_phased_pair(None, None, None, None, None)
+    np.testing.assert_array_equal(full.ibd_posterior[0], compact)
