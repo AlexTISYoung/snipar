@@ -1,5 +1,6 @@
 import h5py, code
 import numpy as np
+from snipar.read.family import read_imputed_matrix
 import pandas as pd
 from pysnptools.snpreader import Bed
 from scipy.stats import norm
@@ -20,10 +21,10 @@ def imputation_test(chromosomes,
         with h5py.File(imputed_prefix+str(chromosome)+".hdf5",'r') as f:
             non_duplicates = np.array(f["non_duplicates"])
             if start is not None:
-                gts = np.array(f["imputed_par_gts"])[:,start:end]
+                gts = read_imputed_matrix(f["imputed_par_gts"], variants=slice(start, end))
                 non_duplicates = non_duplicates[start:end]+start
             else:
-                gts = np.array(f["imputed_par_gts"])
+                gts = read_imputed_matrix(f["imputed_par_gts"])
             fids = np.array(f["families"]).astype(str)
             ped_array = np.array(f["pedigree"]).astype(str)
             ped = pd.DataFrame(ped_array[1:], columns = ped_array[0])            

@@ -6,6 +6,7 @@ import h5py
 import numpy as np
 import pandas as pd
 import pytest
+from snipar.imputation.storage import write_complete_imputation
 
 
 def _run(module, *args):
@@ -145,13 +146,17 @@ def test_grandparent_score_uses_auxiliary_parents_without_emitting_them(tmp_path
                                np.array([[2., 0., 2., 1.]]) - 4 / 3, atol=2e-7)
 
 
-def test_keep_reads_imputed_families_and_keeps_observed_relatives(sibling_cohort, tmp_path):
+@pytest.mark.parametrize('encoding', ['float', 'allele-count'])
+def test_keep_reads_imputed_families_and_keeps_observed_relatives(sibling_cohort, tmp_path, encoding):
     ids, calls, _, keep, weights = sibling_cohort
     observed_rows = ~np.isin(ids, ['dad1', 'dad3'])
     observed = _write_observed(tmp_path / 'observed', 'vcf', list(np.array(ids)[observed_rows]),
                                ['a', 'b', 'c'], calls[observed_rows], invalid_id='unrelated')
     imp = tmp_path / 'parents.hdf5'
     with h5py.File(imp, 'w') as hdf:
+        dosages = np.array([[.5, 1.5, .75], [2., .25, .5]])
+        write_complete_imputation(hdf, {'imputed_par_gts': dosages}, encoding=encoding,
+                                  frequencies=np.array([.125, .25, .375]))
         hdf['pedigree'] = np.array([
             ['FID', 'IID', 'FATHER_ID', 'MOTHER_ID', 'has_father', 'has_mother'],
             ['f1', '001', 'dad1', 'mom1', 'False', 'True'],
@@ -160,7 +165,6 @@ def test_keep_reads_imputed_families_and_keeps_observed_relatives(sibling_cohort
             ['f3', 'sib3', 'dad3', 'mom3', 'False', 'True'],
         ], dtype='S')
         hdf['families'] = np.array(['f1', 'f3'], dtype='S')
-        hdf['imputed_par_gts'] = np.array([[.5, 1.5, .75], [2., .25, .5]])
         hdf['bim_columns'] = np.array(['id', 'allele1', 'allele2'], dtype='S')
         hdf['bim_values'] = np.array([['a', 'A', 'G'], ['b', 'A', 'G'], ['c', 'A', 'G']], dtype='S')
     args = [*observed, '--imp', imp.with_suffix(''), '--keep', keep, '--fit_sib', '--threads', '1']

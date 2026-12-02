@@ -20,6 +20,7 @@ import pandas as pd
 
 from snipar.genotype_cli import add_quality_options, add_vcf_filters, genotype_inputs
 from snipar.imputation.preprocess_data import prepare_imputation_pedigree
+from snipar.imputation.storage import add_storage_options
 from snipar.numrange import NumRangeAction, parseNumRange
 from snipar.observed import open_observed
 from snipar.pedigree import create_pedigree, get_sibpairs_from_king, get_sibpairs_from_ped
@@ -240,8 +241,7 @@ parser.add_argument('-silent_progress', action='store_true')
 parser.add_argument('-c', action='store_true', help='Include masked controls for imputation.')
 parser.add_argument('--start', type=int, help='Start imputation at this marker index.')
 parser.add_argument('--end', type=int, help='Stop imputation before this marker index.')
-parser.add_argument('--output_compression', choices=['gzip', 'lzf'])
-parser.add_argument('--output_compression_opts', type=int)
+add_storage_options(parser)
 parser.set_defaults(bim=None, fam=None)
 __doc__ = __doc__.replace('@parser@', get_parser_doc(parser))
 

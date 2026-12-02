@@ -16,18 +16,48 @@ from bed_reader import open_bed
 from numba import config, get_num_threads, set_num_threads, threading_layer
 
 from snipar.gtarray import gtarray
-from snipar.read.family import IdIndex, _sample_plan, _assemble, _assemble_parallel, _read_imputed
+from snipar.read.family import (
+    IdIndex, _sample_plan, _assemble, _assemble_parallel, _read_imputed, imputed_matrix_shape, read_imputed_matrix,
+)
 from snipar.read.variants import MatchedVariants, NoMatchingVariantsError, bgen_variant_ids
 from snipar.read.variants import match_variants as align_imputed_variants
 from snipar.read.variants import observed_variant_indices
 
+
+def _read_hdf_strings(dataset, start=0):
+    """Decode a pedigree or family list without building a Python object per cell."""
+    if dataset.dtype.kind != 'S':
+        return dataset.asstr(encoding='utf-8')[start:].astype(str)
+    start = min(start, dataset.shape[0])
+    shape = (dataset.shape[0] - start, *dataset.shape[1:])
+    row_bytes = dataset.dtype.itemsize * int(np.prod(shape[1:], dtype=np.intp))
+    batch = max(1, (1 << 20) // max(1, row_bytes))
+    blocks = range(start, dataset.shape[0], batch)
+    # Headers and fixed-width padding can be much longer than the IDs actually
+    # retained. Size the final Unicode array from decoded characters, not bytes.
+    width = 1
+    for i in blocks:
+        values = dataset[i:i + batch].astype('T')
+        width = max(width, int(np.strings.str_len(values).max(initial=0)))
+        if len(blocks) == 1:
+            return values.astype(f'U{width}')
+        if width == dataset.dtype.itemsize:
+            break
+    result = np.empty(shape, dtype=f'U{width}')
+    for i in blocks:
+        result[i - start:i - start + batch] = dataset[i:i + batch].astype('T')
+    return result
+
+
 def build_ped_from_par_gts(par_gts_f, *, include_controls=False):
     """Read the pedigree and family-row identifiers stored with imputed genotypes."""
     with h5py.File(par_gts_f, 'r') as source:
-        ped = source['pedigree'].asstr(encoding='utf-8')[1:].astype(str)
-        families = source['families'].asstr(encoding='utf-8')[:].astype(str)
+        ped = _read_hdf_strings(source['pedigree'], start=1)
+        families = _read_hdf_strings(source['families'])
     if not include_controls:
-        ped = ped[~np.char.startswith(ped[:, 0], '_')]
+        noncontrols = ~np.char.startswith(ped[:, 0], '_')
+        if not noncontrols.all():
+            ped = ped[noncontrols]
     return ped, families
 
 
@@ -136,11 +166,11 @@ class _PreparedFamilyReader:
                 reason = 'Control genotypes require an imputation file with control families' if compute_controls else (
                     'Must provide a pedigree or an imputed parental genotypes file')
                 raise ValueError(reason)
-            ped = source['pedigree'].asstr(encoding='utf-8')[1:].astype(str)
+            ped = _read_hdf_strings(source['pedigree'], start=1)
         if not self._uses_imputation:
             imp_fams = None
         elif imp_fams is None:
-            imp_fams = source['families'].asstr(encoding='utf-8')[:].astype(str)
+            imp_fams = _read_hdf_strings(source['families'])
         pedigrees = [ped]
         if split_pedigree:
             noncontrols = ~np.char.startswith(ped[:, 0], '_')

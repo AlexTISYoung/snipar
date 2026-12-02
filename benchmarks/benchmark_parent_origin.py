@@ -12,6 +12,7 @@ import subprocess
 from bed_reader import open_bed
 import h5py
 import numpy as np
+from snipar.read.family import imputed_matrix_shape, read_imputed_matrix
 
 from prepare_1000g_eur import (
     BASES, UNPHASED_GT, read_diploid_gt, vcf_header, write_bed_genotypes,
@@ -195,8 +196,9 @@ def check_paired_support(out):
         old, new = baseline['imputed_par_gts'], updated['imputed_par_gts']
         both_missing = ~baseline['parental_status'][:, :2].astype(bool).any(axis=1)
         only_old, only_new = 0, 0
-        for start in range(0, old.shape[1], 2048):
-            a, b = old[:, start:start + 2048], new[:, start:start + 2048]
+        for start in range(0, imputed_matrix_shape(old)[1], 2048):
+            block = slice(start, start + 2048)
+            a, b = read_imputed_matrix(old, variants=block), read_imputed_matrix(new, variants=block)
             old_finite, new_finite = np.isfinite(a), np.isfinite(b)
             only_old += int((old_finite & ~new_finite).sum())
             only_new += int((new_finite & ~old_finite).sum())

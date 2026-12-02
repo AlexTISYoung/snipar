@@ -13,6 +13,7 @@ import h5py
 import numpy as np
 import pandas as pd
 import psutil
+from snipar.read.family import imputed_matrix_shape, read_imputed_matrix
 
 
 def timed_command(command, log, environment):
@@ -109,10 +110,10 @@ def step_command(module, options, profile=None):
 def output_checks(out, chrom):
     segments = pd.read_csv(out / f'ibd_{chrom}.ibd.segments.gz', sep=r'\s+')
     with h5py.File(out / f'imputed_{chrom}.hdf5') as imputation:
-        n_families, n_imputed_variants = imputation['imputed_par_gts'].shape
         # Keep the validation memory bounded independently of panel width.
         imputed = imputation['imputed_par_gts']
-        finite_imputations = sum(np.isfinite(imputed[:, start:start + 2048]).sum().item()
+        n_families, n_imputed_variants = imputed_matrix_shape(imputed)
+        finite_imputations = sum(np.isfinite(read_imputed_matrix(imputed, variants=slice(start, start + 2048))).sum().item()
                                  for start in range(0, n_imputed_variants, 2048))
     stats = pd.read_csv(out / f'gwas_{chrom}.sumstats.gz', sep=r'\s+', usecols=['direct_Beta'])
     scores = pd.read_csv(out / 'scores.pgs.txt', sep=r'\s+')

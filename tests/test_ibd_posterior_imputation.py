@@ -3,11 +3,13 @@ import gzip
 import h5py
 import numpy as np
 import pandas as pd
+import pytest
 from pysnptools.snpreader import Bed, SnpData
 
 from snipar.config import nan_integer
 from snipar.imputation.ibd_posterior import SiblingIBDPosteriors
 from snipar.imputation.impute_from_sibs import ImputationFamilies, impute
+from snipar.read.family import read_imputed_matrix
 from snipar.scripts import ibd as ibd_script
 from snipar.scripts import impute as impute_script
 
@@ -66,6 +68,38 @@ def test_known_parent_posterior_counts_average_uncertain_shared_parent():
     np.testing.assert_allclose(result["robust_imputed_par_gts"][0], [1 / 7])
     assert np.isnan(result["num_observed_parental_alleles"][0, 0])
     np.testing.assert_allclose(result["num_expected_observed_parental_alleles"][0], [.2 * 4 + .5 * (3 + 3 / 7) + .3 * 3])
+
+
+@pytest.mark.parametrize('encoding', ['float', 'allele-count'])
+def test_native_imputation_file_retains_posterior_values_and_precision(tmp_path, encoding):
+    prefix = tmp_path / 'native'
+    result = _impute_test_family(
+        [[0, 0, 1], [0, 2, nan_integer], [0, 1, 2]], [[.2, .5, .3]] * 3,
+        parent=True, segments={('a', 'b'): [1, 3, 1]}, output_address=str(prefix),
+        imputation_encoding=encoding, output_compression='gzip', output_compression_opts=3)
+    with h5py.File(prefix.with_suffix('.hdf5')) as file:
+        for key in ('imputed_par_gts', 'robust_imputed_par_gts', 'num_observed_parental_alleles',
+                    'num_expected_observed_parental_alleles'):
+            field = file[key]
+            if encoding == 'float':
+                assert field.compression == 'gzip' and field.compression_opts == 3
+            decoded = read_imputed_matrix(field)
+            assert decoded.dtype == np.dtype('float16')
+            np.testing.assert_array_equal(decoded, result[key].astype(np.float16))
+        np.testing.assert_array_equal(file['families'][:], result['families'])
+        np.testing.assert_array_equal(file['pos'][:], result['pos'])
+
+
+def test_invalid_native_encoding_preserves_existing_imputation(tmp_path):
+    prefix = tmp_path / 'parents'
+    path = prefix.with_suffix('.hdf5')
+    with h5py.File(path, 'w') as file:
+        file['previous'] = [42]
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match='Unknown imputation encoding'):
+        _impute_test_family([[0], [1]], [[1, 0, 0]], output_address=prefix, imputation_encoding='invalid')
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_posterior_uses_phased_duo_transmissions_within_each_state():

@@ -4,7 +4,7 @@ import pytest
 from bed_reader import to_bed
 
 import snipar.read as read
-from snipar.read.family import IdIndex, _read_imputed
+from snipar.read.family import IdIndex, _read_imputed, read_imputed_matrix
 from snipar.read.variants import NoMatchingVariantsError
 
 
@@ -55,6 +55,34 @@ def test_sample_id_index_retains_last_duplicate_and_uses_int32():
     np.testing.assert_array_equal(rows, [5, -1, 4, 1, 3, -1])
 
 
+@pytest.mark.parametrize('fixed_bytes', [False, True])
+def test_imputed_pedigree_decodes_utf8_and_skips_control_families(tmp_path, fixed_bytes):
+    path = tmp_path / 'family.h5'
+    names = [['FID', 'IID', 'FATHER_ID', 'MOTHER_ID'],
+             ['008', 'zoë', 'Ø', '0'], ['_o_008', 'zoë', 'Ø', '0']]
+    with h5py.File(path, 'w') as handle:
+        for name, data in [('pedigree', names), ('families', ['008', '_o_008'])]:
+            encoded = (np.char.encode(np.asarray(data), 'utf-8').astype('S24') if fixed_bytes
+                       else np.asarray(data, dtype=h5py.string_dtype('utf-8')))
+            handle.create_dataset(name, data=encoded)
+    for include_controls in (False, True):
+        ped, fams = read.build_ped_from_par_gts(path, include_controls=include_controls)
+        np.testing.assert_array_equal(ped, names[1:] if include_controls else names[1:2])
+        assert ped.dtype == np.dtype('U6')
+        np.testing.assert_array_equal(fams, ['008', '_o_008'])
+
+
+def test_imputed_string_reader_handles_empty_and_padded_multiblock_arrays(tmp_path):
+    with h5py.File(tmp_path / 'strings.h5', 'w') as handle:
+        empty = handle.create_dataset('empty', shape=(0, 4), dtype='S77')
+        assert read._read_hdf_strings(empty, start=1).shape == (0, 4)
+        families = handle.create_dataset('families', shape=(16392,), dtype='S64', fillvalue=b'007')
+        families[-1] = 'søren'.encode()
+        result = read._read_hdf_strings(families)
+    assert result.dtype == np.dtype('U5')
+    assert np.all(result[:-1] == '007') and result[-1] == 'søren'
+
+
 def test_king_duplicate_filter_uses_chunks_and_preserves_leading_zeros(tmp_path, monkeypatch):
     path = tmp_path / 'king.seg'
     path.write_text('ID1\tID2\tInfType\n003\t002\tFS\n001\t002\tDup/MZ\n004\t003\tDup/MZ\n')
@@ -74,11 +102,51 @@ def test_h5_gather_handles_sparse_rows_and_reordered_duplicate_variants(tmp_path
     path = tmp_path / 'imputed.h5'
     with h5py.File(path, 'w') as handle:
         dataset = handle.create_dataset('calls', data=values, chunks=(4, 3))
-        for rows in ([1, 2, 3], [0, 2, 6, 9, 11], []):
+        for rows in ([1, 2, 3], [0, 2, 6, 9, 11], [11, 1, 1, 5], []):
             for columns in ([1, 4, 8], [3, 4, 5], [9, 1, 1], []):
                 actual = _read_imputed(dataset, np.array(rows, dtype=int), np.array(columns, dtype=int))
                 assert actual.dtype == np.float32
                 np.testing.assert_array_equal(actual, values[np.ix_(rows, columns)])
+        values[1, 2] = 1. + 2. ** -40
+        dataset[1, 2] = values[1, 2]
+        mask = np.isin(np.arange(10), [2, 6, 9])
+        for rows, columns in ((slice(9, 0, -2), mask), ([-1, 1, 1], None), ([], slice(None))):
+            result = read_imputed_matrix(dataset, rows, columns)
+            expected = values[rows] if columns is None else values[rows][:, columns]
+            assert result.dtype == values.dtype
+            np.testing.assert_array_equal(result, expected)
+
+
+def test_sparse_compressed_gather_skips_unrequested_hdf5_chunks(tmp_path, monkeypatch):
+    rows = np.array([2, 4, 117, 191, 193, 511])
+    columns = np.array([53, 55, 173, 179, 400])
+    chunks = (32, 16)
+    requests = []
+    getitem = h5py.Dataset.__getitem__
+    read_direct = h5py.Dataset.read_direct
+
+    def record_getitem(dataset, key, *args, **kwargs):
+        requests.append(key)
+        return getitem(dataset, key, *args, **kwargs)
+
+    def record_direct(dataset, dest, source_sel=None, dest_sel=None):
+        requests.append(source_sel)
+        return read_direct(dataset, dest, source_sel=source_sel, dest_sel=dest_sel)
+
+    values = np.linspace(0, 2, 512 * 512, dtype=np.float32).reshape(512, 512).astype(np.float16)
+    values[rows[0], columns[-1]] = np.nan
+    with h5py.File(tmp_path / 'compressed.h5', 'w') as handle:
+        dataset = handle.create_dataset('dosages', data=values, chunks=chunks, compression='gzip')
+        monkeypatch.setattr(h5py.Dataset, '__getitem__', record_getitem)
+        monkeypatch.setattr(h5py.Dataset, 'read_direct', record_direct)
+        result = _read_imputed(dataset, rows, columns)
+    np.testing.assert_array_equal(result, values[np.ix_(rows, columns)])
+    touched = set()
+    for row_slice, col_slice in requests:
+        row_chunks = range(row_slice.start // chunks[0], (row_slice.stop - 1) // chunks[0] + 1)
+        col_chunks = range(col_slice.start // chunks[1], (col_slice.stop - 1) // chunks[1] + 1)
+        touched.update((r, c) for r in row_chunks for c in col_chunks)
+    assert touched == {(r // chunks[0], c // chunks[1]) for r in rows for c in columns}
 
 
 def test_prepared_reader_threads_preserve_family_design(tmp_path):

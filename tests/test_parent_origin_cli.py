@@ -3,6 +3,7 @@
 import h5py
 import numpy as np
 
+from snipar.read import read_imputed_matrix
 from snipar.scripts import impute
 
 
@@ -43,4 +44,12 @@ def test_phased_imputation_across_a_phase_switch(tmp_path):
         np.testing.assert_array_equal(legacy["imputed_par_gts"][0, near_switch], [1., 1.])
         np.testing.assert_array_equal(shuffled["pos"][:], positions[perm])
         np.testing.assert_array_equal(shuffled["imputed_par_gts"][:], whole["imputed_par_gts"][:][:, perm])
+    # The local duoHMM writes reverse-order blocks while the shuffled VCF requires
+    # scattered destination columns. Both the shared frequencies and codes must align.
+    impute.main(impute.parser.parse_args([*common, "--chunks", "4", "--imputation-encoding", "allele-count",
+                                         "--out", str(tmp_path / "packed")]))
+    with h5py.File(tmp_path / "packed.hdf5") as packed, h5py.File(tmp_path / "shuffled.hdf5") as reference:
+        np.testing.assert_array_equal(packed["standard_f"][:], reference["standard_f"][:])
+        np.testing.assert_array_equal(read_imputed_matrix(packed["imputed_par_gts"]).view('u2'),
+                                      reference["imputed_par_gts"][:].view('u2'))
     assert not list(tmp_path.glob(".snipar-impute-*"))

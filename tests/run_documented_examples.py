@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 import h5py
 import numpy as np
 import pandas as pd
+from snipar.read import read_imputed_matrix
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
@@ -138,11 +139,11 @@ def tutorial(root):
             np.testing.assert_allclose(probabilities[0].sum(axis=1), 1, atol=1e-6)
     for prefix in ("chr_1", "chr_1_vcf"):
         with h5py.File(example / f"{prefix}.hdf5") as h5:
-            gts = h5["imputed_par_gts"][:]
+            gts = read_imputed_matrix(h5["imputed_par_gts"])
             assert gts.shape == (2000, 1000) and np.isfinite(gts).all()
     with h5py.File(example / "chr_1_vcf.hdf5") as original, h5py.File(example / "reused_1.hdf5") as reused:
         for key in ("imputed_par_gts", "robust_imputed_par_gts", "num_observed_parental_alleles"):
-            np.testing.assert_array_equal(original[key][:], reused[key][:])
+            np.testing.assert_array_equal(read_imputed_matrix(original[key]), read_imputed_matrix(reused[key]))
     check_gwas(example, ["chr_1_young", "chr_1_bgen_young", "chr_1_vcf_young", "chr_1_unified",
                          "chr_1_robust", "sibs_chr_1", "trios_sibs_chr_1", "trios_sibs_singletons_chr_1"])
     compare_gwas_relationships(example, "trios_sibs_chr_1", "king_trios_1")

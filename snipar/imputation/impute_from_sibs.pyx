@@ -22,7 +22,6 @@ from libcpp.pair cimport pair as cpair
 cimport numpy as cnp
 from libcpp.vector cimport vector
 import cython
-import h5py
 from cython.parallel import prange
 from cython.operator cimport dereference as deref
 cimport openmp
@@ -1257,10 +1256,10 @@ def decode_phased_genotypes(const float[:, :, :] probabilities, int n_rows,
 
 @cython.wraparound(False)
 @cython.boundscheck(False)
-def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5_output_dict, chromosome, freqs, output_address = None, threads = None, output_compression = None, output_compression_opts = None, half_window=50, ibd_threshold = 0.999, silent_progress=False, use_backup=False, *,
+def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5_output_dict, chromosome, freqs, output_address = None, threads = None, output_compression = 'gzip', output_compression_opts = None, half_window=50, ibd_threshold = 0.999, silent_progress=False, use_backup=False, *,
            prepared=None, return_genotypes=True, output_start=0, output_stop=None,
            parent_origin=None, parent_origin_index=None, parent_haplotype=None,
-           ibd_posteriors=None, posterior_hard_fallback=False):
+           ibd_posteriors=None, posterior_hard_fallback=False, imputation_encoding='float'):
     """Does the parent sum imputation for families in sibships and all the SNPs in unphased_gts and returns the results.
 
         Inputs and outputs of this function are ascii bytes instead of strings. It writes result of the imputation to the output_address.
@@ -1295,7 +1294,7 @@ def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5
                 'bim_values' : Contents of the resulting bim file
                 'pedigree' : pedigree table Its columns are has_father, has_mother, single_parent respectively.
                 'non_duplicates' : Indexes of the unique snps. Imputation is restricted to them.
-                'standard_f' : Whether the allele frequencies are just population average instead of MAFs estimated using PCs
+                'standard_f' : The population allele frequency at each retained marker, before any PC adjustment.
                 'MAF_*' : info about the MAF estimator if MAF estimator is used.
 
         chromosome: str
@@ -1324,7 +1323,10 @@ def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5
             Optional compression algorithm used in writing the output as an hdf5 file. It can be either gzip or lzf. None means no compression.
 
         output_compression_opts : int
-            Additional settings for the optional compression algorithm. Take a look at the create_dataset function of h5py library for more information. None means no compression setting.
+            Gzip compression level from 0 to 9. The default is 1.
+
+        imputation_encoding : str
+            Store float16 matrices ('float') or use the lossless allele-count encoding ('allele-count').
         
         half_window : int, optional
             For each location i, the IBD inference for the haplotypes is restricted to [i-half_window, i+half_window].
@@ -1754,14 +1756,13 @@ def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5
         hdf5_output_dict['num_expected_observed_parental_alleles'] = np.asarray(expected_observed)
         hdf5_output_dict['posterior_num_sibships'] = np.sum(posterior_counts, axis=0)
     if output_address is not None:
-        logging.info("with chromosome " + str(chromosome)+": " + "Writing the results as a hdf5 file to "+output_address + ".hdf5")
-        with h5py.File(output_address+".hdf5",'w') as file:                        
-            for key, val in hdf5_output_dict.items():
-                if key in {'imputed_par_gts', 'num_observed_parental_alleles',
-                           'robust_imputed_par_gts', 'num_expected_observed_parental_alleles'}:
-                    file.create_dataset(key, val.shape, dtype = 'float16', chunks = True, compression = output_compression, compression_opts=output_compression_opts, data = val)
-                else:
-                    file[key] = val
+        from snipar.imputation.storage import write_imputation_file
+        path = f"{output_address}.hdf5"
+        logging.info("Writing chromosome %s imputation results to %s", chromosome, path)
+        write_imputation_file(
+            path, hdf5_output_dict, codec=output_compression, level=output_compression_opts,
+            dosage_dtype=np.float16, threads=number_of_threads, encoding=imputation_encoding,
+            frequencies=np.asarray(freqs)[0] if population_freq else None)
     if return_genotypes:
         return sibships["FID"].values.tolist(), imputed
     return None

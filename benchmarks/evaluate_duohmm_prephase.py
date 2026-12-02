@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import h5py
 import numpy as np
+from snipar.read.family import imputed_matrix_shape, read_imputed_matrix
 
 from benchmark_ibd_imputation import METRICS, _family_score, _mask_results
 from evaluate_empirical_ibd_quads import score_ibd as score_empirical
@@ -247,18 +248,19 @@ def compare_origin_reuse(cohort):
                 if channel not in a:
                     continue
                 left, right = a[channel], b[channel]
-                assert left.shape == right.shape
+                shape = imputed_matrix_shape(left)
+                assert shape == imputed_matrix_shape(right)
                 same_support, equal, evaluated = 0, 0, 0
                 maximum = 0.
-                for start in range(0, left.shape[1], 2048):
+                for start in range(0, shape[1], 2048):
                     block = slice(start, start + 2048)
-                    x, y = left[:, block], right[:, block]
+                    x, y = read_imputed_matrix(left, variants=block), read_imputed_matrix(right, variants=block)
                     finite = np.isfinite(x) & np.isfinite(y)
                     same_support += np.count_nonzero(np.isfinite(x) == np.isfinite(y))
                     equal += np.count_nonzero(finite & (x == y))
                     evaluated += np.count_nonzero(finite)
                     maximum = max(maximum, np.max(np.abs(x[finite] - y[finite]), initial=0.))
-                result.setdefault(method, {})[channel] = dict(cells=int(np.prod(left.shape)),
+                result.setdefault(method, {})[channel] = dict(cells=int(np.prod(shape)),
                     common_finite=int(evaluated), equal_common=int(equal), same_support=int(same_support),
                     max_absolute_difference=float(maximum))
     origin_path = cohort.ibd / 'duo-phased' / 'chr_22.ibd.origin.hdf5'
@@ -315,9 +317,10 @@ def time_origin_reuse(cohort, environment):
         with h5py.File(outputs['reused']) as reused, h5py.File(outputs['recomputed']) as recomputed:
             for key in ('imputed_par_gts', 'num_observed_parental_alleles'):
                 dataset = reused[key]
-                for start in range(0, dataset.shape[1], 2048):
+                for start in range(0, imputed_matrix_shape(dataset)[1], 2048):
                     block = slice(start, start + 2048)
-                    np.testing.assert_array_equal(dataset[:, block], recomputed[key][:, block])
+                    np.testing.assert_array_equal(read_imputed_matrix(dataset, variants=block),
+                                                  read_imputed_matrix(recomputed[key], variants=block))
     elapsed = {method: median(row['seconds'] for row in rows if not row['warmup'])
                for method, rows in measurements.items()}
     sampled_rss = {method: median(row['peak_rss_mib'] for row in rows if not row['warmup'])

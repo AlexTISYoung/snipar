@@ -117,9 +117,132 @@ imputed parental genotypes file
 .. _imputed_file:
 
 Parental imputation writes one HDF5 file for each analyzed chromosome
-with eligible families. Python can read it with ``h5py`` and R with
-``rhdf5``. For *n* imputed families and *L* output variants, the dosage
+with eligible families. The default floating-point matrices can be read with
+Python ``h5py`` and R ``rhdf5``. For *n* imputed families and *L* output variants, the dosage
 fields are indexed by family, then variant.
+
+.. _parental_genotype_storage:
+
+Parental genotype storage
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The default ``--imputation-encoding float`` writes tiled HDF5 matrices with
+gzip level 1. To trade storage for full-scan speed on a fast local disk, use
+``--output-compression none``. The ``lzf`` option is available for readers
+with the LZF filter. ``--output-compression-opts`` sets the gzip level (0–9).
+Existing imputation files remain readable. For files with at least 4,096
+variants, SNIPar also builds a sorted SNP-ID index when memory and marker
+metadata permit. It speeds up matching a short list of scoring variants.
+
+For smaller files, add ``--imputation-encoding allele-count``. For example,
+if one parental allele is known to carry the counted allele and the other
+is unobserved, the missing parent's estimated dosage is :math:`1+f_j`,
+where :math:`f_j` is the counted allele's frequency at marker :math:`j`.
+If both parents are missing and three of their four alleles have been
+identified, with :math:`a` counted alleles among the three, the estimated
+mean parental dosage is :math:`(a+f_j)/2`. A four-bit code can represent
+either expression using a frequency shared by every family at that marker.
+
+The writer uses a code only when its decoded value has **exactly the same
+stored bits** as the original estimate. Some unphased imputations, IBD
+posterior averages, backup estimates, and estimates using family-specific
+PC-adjusted frequencies need a literal floating-point value. Each family
+and marker can store one of these exceptions. An entire tile can use
+literal values when most entries need them. A hard-state dosage can also
+refer to the ordinary dosage at the same family and marker when their
+stored bits match. Hard-state and expected allele counts remain separate
+fields. For robust analyses, use the observed count field to determine
+how many parental alleles were observed. A storage code identifies a
+numeric value and can agree with more than one transmission history.
+
+Both formats use the same ``--imp`` prefix in ``gwas.py`` and ``pgs.py``.
+For custom analyses of either layout, select rows and columns in Python:
+
+.. code-block:: python
+
+   import h5py
+   from snipar.read.family import imputed_matrix_shape, read_imputed_matrix
+
+   with h5py.File("chr_1.hdf5") as parents:
+       dosage = parents["imputed_par_gts"]
+       print(imputed_matrix_shape(dosage))
+       panel = read_imputed_matrix(dosage, rows=[0, 2], variants=slice(0, 100))
+
+Older SNIPar releases and tools that directly slice a numerical HDF5 dataset
+need the default float layout. The allele-count layout stores a group under
+each dosage name. Its ``encoding`` attribute is ``snipar-allele-count-v1``.
+The group records the logical shape, dtype, and scale. The ``frequency``
+dataset is shared between dosage fields. In ``codes``, each byte stores two
+families at the same marker, with the even zero-based row in the low nibble.
+For production files the scale is one. Multiply the following values by two
+for simulation output that stores the sum of both parents' genotypes.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Code
+     - Decoded dosage
+   * - 0–4
+     - :math:`c/2` for code :math:`c`
+   * - 5–8
+     - :math:`(c-5+f_j)/2`
+   * - 9–11
+     - :math:`(c-9)/2+f_j`
+   * - 12
+     - :math:`2f_j`
+   * - 13
+     - Missing (NaN)
+   * - 14
+     - Same value in the referenced dosage field
+   * - 15
+     - Original value in the indexed ``literals`` dataset
+
+Storage benchmarks
+^^^^^^^^^^^^^^^^^^
+
+The table gives complete imputation file sizes in decimal MB, including
+four family-by-marker fields, identifiers, pedigree, and marker metadata.
+Both runs reused fixed IBD segments, posterior probabilities and parent-of-origin
+calls so that every writer received the same imputation results.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Input
+     - Previous uncompressed file
+     - Gzip float
+     - Gzip allele-count
+     - Ordinary dosages stored as a formula or missing code
+   * - Tutorial, 2,000 families × 1,000 markers
+     - 17.02 MB
+     - 3.24 MB
+     - 0.99 MB
+     - 99.77%
+   * - Chromosome 9, 64 families × 12,000 markers
+     - 8.08 MB
+     - 1.32 MB
+     - 1.01 MB
+     - 88.54%
+
+The chromosome 9 benchmark used two-offspring families simulated from
+1000 Genomes European founder haplotypes, one genotyped parent, and a
+statistical-phasing switch rate of 0.01 per cM before duoHMM. All four
+fields decoded bit for bit, including missing values. On a local arm64 Mac,
+reading ordinary dosages in 256-marker batches from a warm filesystem cache
+took 17.7 ms for gzip floats and 15.6 ms for allele counts in the tutorial.
+On chromosome 9 the same scan took 6.9 ms and 23.9 ms, respectively
+(medians of five runs). The benchmark driver
+``benchmarks/profile_imputation_storage.py`` accepts files from the same
+analysis and checks exact recovery before timing full scans and sparse reads.
+
+With two family-level PCs derived from tutorial genotypes at 64 markers,
+74.0% of ordinary dosages required a literal at the stored precision. The
+remaining exact matches and the ability to copy 98.9% of hard-state dosages
+still reduced the complete file from 5.89 MB (gzip floats) to 3.40 MB
+(allele-count encoding). All four fields matched exactly.
+
+Imputation fields
+~~~~~~~~~~~~~~~~~
 
     'imputed_par_gts'
         [n x L] Ordinary parental dosage. This estimates the missing parent's

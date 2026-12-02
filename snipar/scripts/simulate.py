@@ -23,8 +23,10 @@ Results:
         
 """
 import numpy as np
-import h5py, argparse, json
+import argparse, json
+from numba import get_num_threads
 from snipar.ibd import write_segs_from_matrix
+from snipar.imputation.storage import add_storage_options, write_imputation_file
 from snipar.utilities import *
 from snipar.simulate import *
 from pysnptools.snpreader import SnpData,Bed
@@ -61,6 +63,7 @@ parser.add_argument('--selection_nfam', type=int, default=None,
 parser.add_argument('--save_par_gts',action='store_true',help='Save the genotypes of the parents of the final generation',default=False)
 parser.add_argument('--impute',action='store_true',help='Impute parental genotypes from phased sibling genotypes & IBD',default=False)
 parser.add_argument('--unphased_impute',action='store_true',help='Impute parental genotypes from unphased sibling genotypes & IBD',default=False)
+add_storage_options(parser)
 add_vcf_options(parser, phased_only=True, bgen_quality=True)
 __doc__ = __doc__.replace("@parser@", get_parser_doc(parser))
 
@@ -79,6 +82,15 @@ def _vcf_founders(args, available_ids):
     if not args.n_stabilizing and args.nfam is not None and args.nfam > 0:
         return available_ids[:2 * args.nfam]
     return None
+
+
+def _write_simulated_imputation(path, dosages, metadata, frequencies, args):
+    # These simulation estimates are parental sums on [0, 4].
+    write_imputation_file(
+        path, dict(metadata, imputed_par_gts=dosages),
+        codec=getattr(args, 'output_compression', 'gzip'), level=getattr(args, 'output_compression_opts', None),
+        threads=get_num_threads(), encoding=getattr(args, 'imputation_encoding', 'float'),
+        frequencies=frequencies, dosage_scale=2)
 
 
 @with_genotypes(output='phased', vcf_samples=_vcf_founders)
@@ -195,29 +207,21 @@ def main(args):
             freqs = np.mean(calls.reshape(-1, calls.shape[2]), axis=0) / 2.0
             imp_ped = ped[last_gen,0:4]
             imp_ped = np.hstack((imp_ped,np.zeros((imp_ped.shape[0],2),dtype=bool)))
-            # Phased
+            metadata = {
+                'bim_values': encode_str_array(bim_i),
+                'bim_columns': encode_str_array(np.array(['chrom', 'rsid', 'map', 'position', 'allele1', 'allele2'])),
+                'pedigree': encode_str_array(imp_ped),
+                'families': encode_str_array(imp_ped[::2, 0]),
+            }
             if args.impute:
-                hf = h5py.File(args.outprefix+'phased_impute_chr_'+str(chroms[i])+'.hdf5','w')
-                phased_imp = impute_all_fams_phased(new_haps[i],freqs,ibd[i])
-                hf['imputed_par_gts'] = phased_imp
-                del phased_imp
-                hf['bim_values'] = encode_str_array(bim_i)
-                hf['bim_columns'] = encode_str_array(np.array(['chrom','rsid','map','position','allele1','allele2']))
-                hf['pedigree'] = encode_str_array(imp_ped)
-                hf['families'] = encode_str_array(imp_ped[0::2,0])
-                hf.close()
-            # Unphased
+                _write_simulated_imputation(
+                    f'{args.outprefix}phased_impute_chr_{chroms[i]}.hdf5',
+                    impute_all_fams_phased(new_haps[i], freqs, ibd[i]), metadata, freqs, args)
             if args.unphased_impute:
                 ibd[i] = np.add(ibd[i][..., 0], ibd[i][..., 1], dtype=np.uint8)
-                imp = impute_all_fams(calls, freqs, ibd[i])
-                hf = h5py.File(args.outprefix+'unphased_impute_chr_'+str(chroms[i])+'.hdf5','w')
-                hf['imputed_par_gts'] = imp
-                del imp
-                hf['bim_values'] = encode_str_array(bim_i)
-                hf['bim_columns'] = encode_str_array(np.array(['chrom','rsid','map','position','allele1','allele2']))
-                hf['pedigree'] = encode_str_array(imp_ped)
-                hf['families'] = encode_str_array(imp_ped[0::2,0])
-                hf.close()
+                _write_simulated_imputation(
+                    f'{args.outprefix}unphased_impute_chr_{chroms[i]}.hdf5',
+                    impute_all_fams(calls, freqs, ibd[i]), metadata, freqs, args)
         del calls
     #### Write IBD segments
     sibpairs = ped[last_gen,1]

@@ -138,6 +138,7 @@ def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_cont
             return
 
         import h5py
+        from snipar.read import _read_hdf_strings
 
         prefix = str(args.imp)
         if '@' in prefix:
@@ -154,7 +155,7 @@ def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_cont
             if file.is_file():
                 try:
                     with h5py.File(file, 'r') as source:
-                        ped = source['pedigree'].asstr(encoding='utf-8')[1:].astype(str)
+                        ped = _read_hdf_strings(source['pedigree'], start=1)
                 except (OSError, KeyError, TypeError, ValueError):
                     # A candidate chromosome can disappear after site filtering.
                     # Let the command validate only the chromosomes it analyzes.

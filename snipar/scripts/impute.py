@@ -62,15 +62,17 @@ from tempfile import TemporaryDirectory, TemporaryFile
 from types import SimpleNamespace
 from snipar.utilities import get_parser_doc
 from snipar.map import get_map_positions
+from snipar.imputation.allele_storage import DOSAGES, create_allele_matrix, write_allele_block
+from snipar.imputation.storage import (FAMILY_MARKER_FIELDS, add_storage_options, compression_options,
+                                       create_matrix, metadata_options, write_matrix_block, write_metadata)
+from snipar.imputation.variant_index import write_variant_index
 from snipar.numrange import parseNumRange, NumRangeAction
 from snipar.resources import (
     MIB, available_cpus, get_memory_budget, limit_native_threads, plan_batches, worker_environment,
 )
 
 _MARKER_ROWS = {"bim_values"}
-_FAMILY_MARKER_COLUMNS = {"imputed_par_gts", "num_observed_parental_alleles",
-                          "robust_imputed_par_gts", "num_expected_observed_parental_alleles"}
-_MARKER_COLUMNS = _FAMILY_MARKER_COLUMNS | {"maf_coefs"}
+_MARKER_COLUMNS = FAMILY_MARKER_FIELDS | {"maf_coefs"}
 _MARKER_VECTORS = {
     "pos", "non_duplicates", "ratio_ibd0", "mendelian_error_ratio",
     "estimated_genotyping_error", "parent_ratio_backup", "sib_ratio_backup",
@@ -80,8 +82,12 @@ _MARKER_VECTORS = {
 }
 
 
-def _write_block(file, values, target, total, bim_dtype, compression, compression_opts, order=None):
+def _write_block(file, values, target, total, bim_dtype, filters, order=None, threads=1,
+                 encoding="float", block_width=None):
     """Write retained SNPs in bounded row tiles to the final HDF5 layout."""
+    if encoding == "allele-count" and "standard_f" not in file:
+        file.create_dataset("standard_f", shape=(total,), dtype=values["standard_f"].dtype,
+                            **metadata_options("standard_f", (total,), values["standard_f"].dtype, filters))
     for key, source in values.items():
         if key in _MARKER_COLUMNS:
             axis = 1
@@ -89,35 +95,36 @@ def _write_block(file, values, target, total, bim_dtype, compression, compressio
             axis = 0
         else:
             if key not in file:
-                file[key] = source
+                write_metadata(file, key, source, filters)
             continue
         source = np.asarray(source)
         if key not in file:
             shape = list(source.shape)
             shape[axis] = total
-            if key in _FAMILY_MARKER_COLUMNS:
-                columns = min(128, source.shape[1])
-                max_rows = max(1, MIB // (2 * columns))
-                row_chunks = (shape[0] + max_rows - 1) // max_rows
-                rows = (shape[0] + row_chunks - 1) // row_chunks
-                file.create_dataset(key, shape, dtype="float16", chunks=(rows, columns),
-                                    compression=compression, compression_opts=compression_opts)
+            if key in FAMILY_MARKER_FIELDS:
+                width = block_width or source.shape[1]
+                if encoding == "allele-count" and key in DOSAGES:
+                    reference = "imputed_par_gts" if key == "robust_imputed_par_gts" else None
+                    create_allele_matrix(file, key, shape, np.float16, width, filters, file["standard_f"],
+                                        reference=reference)
+                else:
+                    create_matrix(file, key, shape, np.float16, width, filters)
             else:
                 dtype = bim_dtype if key == "bim_values" else source.dtype
-                file.create_dataset(key, shape, dtype=dtype)
+                file.create_dataset(key, shape, dtype=dtype, **metadata_options(key, shape, dtype, filters))
         dest = file[key]
         if axis == 0:
             dest[target] = source if order is None else source[order]
+        elif encoding == "allele-count" and key in DOSAGES:
+            reference = values.get("imputed_par_gts") if key == "robust_imputed_par_gts" else None
+            write_allele_block(dest, target, source, values["standard_f"], order, reference)
+        elif key in FAMILY_MARKER_FIELDS:
+            write_matrix_block(dest, target, source, order, threads)
         else:
-            # Ask NumPy to round results to float16 before passing them to
-            # HDF5, the same conversion used by the original direct writer.
-            rows = max(1, 8 * MIB // max(1, source.shape[1] * dest.dtype.itemsize))
-            for start in range(0, len(source), rows):
-                end = min(start + rows, len(source))
-                tile = source[start:end]
-                if order is not None:
-                    tile = tile[:, order]
-                dest[start:end, target] = np.ascontiguousarray(tile, dtype=dest.dtype)
+            batch = max(1, 8 * MIB // max(1, source.shape[1] * source.itemsize))
+            for row in range(0, len(source), batch):
+                tile = source[row:row + batch]
+                dest[row:row + len(tile), target] = tile if order is None else tile[:, order]
 
 
 def _plan_imputation(reader, marker_count, family_count, max_sibs, threads, chunks, budget, n_duos=0,
@@ -318,10 +325,13 @@ def run_imputation(data):
                     Genetic map for local parental-origin inference, with pposition and gposition columns in bp and cM.
 
                 output_compression: str, optional
-                    Optional compression algorithm used in writing the output as an hdf5 file. It can be either gzip or lzf. None means no compression.
+                    HDF5 compression, one of gzip (default), lzf, or none.
 
                 output_compression_opts: int, optional
-                    Additional settings for the optional compression algorithm. Take a look at the create_dataset function of h5py library for more information. None means no compression setting.
+                    Optional gzip level from 0 to 9. The default gzip level is 1.
+
+                imputation_encoding: str, optional
+                    Store parental dosages as float matrices (default) or as lossless allele-count codes.
 
                 chromosome: str
                     name of the chromosome
@@ -359,8 +369,7 @@ def run_imputation(data):
     bim = data.get("bim")
     fam = data.get("fam")
     threads = data.get("threads")
-    output_compression = data.get("output_compression")
-    output_compression_opts = data.get("output_compression_opts")
+    filters = compression_options(data.get("output_compression", "gzip"), data.get("output_compression_opts"))
     chromosome = data.get("chromosome")
     pedigree_nan = data.get("pedigree_nan")
     silent_progress = data.get("silent_progress")
@@ -389,7 +398,10 @@ def run_imputation(data):
     markers = markers[(markers >= start) & (markers < end)]
     if not len(markers):
         raise ValueError("No unique SNPs in the requested slice")
-    bim_dtype = bim.iloc[markers].to_numpy().astype("S").dtype
+    # One wide allele can determine the file's string width. Inspect bounded
+    # batches rather than allocating a second full chromosome of fixed-width strings.
+    bim_dtype = max((bim.iloc[markers[i:i + 8192]].to_numpy().astype("S").dtype
+                     for i in range(0, len(markers), 8192)), key=lambda dtype: dtype.itemsize)
     output = Path(f"{output_address}.hdf5")
     posterior_source = nullcontext(None)
     if posterior_path is not None:
@@ -462,8 +474,13 @@ def run_imputation(data):
                                  int(sibships["sib_count"].max()), threads, chunks, budget, n_duos,
                                  None if posteriors is None else len(pair_posterior_index),
                                  local_duos=None if cached_origin is None else n_local_duos)
+        if width < len(markers) and width >= 128:
+            width -= width % 128
         count = max(min(chunks, len(markers)), (len(markers) + width - 1) // width)
-        boundaries = np.linspace(0, len(markers), count + 1, dtype=int)
+        if count == (len(markers) + width - 1) // width:
+            boundaries = np.r_[np.arange(0, len(markers), width), len(markers)]
+        else:
+            boundaries = np.linspace(0, len(markers), count + 1, dtype=int)
         logging.info("Using %d variant blocks (%d SNPs maximum, %.0f MiB budget, %d threads)",
                      count, width, budget / MIB, threads)
         if find_optimal_pc and genotypes.matched_pcs is not None:
@@ -536,10 +553,11 @@ def run_imputation(data):
                         targets = marker_order[first:stop]
                         order = np.argsort(targets)
                         target = targets[order]
-                    _write_block(file, metadata, target, len(markers), bim_dtype,
-                                 output_compression, output_compression_opts, order=order)
+                    _write_block(file, metadata, target, len(markers), bim_dtype, filters, order, threads,
+                                 data.get("imputation_encoding", "float"), width)
                     # Do not carry the completed genotype planes into the next read.
                     del metadata
+                write_variant_index(file, filters=filters, memory_limit=budget)
             os.replace(temporary_output, output)
     return time() - start_time
 
@@ -670,6 +688,7 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
             "parent_origin_required": getattr(args, "parent_origin", None) is not None,
             "discover_parent_origin": origin_paths is None,
             "parent_origin_map": none_tansform(getattr(args, "parent_origin_map", None), "@", str(chromosome)),
+            "imputation_encoding":getattr(args, "imputation_encoding", "float"),
             "output_compression":args.output_compression,
             "output_compression_opts":args.output_compression_opts,
             "chromosome":chromosome,
@@ -786,14 +805,7 @@ origin_options.add_argument('--parent-origin', metavar='FILE',
 parser.add_argument('--parent_origin_map', type=str,
                     help='Genetic map for uncached parental-origin inference with pposition (bp) and gposition (cM) columns. '
                          'Use @ for chromosome numbers. The default uses BIM cM if available or 1 cM per Mb.')
-parser.add_argument('--output_compression',
-                    type=str,
-                    default=None,
-                    help='Optional compression algorithm used in writing the output as an hdf5 file. It can be either gzip or lzf')
-parser.add_argument('--output_compression_opts',
-                    type=int,
-                    default=None,
-                    help='Additional settings for the optional compression algorithm. Take a look at the create_dataset function of h5py library for more information.')
+add_storage_options(parser)
 parser.add_argument('--pedigree_nan',
                     type=str,
                     default='0',

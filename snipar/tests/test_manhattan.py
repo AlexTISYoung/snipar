@@ -1,5 +1,6 @@
 import h5py, code
 import numpy as np
+from snipar.read.family import read_imputed_matrix
 import pandas as pd
 from pysnptools.snpreader import Bed
 from scipy.stats import norm
@@ -28,7 +29,7 @@ def imputation_test(chromosomes,
     estimated_genotyping_errors = []
     for chromosome in tqdm(chromosomes):
         with h5py.File(imputed_prefix+str(chromosome)+".hdf5",'r') as f:
-            gts = np.array(f["imputed_par_gts"]).astype(float)
+            gts = read_imputed_matrix(f["imputed_par_gts"], dtype=float)
             fids = np.array(f["families"]).astype(str)
             ped_array = np.array(f["pedigree"]).astype(str)
             ped = pd.DataFrame(ped_array[1:], columns = ped_array[0])

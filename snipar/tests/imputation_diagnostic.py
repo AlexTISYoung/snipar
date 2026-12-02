@@ -8,6 +8,7 @@ from pysnptools.snpreader import Bed
 import snipar.preprocess as preprocess
 from snipar.read.bed import get_snps
 from snipar.gtarray import gtarray
+from snipar.read.family import read_imputed_matrix
 import numpy.ma as ma
 
 def match_observed_and_imputed_snps(gts_f, par_gts_f, bim, snp_ids=None, start=0, end=None):
@@ -136,12 +137,7 @@ def get_gts_matrix_given_ped(ped, bedfile, par_gts_f=None, snp_ids=None, ids=Non
         # Read imputed parental genotypes
         if verbose:
             print('Reading imputed parental genotypes')
-        if (imp_indices.shape[0]*in_obs_sid.shape[0]) < (np.sum(in_obs_sid)*imp_fams.shape[0]):
-            imp_gts = np.array(par_gts_f['imputed_par_gts'][imp_indices, :])
-            imp_gts = imp_gts[:,np.arange(in_obs_sid.shape[0])[in_obs_sid]]
-        else:
-            imp_gts = np.array(par_gts_f['imputed_par_gts'][:,np.arange(in_obs_sid.shape[0])[in_obs_sid]])
-            imp_gts = imp_gts[imp_indices,:]
+        imp_gts = read_imputed_matrix(par_gts_f['imputed_par_gts'], imp_indices, in_obs_sid)
         imp_fams = imp_fams[imp_indices]
         # Check for allele flip
         nflip = np.sum(allele_flip)

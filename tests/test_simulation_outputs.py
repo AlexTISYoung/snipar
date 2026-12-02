@@ -11,6 +11,7 @@ from pysnptools.snpreader import Bed
 
 import snipar.simulate as simulation
 from snipar.genotype_cli import genotype_inputs
+from snipar.read.family import read_imputed_matrix
 from snipar.scripts import simulate
 
 
@@ -34,7 +35,8 @@ def test_vcf_founder_selection_and_batched_phased_input(tmp_path, monkeypatch, c
     np.testing.assert_array_equal(observed[0], expected)
 
 
-def test_two_chromosome_selection_outputs(tmp_path, monkeypatch):
+@pytest.mark.parametrize('encoding', ['float', 'allele-count'])
+def test_two_chromosome_selection_outputs(tmp_path, monkeypatch, encoding):
     rng = np.random.default_rng(1028)
     chroms = [1, 2]
     maps = [np.arange(6, dtype=float), np.arange(5, dtype=float)]
@@ -45,10 +47,19 @@ def test_two_chromosome_selection_outputs(tmp_path, monkeypatch):
     alleles = [np.tile(['A', 'G'], (len(m), 1)) for m in maps]
     monkeypatch.setattr(simulate, 'haps_from_bgen',
                         lambda *args: (haps, maps, ids, alleles, positions, chroms))
+    phased_sums = []
+
+    def capture_phased(haplotypes, frequencies, ibd):
+        result = simulation.impute_all_fams_phased(haplotypes, frequencies, ibd)
+        phased_sums.append(result.copy())
+        return result
+
+    monkeypatch.setattr(simulate, 'impute_all_fams_phased', capture_phased)
 
     args = simulate.parser.parse_args([
         '8', '.5', str(tmp_path) + '/', '--bgen', 'chr_@', '--nfam', '16',
-        '--n_stabilizing', '1', '--selection_variance', 'inf', '--unphased_impute',
+        '--n_stabilizing', '1', '--selection_variance', 'inf', '--unphased_impute', '--impute',
+        '--imputation-encoding', encoding,
     ])
     simulate.main(args)
 
@@ -59,12 +70,20 @@ def test_two_chromosome_selection_outputs(tmp_path, monkeypatch):
     exported_betas = np.array([float(row['direct']) for row in effects])
 
     dosages = []
-    for chrom, snps in zip(chroms, ids):
+    for chrom, snps, phased in zip(chroms, ids, phased_sums, strict=True):
         bed = Bed(str(tmp_path / ('chr_%d' % chrom)), count_A1=True).read()
         np.testing.assert_array_equal(bed.sid, snps)
         dosages.append(bed.val)
+        with h5py.File(tmp_path / ('phased_impute_chr_%d.hdf5' % chrom)) as h5:
+            stored = h5['imputed_par_gts']
+            if encoding == 'float':
+                assert stored.dtype == np.dtype('float64') and stored.compression == 'gzip'
+            else:
+                assert isinstance(stored, h5py.Group)
+            assert read_imputed_matrix(stored).dtype == phased.dtype == np.dtype('float64')
+            np.testing.assert_array_equal(read_imputed_matrix(stored), phased)
         with h5py.File(tmp_path / ('unphased_impute_chr_%d.hdf5' % chrom)) as h5:
-            imputed = h5['imputed_par_gts'][:]
+            imputed = read_imputed_matrix(h5['imputed_par_gts'])
             assert imputed.shape == (16, len(snps))
             assert np.isfinite(imputed).all() and np.all((imputed >= 0) & (imputed <= 4))
             np.testing.assert_array_equal(h5['families'][:].astype(str), bed.iid[::2, 0])
@@ -79,7 +98,7 @@ def test_two_chromosome_selection_outputs(tmp_path, monkeypatch):
                 for j in range(int(segment['start_coordinate']) - 1, int(segment['stop_coordinate'])):
                     expected[i, j] = simulate.impute_from_sibs(
                         bed.val[2*i, j], bed.val[2*i+1, j], int(segment['IBDType']), frequencies[j])
-        np.testing.assert_allclose(imputed, expected)
+        np.testing.assert_array_equal(imputed, expected)
 
     with (tmp_path / 'pedigree.txt').open() as handle:
         children = [row for row in csv.DictReader(handle, delimiter=' ')
@@ -96,6 +115,26 @@ def test_ordinary_simulation_validates_requested_allele_frequencies(tmp_path, op
                                       option, '0.7'])
     with pytest.raises(ValueError, match='MAF must be between'):
         simulate.main(args)
+
+
+def test_simulator_publishes_only_complete_imputation_files(tmp_path):
+    path = tmp_path / 'parents.hdf5'
+    args = simulate.parser.parse_args(['1', '.5', str(tmp_path), '--imputation-encoding', 'allele-count'])
+    with h5py.File(path, 'w') as old:
+        old['previous'] = [17]
+    path.chmod(0o600)
+    initial_mode = path.stat().st_mode
+    original = path.read_bytes()
+    with pytest.raises(ValueError, match='one entry per marker'):
+        simulate._write_simulated_imputation(path, np.ones((2, 1)), {'standard_f': [.1, .7]}, [.1], args)
+    assert path.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [path]
+    simulate._write_simulated_imputation(path, np.ones((2, 1)), {}, [.1], args)
+    assert path.stat().st_mode == initial_mode
+    with h5py.File(path) as file:
+        assert 'previous' not in file
+        np.testing.assert_array_equal(read_imputed_matrix(file['imputed_par_gts']), np.ones((2, 1)))
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def test_simulation_segment_batches_preserve_text_and_row_order(tmp_path, monkeypatch):

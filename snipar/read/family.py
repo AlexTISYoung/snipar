@@ -2,6 +2,7 @@
 
 from typing import NamedTuple
 
+import h5py
 import numpy as np
 from numba import njit, prange
 
@@ -287,37 +288,121 @@ def _assemble_parallel(out, observed, imputed, rows, status, members, member_off
         _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group)
 
 
-def _read_imputed(dataset, rows, variants):
-    """Read a row/variant gather with bounded HDF5 transfer buffers."""
-    result = np.empty((len(rows), len(variants)), np.float32)
-    if not result.size:
+def _chunk_spans(indices, chunk_width, limit):
+    """Group sorted indices by adjacent occupied chunks, within a transfer limit."""
+    # Align tile boundaries to the stored chunks unless one chunk exceeds the limit.
+    width = (limit // chunk_width) * chunk_width or limit
+    chunk_ids = indices // chunk_width
+    split = (np.diff(chunk_ids) > 1) | (indices[1:] // width != indices[:-1] // width)
+    boundaries = np.r_[0, np.flatnonzero(split) + 1, len(indices)]
+    spans = []
+    for start, end in zip(boundaries[:-1], boundaries[1:]):
+        selected = indices[start:end]
+        source = slice(int(selected[0]), int(selected[-1]) + 1)
+        offsets = None if source.stop - source.start == len(selected) else selected - source.start
+        spans.append((slice(start, end), source, offsets))
+    return spans
+
+
+def imputed_matrix_shape(dataset):
+    """Family and marker counts for a dense or allele-encoded imputation matrix."""
+    return tuple(map(int, dataset.attrs['shape'])) if isinstance(dataset, h5py.Group) else dataset.shape
+
+
+def _axis_indices(selection, size):
+    if selection is None:
+        return np.arange(size)
+    if isinstance(selection, slice):
+        return np.arange(*selection.indices(size))
+    indices = np.asarray(selection)
+    if indices.ndim != 1:
+        raise IndexError('Expected a one-dimensional family or variant selection')
+    if indices.dtype.kind == 'b':
+        if len(indices) != size:
+            raise IndexError('Boolean selection must have the same length as the matrix axis')
+        return np.flatnonzero(indices)
+    if not indices.size:
+        return np.empty(0, dtype=np.intp)
+    if indices.dtype.kind not in 'iu':
+        raise IndexError('Family and variant indices must be integers')
+    lower = indices.min()
+    if indices.max() >= size or (indices.dtype.kind == 'i' and lower < -size):
+        raise IndexError('Family or variant index is out of bounds')
+    if indices.dtype.kind == 'i' and lower < 0:
+        indices = np.where(indices < 0, indices.astype(np.intp) + size, indices)
+    return indices
+
+
+def read_imputed_matrix(dataset, rows=None, variants=None, *, dtype=None):
+    """Read an imputed matrix in the requested family and variant order.
+
+    Pass the open HDF5 dosage or allele-count field. Each axis accepts a slice,
+    an integer index vector (including repeats), or a boolean mask. Omitting an
+    axis selects all its entries. The result retains the stored dosage precision
+    unless an output dtype is specified.
+    """
+    n_families, n_variants = imputed_matrix_shape(dataset)
+    return _read_imputed(dataset, _axis_indices(rows, n_families), _axis_indices(variants, n_variants), dtype)
+
+
+def _read_imputed(dataset, rows, variants, dtype=np.float32):
+    """Gather selected HDF5 chunks for the family × SNP matrix in C order."""
+    if isinstance(dataset, h5py.Group):
+        from snipar.imputation.allele_storage import read_allele_matrix
+
+        return read_allele_matrix(dataset, rows, variants, dtype=dtype)
+
+    rows, variants = np.asarray(rows), np.asarray(variants)
+    shape = (len(rows), len(variants))
+    if not np.all(rows[1:] > rows[:-1]) or not np.all(variants[1:] > variants[:-1]):
+        unique_rows, row_order = np.unique(rows, return_inverse=True)
+        unique_cols, col_order = np.unique(variants, return_inverse=True)
+        return _read_imputed(dataset, unique_rows, unique_cols, dtype)[np.ix_(row_order, col_order)]
+
+    dtype = dataset.dtype if dtype is None else np.dtype(dtype)
+    result = np.empty(shape, dtype)
+    if not shape[0] or not shape[1]:
         return result
-    if not np.all(variants[1:] > variants[:-1]):
-        unique, restore = np.unique(variants, return_inverse=True)
-        return np.ascontiguousarray(_read_imputed(dataset, rows, unique)[:, restore])
-    first, last = int(variants[0]), int(variants[-1]) + 1
-    contiguous = last - first == len(variants)
-    selection = slice(first, last) if contiguous else variants
-    if rows[-1] - rows[0] + 1 == len(rows):
-        dataset.read_direct(result, source_sel=np.s_[rows[0]:rows[-1] + 1, selection])
+    row_slice = slice(int(rows[0]), int(rows[-1]) + 1)
+    col_slice = slice(int(variants[0]), int(variants[-1]) + 1)
+    row_span, col_span = row_slice.stop - row_slice.start, col_slice.stop - col_slice.start
+    if shape == (row_span, col_span):
+        dataset.read_direct(result, source_sel=(row_slice, col_slice))
         return result
-    if contiguous and len(rows) <= 64:
-        dataset.read_direct(result, source_sel=np.s_[rows, selection])
-        return result
-    # HDF5 permits only one fancy index. Read dense row tiles and gather
-    # within each tile when selected families are interleaved with others.
-    tile_rows = max(1, 524_288 // len(variants))
-    start = 0
-    while start < len(rows):
-        lo = int(rows[start])
-        stop = np.searchsorted(rows, lo + tile_rows)
-        hi = int(rows[stop - 1]) + 1
-        source = np.s_[lo:hi, selection]
-        if hi - lo == stop - start:
-            dataset.read_direct(result, source_sel=source, dest_sel=np.s_[start:stop, :])
-        else:
-            block = np.empty((hi - lo, len(variants)), np.float32)
-            dataset.read_direct(block, source_sel=source)
-            result[start:stop] = block[rows[start:stop] - lo]
-        start = stop
+    if dataset.chunks is None:
+        # With no decompression step, short HDF5 point lists avoid reading
+        # intervening values and can transfer directly into the output.
+        if shape[0] == row_span and shape[1] <= 512:
+            dataset.read_direct(result, source_sel=(row_slice, variants))
+            return result
+        if shape[1] == col_span and shape[0] <= 64:
+            dataset.read_direct(result, source_sel=(rows, col_slice))
+            return result
+
+    # Fancy HDF5 selections can cost more to construct than the I/O itself.
+    # Decompress adjacent occupied chunks into one rectangle and gather in
+    # NumPy. For legacy contiguous files, coalesce short gaps to limit seeks.
+    chunk_rows, chunk_cols = dataset.chunks or (32, 128)
+    max_cells = (2 << 20) // dtype.itemsize
+    columns = _chunk_spans(variants, chunk_cols, max(1, max_cells // min(row_span, chunk_rows)))
+    widest = max(source.stop - source.start for _, source, _ in columns)
+    families = _chunk_spans(rows, chunk_rows, max_cells // widest)
+    # All binary16 values are exactly representable in float32. Converting
+    # during the final gather avoids expanding unused values in each tile.
+    native = dataset.dtype == dtype or (dataset.dtype == np.float16 and dtype == np.float32)
+    reader = dataset if native else dataset.astype(dtype)
+    for dest_rows, source_rows, row_offsets in families:
+        for dest_cols, source_cols, col_offsets in columns:
+            source = (source_rows, source_cols)
+            target = (dest_rows, dest_cols)
+            if row_offsets is None and col_offsets is None:
+                dataset.read_direct(result, source_sel=source, dest_sel=target)
+            else:
+                tile = reader[source]
+                if row_offsets is None:
+                    result[target] = tile[:, col_offsets]
+                elif col_offsets is None:
+                    result[target] = tile[row_offsets]
+                else:
+                    result[target] = tile[np.ix_(row_offsets, col_offsets)]
     return result

@@ -9,6 +9,7 @@ from pathlib import Path
 from bed_reader import open_bed
 import h5py
 import numpy as np
+from snipar.read.family import read_imputed_matrix
 
 
 def check_ibd(fixture, output):
@@ -132,10 +133,10 @@ def check_imputation(fixture, output, *, paired_dosages=None, calibration=False)
             expected = (father_gt + mother_gt) / 2
             expected[father] = mother_gt[father]
             expected[mother] = father_gt[mother]
-            imputed = file["imputed_par_gts"][rows, block]
+            imputed = read_imputed_matrix(file["imputed_par_gts"], rows, block)
             error = imputed - expected
             if paired_dosages is not None:
-                error[~np.isfinite(paired_dosages[rows, block])] = np.nan
+                error[~np.isfinite(read_imputed_matrix(paired_dosages, rows, block))] = np.nan
             # Report signed error with respect to the same ALT allele for every input format.
             error[:, flip[block]] *= -1
             if calibration:

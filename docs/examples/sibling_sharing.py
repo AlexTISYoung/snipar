@@ -7,6 +7,7 @@ from pathlib import Path
 
 import h5py
 import numpy as np
+from snipar.read import read_imputed_matrix
 
 
 SIBLINGS = ("a", "b", "c", "d")
@@ -101,8 +102,8 @@ def read_results(stem, truth, pairs):
         if not np.all(np.asarray(allele_pairs) == "A,G"):
             raise ValueError("Expected REF A and ALT G throughout the exercise")
         # SNIPar counts the first allele (A here); the truth counts ALT copies.
-        dosage = 2.0 - imputed["imputed_par_gts"][:].astype(float)
-        dosage = dosage[[fids.index(fid) for fid in families]]
+        rows = [fids.index(fid) for fid in families]
+        dosage = 2.0 - read_imputed_matrix(imputed["imputed_par_gts"], rows, dtype=float)
     return calls, dosage
 
 

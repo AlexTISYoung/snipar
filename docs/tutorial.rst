@@ -109,8 +109,10 @@ dimensions in Python.
 
    import h5py
 
+   from snipar.read.family import imputed_matrix_shape
+
    with h5py.File("chr_1.hdf5") as parents:
-       print(parents["imputed_par_gts"].shape)
+       print(imputed_matrix_shape(parents["imputed_par_gts"]))
        print(parents["num_observed_parental_alleles"].shape)
 
 Both datasets have 2,000 family rows and 1,000 variant columns. The ordinary
@@ -120,6 +122,11 @@ two-sibling families with usable IBD posteriors, ordinary imputation averages
 over compatible sharing states. The separate ``robust_imputed_par_gts`` and
 ``num_observed_parental_alleles`` datasets retain the hard-call estimates
 and observed allele counts for ``gwas.py --robust``.
+
+To save disk space, add ``--imputation-encoding allele-count`` to the
+imputation command above. The GWAS and PGS commands below use the same
+``--imp chr_@`` argument with either encoding. To inspect individual
+dosages, use the example in :ref:`parental_genotype_storage`.
 
 .. _tutorial_phased_vcf:
 

@@ -13,7 +13,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from snipar.scripts import gwas, impute
+from snipar.imputation.storage import write_complete_imputation
+from snipar.read import read_imputed_matrix
+from snipar.scripts import family, gwas, impute
 from snipar.slmm import _identified_information
 from snipar.vcf import convert_vcf
 
@@ -177,14 +179,18 @@ def test_gwas_vcf_ignores_imputation_chromosome_absent_from_vcf(family_inputs, t
     assert (tmp_path / 'result_chr_22.sumstats.gz').is_file()
 
 
-def test_robust_gwas_uses_the_separate_hard_imputation_channel(family_inputs, tmp_path):
+@pytest.mark.parametrize('encoding', ['float', 'allele-count'])
+def test_robust_gwas_uses_the_separate_hard_imputation_channel(family_inputs, tmp_path, encoding):
     root, _, bed = family_inputs
     soft = tmp_path / 'posterior.hdf5'
-    copyfile(root / 'parents.hdf5', soft)
-    with h5py.File(soft, 'r+') as output:
-        genotype = output['imputed_par_gts'][:]
-        output['robust_imputed_par_gts'] = genotype
-        output['imputed_par_gts'][:] = np.where(np.isfinite(genotype), 0, np.nan)
+    with h5py.File(root / 'parents.hdf5') as original, h5py.File(soft, 'w') as output:
+        genotype = original['imputed_par_gts'][:]
+        write_complete_imputation(output, {'standard_f': original['standard_f'][:],
+                                          'imputed_par_gts': np.where(np.isfinite(genotype), 0, np.nan),
+                                          'robust_imputed_par_gts': genotype}, encoding=encoding)
+        for key in original:
+            if key not in output:
+                original.copy(key, output)
     common = [str(root / 'phenotype.txt'), '--bed', bed, '--robust', '--vc_list', '.4', '.6']
     tables = []
     for source, name in [(root / 'parents', 'original'), (soft.with_suffix(''), 'posterior')]:
@@ -193,6 +199,35 @@ def test_robust_gwas_uses_the_separate_hard_imputation_channel(family_inputs, tm
         tables.append(pd.read_csv(target.with_suffix('.sumstats.gz'), sep=r'\s+'))
     assert tables[0].direct_Beta.notna().any()
     pd.testing.assert_frame_equal(*tables)
+
+
+def test_pc_adjusted_dosages_match_between_storage_encodings(family_inputs, tmp_path):
+    root, _, bed = family_inputs
+    ped = root / 'pedigree.txt'
+    rows = np.loadtxt(ped, skiprows=1, dtype=str)
+    family_for = {iid: fid for fid, *relatives in rows for iid in relatives if iid != '0'}
+    families = np.unique(rows[:, 0])
+    scores = dict(zip(families, np.linspace(-1, 1, len(families))))
+    pcs = tmp_path / 'pcs.eigenvec'
+    with pcs.open('w') as out:
+        out.write('FID IID PC1\n')
+        for iid, fid in sorted(family_for.items()):
+            out.write(f'{fid} {iid} {scores[fid]}\n')
+    genetic_map = tmp_path / 'map.txt'
+    genetic_map.write_text('pposition gposition\n101 0\n164 1\n')
+    opts = ['--impute', '--bed', bed, '--pedigree', str(ped), '--pcs', str(pcs), '--pc_num', '1',
+            '--map', str(genetic_map), '--p_error', '.001', '--threads', '1', '--chunks', '2']
+    dense, compact = tmp_path / 'dense', tmp_path / 'compact'
+    family.main(family.parser.parse_args([*opts, '--out', str(dense)]))
+    ibd = str(tmp_path / 'dense_chr_22.ibd')
+    family.main(family.parser.parse_args([*opts, '--out', str(compact), '--imputation-encoding', 'allele-count',
+                                          '--ibd-input', ibd, '--ibd-posterior', ibd + '.posterior.hdf5']))
+    with h5py.File(dense.with_suffix('.hdf5')) as a, h5py.File(compact.with_suffix('.hdf5')) as b:
+        assert np.nanmax(np.abs(a['maf_coefs'][0])) > 0
+        for key in ('imputed_par_gts', 'robust_imputed_par_gts', 'num_observed_parental_alleles',
+                    'num_expected_observed_parental_alleles'):
+            np.testing.assert_array_equal(a[key][:].view('u2'), read_imputed_matrix(b[key]).view('u2'))
+        assert b['imputed_par_gts/literals'].id.get_storage_size() > 0
 
 
 def test_parallel_gwas_is_safe_with_numba_workqueue(tmp_path):

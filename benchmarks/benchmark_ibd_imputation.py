@@ -19,6 +19,7 @@ from pathlib import Path
 from bed_reader import open_bed
 import h5py
 import numpy as np
+from snipar.read.family import read_imputed_matrix
 
 from profile_1000g_eur import timed_command
 from validate_1000g_eur import _calibration_moments
@@ -141,16 +142,6 @@ def run(root, sizes, phases, current, legacy, threads, jobs):
     return errors
 
 
-def _read_columns(dataset, columns):
-    order = np.argsort(columns)
-    sorted_columns = columns[order]
-    if np.all(np.diff(sorted_columns) == 1):
-        selected = dataset[:, sorted_columns[0]:sorted_columns[-1] + 1]
-    else:
-        selected = dataset[:, sorted_columns]
-    return selected[:, np.argsort(order)]
-
-
 class ImputedDosages:
     def __init__(self, file, families, expected_status, sid, allele1, allele2):
         index = {fid: i for i, fid in enumerate(file["families"].asstr()[:])}
@@ -183,7 +174,7 @@ class ImputedDosages:
         present = columns >= 0
         result = np.full((len(self.rows), len(columns)), np.nan)
         if present.any() and has_row.any():
-            result[np.ix_(has_row, present)] = _read_columns(self.dataset, columns[present])[self.rows[has_row]]
+            result[np.ix_(has_row, present)] = read_imputed_matrix(self.dataset, self.rows[has_row], columns[present])
             flip = self.flip[block]
             result[:, flip] = 2 - result[:, flip]
         return result

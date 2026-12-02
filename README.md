@@ -58,6 +58,8 @@ The simulation exercise uses families with three or four siblings and known pare
 
 VCFs with a recognized variant imputation-quality field use a default cutoff of **0.99**. For BGEN, supply an external quality table with `--bgen-quality` to apply the filter. For repeated analyses, `vcf_to_genotypes.py` can prepare a reusable BED or BGEN input. [Genotype input and filter reference](docs/input%20files.rst)
 
+For smaller parental imputation files, add `--imputation-encoding allele-count` to `family.py --impute`. It packs common dosages into four-bit codes and preserves other estimates at their original precision. GWAS and PGS read either layout with the same `--imp` prefix. The default writes gzip-compressed floating-point matrices that can also be sliced directly in R or Python. [Parental genotype storage](docs/output%20files.rst#parental-genotype-storage)
+
 ## Other analyses
 
 - `gwas.py` fits family GWAS with observed or imputed parental genotypes, including sibling differences, the unified estimator, and the robust estimator. [Simulation exercise](docs/simulation.rst)
