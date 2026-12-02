@@ -1,13 +1,14 @@
 """Check observed-only robust SNP effects against known transmissions and dense GLS."""
 
 from types import SimpleNamespace
+from contextlib import ExitStack
 
 import h5py
 import numpy as np
 import pytest
 
 from snipar.scripts import gwas
-from snipar.vcf import convert_vcf
+from snipar.vcf import convert_vcf, _PhasedWriter
 
 
 GROUPS = ('trio', 'siblings', 'paternal_duo', 'maternal_duo')
@@ -198,6 +199,32 @@ def test_unphased_inputs_need_imputation(cohort, tmp_path):
     for flag, source in [('--bed', bed), ('--vcf', vcf)]:
         with pytest.raises(ValueError, match=r'(?i)phas|imput'):
             run_gwas(cohort, tmp_path / 'result', flag, source)
+
+
+def test_missing_bgen_chromosome_uses_input_pattern_or_single_requested_chromosome(cohort, tmp_path):
+    bgen = tmp_path / 'duos_22.bgen'
+    with ExitStack() as stack, cohort.vcf.open('rb') as vcf:
+        samples = next(line for line in vcf if line.startswith(b'#CHROM')).split()[9:]
+        writer = _PhasedWriter(stack, bgen, samples)
+        for line in vcf:
+            _, bp, sid, ref, alt, *rest = line.split()
+            genotypes = np.array([gt.split(b'|') for gt in rest[4:]], dtype=np.int8)
+            writer.write(b'', int(bp), sid, ref, alt, *genotypes.T)
+        writer.finish()
+    pattern = str(tmp_path / 'map_@.txt')
+    (tmp_path / 'map_22.txt').write_text('pposition gposition\n1000 1\n2000 2\n')
+    base = [str(cohort.phen), '--pedigree', str(cohort.ped), '--covar', str(cohort.covar),
+            '--robust', '--vc_list', '.4', '.6', '--map', pattern]
+    for source, chrom_range, expected_file in (
+            ('duos_@', [], 'out_chr_22.sumstats.hdf5'),
+            ('duos_22', ['--chr_range', '22'], 'out.sumstats.hdf5')):
+        gwas.main(gwas.parser.parse_args([*base, '--bgen', str(tmp_path / source), *chrom_range,
+                                         '--out', str(tmp_path / 'out')]))
+        with h5py.File(tmp_path / expected_file) as result:
+            assert set(result['bim'].asstr()[:, 0]) == {'22'}
+            assert np.isfinite(result['estimate'][:]).any()
+    with pytest.raises(ValueError, match=r'Cannot expand @.*|.*--chr_range'):
+        gwas.main(gwas.parser.parse_args([*base, '--bgen', str(bgen.with_suffix('')), '--out', str(tmp_path / 'out')]))
 
 
 def test_unphased_bgen_needs_imputation(cohort, tmp_path):

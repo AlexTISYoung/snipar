@@ -23,7 +23,7 @@ def chromosome_names(names):
 
 
 def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=1, batch_size=None,
-                       flanking_only=False):
+                       flanking_only=False, chromosome_fallback=None):
     """Yield phased calls, origin labels, and target columns/indices in reverse genomic order.
 
     Duos contain (parent, child) indices into the selected samples. The HMM
@@ -32,6 +32,8 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
     Source-level quality filters have already been applied.
     """
     chrom = chromosome_names(reader.chromosomes)
+    if chromosome_fallback is not None:
+        chrom = np.where(chrom == '', str(chromosome_fallback), chrom)
     positions = np.asarray(reader.positions, dtype=np.int64)
     if hasattr(reader, 'nalleles'):
         biallelic = np.asarray(reader.nalleles) == 2
@@ -61,6 +63,10 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
         pos = positions[ordered]
         genetic = None
         if mapfile is not None:
+            if flanking_only and not chromosome and '@' in str(mapfile):
+                raise ValueError('Cannot expand @ in --parent-origin-map for BGEN markers with no chromosome. '
+                                 'Supply a single --chr_range, use @ in the BGEN filename pattern, '
+                                 'or provide the map filename directly.')
             path = str(mapfile).replace('@', chromosome)
             genetic = get_map_positions(path, SimpleNamespace(pos=pos), min_map_prop=None, extrapolate=True)
             # Extrapolating below the first anchor can give negative cM. Only
@@ -160,7 +166,7 @@ class DuoTransmissions:
 
 @contextmanager
 def prepare_duo_transmissions(reader, children, parents, variant_indices, *, mapfile=None,
-                              threads=1, batch_size=None):
+                              threads=1, batch_size=None, chromosome_fallback=None):
     """Infer the transmitted first allele in observed parent–offspring duos.
 
     Accept a BGEN filename or an open reader (including converted phased VCF).
@@ -171,6 +177,7 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
     allele. This avoids selecting on whether the child's genotype at the
     tested marker makes the transmission easy to infer.
     The descriptor can be used in other processes within this context.
+    A chromosome fallback fills only missing BGEN chromosome labels.
     """
     source = open_bgen(reader) if isinstance(reader, (str, bytes, PathLike)) else nullcontext(reader)
     with TemporaryDirectory(prefix='snipar-duos-') as directory:
@@ -197,7 +204,7 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
                 if stride and len(markers):
                     for phased, labels, columns, targets in iter_origin_blocks(
                             reader, samples, duos, markers, mapfile=mapfile, threads=threads,
-                            batch_size=batch_size, flanking_only=True):
+                            batch_size=batch_size, flanking_only=True, chromosome_fallback=chromosome_fallback):
                         packed = _pack_transmitted(phased, labels, duos, columns)
                         # Usually all target rows form one contiguous run. An
                         # unsorted source can instead interleave physical positions.

@@ -329,7 +329,9 @@ def _main(args, cpus, threads, ped, y):
                            max_missing=args.max_missing, min_maf=args.min_maf,  
                            no_hdf5_out=args.no_hdf5_out, no_txt_out=False, cpus=cpus, add_jitter=False,
                            batch_size=args.batch_size, threads=threads, family_labels=family_labels,
-                           inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None))
+                           inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None),
+                           chromosome_fallback=(args.chr_range[0] if args.chr_range is not None
+                                                and len(args.chr_range) == 1 else None))
         del chromosome_ped, imp_fams
     print(f'Time used: {time.time() - start:.2f}s')
 

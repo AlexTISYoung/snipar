@@ -387,7 +387,7 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                        fit_sib=False, sib_diff=False, parsum=False, impute_unrel=False, max_missing=5, min_maf=0.01, 
                        no_hdf5_out=False, no_txt_out=False, cpus=1, debug=False, robust=False, trios_sibs=False, trios_only=False,
                        add_jitter=False, standard_gwas=False, batch_size=None, *,
-                       threads=1, family_labels=None, inference_model=None, mapfile=None):
+                       threads=1, family_labels=None, inference_model=None, mapfile=None, chromosome_fallback=None):
     if (bedfile is None) == (bgenfile is None):
         raise ValueError('Must supply exactly one BED or BGEN genotype file')
     if cpus < 1 or threads < 1:
@@ -425,7 +425,9 @@ def process_chromosome(chrom_out, y, varcomp_lst,
             observed = observed.subset(retain)
         chrom, snp_ids, pos, alleles = observed[:4]
         if bgenfile is not None:
-            chrom = np.where(chrom == '', str(chrom_out), chrom)
+            if chrom_out:
+                chromosome_fallback = chrom_out
+            chrom = np.where(chrom == '', str(chromosome_fallback or chrom_out), chrom)
         snp_dict = make_id_dict(snp_ids)
 
         plans = reader.sample_plans
@@ -453,7 +455,7 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                 parents = plan.observed[plan.genotype_rows[duos, parent_column]]
                 transmissions = stack.enter_context(prepare_duo_transmissions(
                     bgenfile, children, parents, matched.observed,
-                    mapfile=mapfile, threads=threads, batch_size=batch_size))
+                    mapfile=mapfile, threads=threads, batch_size=batch_size, chromosome_fallback=chromosome_fallback))
         elif robust:
             sibling_opts = dict(options, par_gts_f=None, sib_diff=True, robust=False)
             sibling_reader = stack.enter_context(read.prepare_gts_matrix(ped=ped, ids=ids, **sibling_opts))

@@ -256,6 +256,12 @@ group can require separate covariance factorizations. Runtime in that
 setting also depends on the pattern of missing data.
 The :ref:`tutorial <tutorial_observed_gwas>` works through a phased example.
 
+Some BGEN files leave the chromosome field empty. For a file containing one
+chromosome, use a numbered input pattern (for example ``--bgen chr_@ --chr_range 1``)
+or supply that chromosome with ``--chr_range`` when using a literal prefix.
+This identifies the chromosome in the output and selects the corresponding map
+when the map filename contains ``@``.
+
 With ``--robust --imp``, the estimator uses the hard-state parental estimate
 and the discrete number of observed parental alleles. Sibling IBD can then
 recover both alleles of a missing parent at some SNPs in one-parent
