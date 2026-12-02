@@ -51,8 +51,10 @@ a consistent phase frame for each sample and chromosome. Imputation switches
 to the unphased algorithm for unphased heterozygotes or when phase sets
 differ within a sample and chromosome. The IBD flag ``--phased-ibd`` requires
 consistent phase and ``--unphased-ibd`` uses the dosage model.
+Observed-only ``pgs.py`` uses consistently phased calls for its transmission
+designs and otherwise uses the unphased family designs.
 ``simulate.py`` requires phased founder haplotypes and accepts phased VCF
-through ``--vcf``. The other analysis modes use allele dosages from the VCF calls.
+through ``--vcf``.
 
 Phased and unphased BGEN are supported for family genotype analysis. The
 dosage for an unphased BGEN genotype is the expected first-allele count
@@ -105,8 +107,11 @@ Filtering large VCFs
 ~~~~~~~~~~~~~~~~~~~~
 
 SNIPar streams VCF inputs and checks chromosome, variant ID, and site
-metadata before decoding genotypes. ``pgs.py`` automatically skips variants
-outside the nonzero weights. Use ``--vcf-variants FILE`` for an explicit
+metadata before decoding genotypes. Generation-model PGS scoring skips VCF
+variants outside the nonzero weights. Robust PGS scoring retains other
+passing variants because they can inform duoHMM parental-origin inference.
+Only variants with aligned weights contribute to the scores. Use
+``--vcf-variants FILE`` for an explicit
 variant inclusion list, with one ID per line, or ``--vcf-pass-only`` to
 require a PASS record.
 
@@ -358,6 +363,17 @@ gwas.py
 .. _gwas.py:
 .. automodule:: snipar.scripts.gwas
 
+For observed-only GWAS, give either ``--pedigree`` or both ``--king`` and
+``--agesex``. With the tutorial files in the working directory, for example:
+
+.. code-block:: sh
+
+   gwas.py phenotype.txt --bed chr_@ --chr_range 1 \
+       --king king.kin0 --agesex agesex.txt --out observed_@
+
+See the :ref:`relationship file formats <observed_king_input>`. When using
+``--imp`` the imputation file supplies the pedigree.
+
 ``--impute_unrel`` adds individuals with neither observed nor imputed
 parental genotypes to the complete-parent analysis cohort. A singleton
 with one available parent needs an imputation for the other parent to
@@ -371,8 +387,8 @@ cannot be combined with ``--fit_sib``.
 gts_matrix.py
 -------------
 Writes family genotype arrays with proband and parental dosages and, with
-``--fit_sib``, sibling dosages. It accepts the same BED, BGEN, or VCF inputs and
-imputation or pedigree inputs as the scoring command.
+``--fit_sib``, sibling dosages. Supply BED, BGEN or VCF genotypes and an
+imputation prefix or a pedigree.
 
     ``gts_matrix.py --bed chr_@ --imp chr_@ --out genotypes``
 
@@ -401,7 +417,11 @@ pgs.py
 
 .. automodule:: snipar.scripts.pgs
 
-For examples and an explanation of the results, see :doc:`pgs`.
+With observed genotypes, ``--weights`` and either ``--pedigree`` or the
+``--king`` and ``--agesex`` pair, the default uses the :ref:`robust family
+designs <robust_pgs_designs>`. Supply ``--gen_models 1-2`` to request the population and direct
+coefficients and their ratio. See :doc:`pgs` for individual options and
+examples.
 
 pgs.R
 -----

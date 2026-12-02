@@ -225,8 +225,92 @@ sample with observed parental genotypes or parental genotypes imputed from sibli
 Polygenic score analyses
 ------------------------
 
-*snipar* provides a script (:ref:`pgs.py <pgs.py>`) for computing polygenic scores (PGS) based on observed/imputed genotypes,
-and for performing family based polygenic score analyses. The script computes a PGS from a :ref:`weights file <weights>`. 
+Use :ref:`pgs.py <pgs.py>` and the simulated direct SNP effects in
+``causal_effects.txt`` as a :ref:`weights file <weights>`. Because these
+are the true direct effects used to generate the quantitative phenotype,
+the expected regression coefficient for the direct PGS is one.
+
+Observed genotypes with and without parents
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+First give the program the offspring-only BED and pedigree. Then add
+the observed parents from the mixed BED constructed above. Keep the
+offspring, weights, phenotype, and sparse GRM fixed. Both commands select
+robust PGS analysis by default and can run directly on the observed data.
+
+.. code-block:: sh
+
+   pgs.py siblings_only --bed chr_@ --pedigree pedigree.txt --weights causal_effects.txt \
+       --beta_col direct --phenofile phenotype.txt --grm last_gen_rel.seg
+   pgs.py mixed_observed --bed chr_@_mixed --pedigree pedigree.txt --weights causal_effects.txt \
+       --beta_col direct --phenofile phenotype.txt --grm last_gen_rel.seg
+
+.. code-block:: sh
+
+   column -t siblings_only.robust.designs.txt
+   column -t mixed_observed.robust.designs.txt
+   column -t mixed_observed.effects.txt
+
+In ``siblings_only``, all 6,000 offspring enter the sibling regression.
+The ``sibship`` score averages both siblings, including the proband.
+The trio design has zero observations, and its paternal and maternal
+non-transmitted coefficients (NTCs) are ``NA`` in the effects file.
+
+The mixed BED adds observed parents to three quarters of the families.
+Now 1,500 offspring have both parents and enter the trio regression.
+The remaining 4,500 have a genotyped sibling and enter the sibling
+regression, including those with one genotyped parent. Both designs estimate
+a direct effect and trios also estimate parental NTCs. The
+``robust.direct`` row combines the direct effects using their sampling
+covariance in ``mixed_observed.robust.vcov.txt``. Compare the direct estimates
+and standard errors across the two runs. With the true weights, both
+estimates should fluctuate around one. Their difference measures sampling
+variation and the change of family design in this replicate.
+
+To see how paternal and maternal transmission designs work with phased
+genotypes, use the bundled :ref:`observed-only PGS tutorial <tutorial_observed_pgs>`.
+
+Testing KING input against known sibling pairs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Repeat the offspring-only comparison using KING-format relationships.
+The simulation provides the true pairs, so we can test the input route
+independently of relationship inference. Each final-generation family has
+two genotyped children. Write one full-sibling (``FS``) pair per family
+and an age/sex record per child. Give both children age 20 for this
+exercise. No parent–offspring relationships need to be oriented in this cohort.
+
+.. code-block:: python
+
+   import pandas as pd
+
+   phen = pd.read_csv("phenotype.txt", sep=r"\s+", dtype=str)
+   ped = pd.read_csv("pedigree.txt", sep=r"\s+", dtype=str).set_index("IID")
+   offspring = ped.loc[phen.IID].reset_index()
+   sibships = offspring.groupby("FID", sort=False).IID
+   assert sibships.size().eq(2).all()
+   pairs = sibships.agg(ID1="first", ID2="last").reset_index()
+   pairs = pairs.assign(FID1=pairs.FID, FID2=pairs.FID, InfType="FS")
+   pairs[["FID1", "ID1", "FID2", "ID2", "InfType"]].to_csv("siblings.kin0", sep="\t", index=False)
+   people = offspring.assign(age=20, sex=offspring.SEX.map({"0": "M", "1": "F"}))
+   people[["FID", "IID", "age", "sex"]].to_csv("siblings.agesex", sep="\t", index=False)
+
+.. code-block:: sh
+
+   gwas.py phenotype.txt --bed chr_@ --king siblings.kin0 --agesex siblings.agesex \
+       --grm last_gen_rel.seg --out chr_@_king_sibdiff --cpus 1
+   pgs.py siblings_king --bed chr_@ --king siblings.kin0 --agesex siblings.agesex \
+       --weights causal_effects.txt --beta_col direct --phenofile phenotype.txt --grm last_gen_rel.seg
+
+Compare ``direct_Beta`` in ``chr_1_king_sibdiff.sumstats.gz`` with
+``chr_1_sibdiff.sumstats.gz`` for the matching SNP and ``robust.direct``
+in ``siblings_king.effects.txt`` with ``siblings_only.effects.txt``.
+The coefficients and standard errors agree to numerical precision when
+the underlying sibling pairs match. In a study, supply the KING output
+from your genotype data with ages and sexes for the participants.
+
+Using imputed parental genotypes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 To compute the PGS using the true direct genetic effects as weights, use the following command:
 
@@ -242,7 +326,7 @@ To estimate direct effect and average NTC of the PGS, use the following command:
 
     ``pgs.py direct --pgs direct.pgs.txt --phenofile phenotype.txt --grm last_gen_rel.seg``
 
-By default, this fits the 1 and 2 generation models on the same individuals with complete
+With these scores from ``--imp``, the default fits the 1 and 2 generation models on the same individuals with complete
 phenotype and required PGS observations. All estimates are written to
 ``direct.effects.txt``, a tab-separated table with columns ``statistic``,
 ``est``, and ``SE``. ``1.proband`` is the population effect from model 1,
@@ -338,15 +422,17 @@ We can use *snipar* to compute the two-generation PGI estimates and the correlat
 and we can input a heritability estimate into *pgs.py* script to complete the inputs, so that
 *snipar* will perform the two-generation analysis adjusting for assortative mating. 
 
-To perform the estimation, we will the combined offspring and parental genotype files. 
+For this estimation, use the combined offspring and parental genotype files.
 (This was created above using the command ``plink --bfile chr_1 --bmerge chr_1_par --out chr_1_combined``.)
 This enables us to estimate the correlation between parents' scores 
 using the observed parental genotypes. This is better than using the siblings 
 because the correlation estimate from observed parental genotypes is uncorrelated with the PGS regression coefficients.
 
-We now compute the noisy PGI using the observed offspring and parental genotypes:
+Compute the noisy PGI from observed offspring and parental genotypes. Specify
+``--gen_models 1-2`` here to prepare scores for the paired generation
+models and their assortative-mating adjustment.
 
-    ``pgs.py direct_v1_obs --bed chr_@_combined --weights causal_effects.txt --beta_col direct_v1 --pedigree pedigree.txt``
+    ``pgs.py direct_v1_obs --bed chr_@_combined --weights causal_effects.txt --beta_col direct_v1 --pedigree pedigree.txt --gen_models 1-2``
 
 To complete the inputs to two-generation PGI analysis, we need an estimate of heritability --
 as one would obtain from sib-regression, RDR, or MZ-DZ twin comparisons. This estimate is 

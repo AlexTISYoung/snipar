@@ -50,7 +50,8 @@ from snipar.numrange import parseNumRange, NumRangeAction
 from numba import set_num_threads
 from numba import config as numba_config
 from snipar.resources import available_cpus
-from snipar.genotype_cli import add_vcf_options, family_vcf_samples, genotype_inputs, read_id_list
+from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options, family_vcf_samples,
+                                 genotype_inputs, load_analysis_pedigree, read_id_list)
 ######### Command line arguments #########
 parser=argparse.ArgumentParser()
 parser.add_argument('out',type=str,help='Prefix for computed PGS file and/or regression results files')
@@ -64,7 +65,7 @@ parser.add_argument('--chr_range',
                     nargs='*',
                     action=NumRangeAction,
                     help='Chromosomes for score computation. Supply ranges in x-y format or individual chromosome numbers.', default=None)
-parser.add_argument('--pedigree',type=str,help='Address of pedigree file. Must be provided if not providing imputed parental genotypes.',default=None)
+add_analysis_pedigree_options(parser)
 parser.add_argument('--keep', type=Path, help='Keep proband IIDs listed one per line, without a header, '
                                              'for scoring and regression. Required relatives can contribute genotypes.')
 score_input = parser.add_mutually_exclusive_group(required=True)
@@ -142,8 +143,7 @@ def main(args):
         if generation_model:
             raise ValueError('--robust defines its own models and cannot be combined with --gen_models, --fit_sib, '
                              '--parsum, --grandpar, --gparsum, --compute_controls, --h2f, or --rk')
-        if args.weights is not None and args.pedigree is None and args.imp is None:
-            raise ValueError('Robust score calculation requires --pedigree or --imp for family relationships')
+    ped, _ = load_analysis_pedigree(args)
     ids = None
     if getattr(args, 'keep', None) is not None:
         ids = sorted(read_id_list(args.keep))
@@ -158,17 +158,17 @@ def main(args):
     expand_ids = pgs.grandparent_score_ids if ids is not None and args.grandpar else None
 
     def vcf_samples(args, available_ids):
-        return family_vcf_samples(args, available_ids, ids=ids, sib=args.fit_sib or robust,
+        return family_vcf_samples(args, available_ids, ids=ids, pedigree=ped, sib=args.fit_sib or robust,
                                   compute_controls=args.compute_controls, expand_ids=expand_ids)
 
     # Unweighted variants can supply phase evidence for the robust duo HMM.
     variants = None if weights is None or robust else weights.snp_dict
     with genotype_inputs(args, output='auto' if robust else 'bed', variant_ids=variants,
                          vcf_samples=vcf_samples) as resolved:
-        return _main(resolved, weights, ids=ids, robust=robust)
+        return _main(resolved, weights, ped, ids=ids, robust=robust)
 
 
-def _compute_robust(args, weights, ids, threads):
+def _compute_robust(args, weights, pedigree, ids, threads):
     from snipar.pgs_family_scores import add_robust_scores, all_bgen_phased, compute_robust_scores
 
     if (args.bed is None) == (args.bgen is None):
@@ -178,13 +178,7 @@ def _compute_robust(args, weights, ids, threads):
     kind = 'bed' if args.bed is not None else 'bgen'
     genotypes = getattr(args, kind).removesuffix('.' + kind)
     weights = _read_score_weights(args) if weights is None else weights
-    pedigree = None
     if args.imp is None:
-        pedigree = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
-        if len(pedigree) and tuple(pedigree[0, :2]) == ('FID', 'IID'):
-            pedigree = pedigree[1:]
-        if pedigree.shape[1] < 4 or not len(pedigree):
-            raise ValueError('Provide a pedigree with family, individual, paternal and maternal IDs')
         files, chromosomes = parse_obsfiles(genotypes, kind, chromosomes=args.chr_range)
         imputed = [None] * len(files)
     else:
@@ -210,7 +204,7 @@ def _compute_robust(args, weights, ids, threads):
     return total, phased
 
 
-def _main(args, weights, *, ids=None, robust=False):
+def _main(args, weights, ped, *, ids=None, robust=False):
     """"Calling this function with args is equivalent to running this script from commandline with the same arguments.
     Args:
         args: list
@@ -226,7 +220,7 @@ def _main(args, weights, *, ids=None, robust=False):
     if args.compute_controls and (args.imp is None or args.phenofile is not None):
         raise ValueError('Use --compute_controls with imputed genotypes and analyse the resulting PGS files separately')
     if robust and args.weights is not None:
-        pg, phased = _compute_robust(args, weights, ids, num_threads)
+        pg, phased = _compute_robust(args, weights, ped, ids, num_threads)
         pg.write(args.out + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA')
     elif args.weights is not None:
         if args.bed is None and args.bgen is None:
@@ -255,19 +249,6 @@ def _main(args, weights, *, ids=None, robust=False):
                 bedfiles = [None for x in range(chroms.shape[0])]
         if chroms.shape[0]==0:
             raise(ValueError('No input genotype files found'))
-        # Get pedigree if no imputed parental genotypes provided
-        if args.imp is None:
-            if args.pedigree is None:
-                raise(ValueError('Must provide pedigree if not providing imputed parental genotypes'))
-            print('Reading pedigree from '+str(args.pedigree))
-            ped = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
-            if ped.shape[1] < 4:
-                raise(ValueError('Not enough columns in pedigree file'))
-            elif ped.shape[1] > 4:
-                print('Warning: pedigree file has more than 4 columns. The first four columns only will be used')
-                ped = ped[:, :4]
-        else:
-            ped = None
         print('Computing PGS')
         pg = None
         for bedfile, bgenfile, imputed in zip(bedfiles, bgenfiles, pargts_list):

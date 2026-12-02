@@ -91,7 +91,8 @@ columns are ignored. For example, two records in a chromosome map might read
 The IBD code assigns positions between anchors by interpolation. Outside
 the map it extends the slope of the first or last interval to cover the
 input markers. This preserves flanking variants when they pass the usual
-genotype and IBD filters.
+genotype and IBD filters. To supply this map to the duoHMM used by
+observed-family PGS, use ``pgs.py --parent-origin-map chr_@.map``.
 
 Pedigree 
 ---------
@@ -121,24 +122,57 @@ WARNING: monozygotic (identical) twins, when coded in the pedigree the same way 
 in IBD inference and imputation. We recommend filtering out one individual from each identical twin pair to
 prevent downstream issues. 
 
-Instead of providing a pedigree file, one can provide the results of KING relationship inference 
-and age and sex information (see below). 
+.. _observed_king_input:
+
+Using KING in place of a pedigree
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For observed-only ``gwas.py`` and genotype scoring with ``pgs.py``, use
+``--king king.kin0 --agesex agesex.txt`` in place of ``--pedigree pedigree.txt``.
+Supply both files together and choose a single source of family relationships.
+The same files can be used with ``family.py``. Provide an age/sex row for
+each endpoint of the inferred relationships and match ``IID`` to the
+genotype sample ID. KING ``FS`` pairs form sibships. For a ``PO`` pair, an
+age difference of at least 12 years orients the relationship, and the
+older individual's sex assigns the paternal or maternal role. Without
+sufficient age or sex information that parent cannot be assigned.
+
+KING marks duplicate or monozygotic pairs as ``Dup/MZ``. SNIPar excludes
+the first individual (``ID1``) from each flagged pair when reconstructing
+families. The unified GWAS estimator (``--impute_unrel``) also excludes
+these duplicates from its singleton sample. Other phenotyped, genotyped
+singletons can contribute even if they have no entry in the kinship file.
+
+SNIPar reconstructs the pedigree once for the observed run and reuses it
+across chromosomes. For analyses with ``--imp``, SNIPar takes the pedigree
+from the imputation file even when KING files are also supplied. A saved
+robust score file likewise supplies its own family and parental ID columns.
 
 kinship file
 ------------
 .. _kinship: 
 
-The kinship file is as output by KING: https://www.kingrelatedness.com/manual.shtml#RELATED. WARNING: KING relationship inference behaves differently if the .fam file of the input .bed file has meaningful family IDs (FIDs) and parental IDs; i.e., if your .fam file already contains pedigree/family information, KING will produce a .kin file. We have found the output of KING in this case (the .kin file) to be unpredictable in ways that causes issues with *snipar* analyses. We therefore recommend setting the family IDs (FIDs) to the individual IDs (IIDs) in .fam file input to KING, and removing information on parents (if present), before running KING with the --related command. This will output a .kin0 file containing the sibling and parent-offspring relations needed by *snipar*. 
+Supply a tab-delimited KING relationship table with named columns ``ID1``,
+``ID2`` and ``InfType``. Individual IDs must match the genotype samples.
+Use ``--king`` to reconstruct families. Use ``--grm`` separately to model
+background relatedness in GWAS or PGS.
+
+To produce a ``.kin0`` table covering relatives within your sample, run
+`KING --related <https://www.kingrelatedness.com/manual.shtml#RELATED>`_.
+KING uses family and parent IDs in its PLINK input when deciding which
+pairs to report in ``.kin`` and ``.kin0``. For this workflow, use a copy
+of the FAM file with each FID set to the IID and both parent IDs set to zero.
 
 agesex file
 -----------
 .. _agesex: 
 
-This is a white-space delimited text file with header "FID", "IID", "sex", "age".
-Each row contains the family-ID, individual-ID, age, and sex of one individual. 
-Male and Female sex should be represented with 'M' and 'F' respectively.
-The age column is used for distinguishing between parent and child in a parent-offspring relationship inferred from the :ref:`kinship file <kinship>`.
-ID1 is a parent of ID2 if there is a parent-offspring (PO) relationship between them and 'ID1' is at least 12 years older than ID2.
+Use one row per individual in a whitespace-delimited table. Its header must
+include ``IID``, ``age`` and ``sex`` in any order. The bundled example also
+includes ``FID``. Supply ages in years and use ``M`` or ``F`` for sex. For
+either ordering of a ``PO`` pair in the :ref:`kinship file <kinship>`, SNIPar
+assigns the older individual as the parent when the age gap is at least
+12 years and that individual's sex is known.
 
 phenotype file
 --------------
@@ -210,11 +244,16 @@ Precomputed PGS file
 
 Use ``--pgs scores.pgs.txt`` to analyse scores that have already been computed,
 together with ``--phenofile``. The :ref:`PGS output format <pgs_file>` can be
-read directly. A file with only ``FID``, ``IID``, and score columns is also
-accepted, but parental IDs are needed to restrict the analysis to individuals
-with both parents genotyped using ``--bpg``.
+read directly. For the :ref:`robust observed-family analysis <robust_pgs_designs>`,
+keep the four leading columns ``FID IID FATHER_ID MOTHER_ID`` and the
+scores ``proband``, ``sibship``, ``paternal`` and ``maternal``. Use ``NA``
+for the ID of each ungenotyped parent. These IDs assign the design. A file
+with both ``paternal_haplotype`` and ``maternal_haplotype`` includes the
+parent-specific transmission designs. Omit both columns for unphased scores.
 
-The one-generation model requires a ``proband`` score column. The default
-two-generation model also requires ``paternal`` and ``maternal``, or a
-``parental`` column containing their sum. See :doc:`pgs` for sibling and
-grandparental score columns and model options.
+For the generation models, a file can begin with just ``FID IID``, though
+``--bpg`` requires the parental IDs. Model 1 requires ``proband``. Model 2
+also requires ``paternal`` and ``maternal``, or ``parental`` containing their
+sum. Request ``--gen_models 1-2`` explicitly to fit the paired models to a
+robust score file with the required columns. See :doc:`pgs` for additional
+sibling and grandparental scores.

@@ -58,6 +58,40 @@ def check_gwas(directory, names, n_snps=1000):
             np.testing.assert_allclose(variances, ses ** 2, rtol=4 * epsilon)
 
 
+def compare_gwas_relationships(directory, pedigree_prefix, king_prefix):
+    columns = ["direct_Beta", "direct_SE"]
+    pedigree = table(directory / f"{pedigree_prefix}.sumstats.gz", index_col="SNP")
+    king = table(directory / f"{king_prefix}.sumstats.gz", index_col="SNP")
+    assert pedigree.index.is_unique and king.index.is_unique
+    assert set(pedigree.index) == set(king.index)
+    np.testing.assert_allclose(king.loc[pedigree.index, columns], pedigree[columns], rtol=2e-5, atol=1e-7)
+
+
+def check_robust_pgs(directory, prefix, counts):
+    effects = table(directory / f"{prefix}.effects.txt", index_col="statistic")
+    designs = table(directory / f"{prefix}.robust.designs.txt", index_col="design")
+    assert designs.n.to_dict() == counts
+    fitted = designs.loc[designs.n > 0]
+    assert fitted.status.eq("ok").all() and designs.loc[designs.n == 0, "meta_weight"].isna().all()
+    covariance = table(directory / f"{prefix}.robust.vcov.txt", index_col="design")
+    assert covariance.index.tolist() == covariance.columns.tolist() == fitted.index.tolist()
+    terms = {"siblings": "proband", "trio": "proband", "paternal_duo": "paternal_haplotype",
+             "maternal_duo": "maternal_haplotype"}
+    individual = effects.loc[[f"robust.{name}.{terms[name]}" for name in fitted.index]]
+    np.testing.assert_allclose(np.diag(covariance), individual.SE ** 2)
+    weights = fitted.meta_weight.to_numpy()
+    np.testing.assert_allclose(weights.sum(), 1)
+    np.testing.assert_allclose(effects.loc["robust.direct"], [weights @ individual.est,
+                                                             np.sqrt(weights @ covariance @ weights)])
+    for parent in ("paternal", "maternal"):
+        ntc = effects.loc[f"robust.{parent}_ntc"]
+        if counts["trio"]:
+            np.testing.assert_allclose(ntc, effects.loc[f"robust.trio.{parent}"])
+        else:
+            assert ntc.isna().all()
+    return effects
+
+
 def check_pgs(directory, prefix):
     effects = table(directory / f"{prefix}.effects.txt", index_col="statistic")
     assert list(effects.columns) == ["est", "SE"] and effects.index.is_unique, prefix
@@ -111,6 +145,18 @@ def tutorial(root):
             np.testing.assert_array_equal(original[key][:], reused[key][:])
     check_gwas(example, ["chr_1_young", "chr_1_bgen_young", "chr_1_vcf_young", "chr_1_unified",
                          "chr_1_robust", "sibs_chr_1", "trios_sibs_chr_1", "trios_sibs_singletons_chr_1"])
+    compare_gwas_relationships(example, "trios_sibs_chr_1", "king_trios_1")
+    unphased = {"siblings": 3036, "trio": 1496}
+    phased = {"siblings": 2000, "trio": 1496, "paternal_duo": 780, "maternal_duo": 738}
+    bed = check_robust_pgs(example, "observed_bed", unphased)
+    king = check_robust_pgs(example, "observed_king", unphased)
+    np.testing.assert_allclose(king.loc[bed.index], bed, rtol=1e-5, atol=1e-7)
+    vcf = check_robust_pgs(example, "observed_phased", phased)
+    refit = check_robust_pgs(example, "observed_refit", phased)
+    np.testing.assert_allclose(refit.loc[vcf.index], vcf, rtol=1e-5, atol=1e-7)
+    np.testing.assert_allclose(bed.loc["robust.direct"], [1.007, .030], atol=.0005)
+    np.testing.assert_allclose(vcf.loc["robust.direct"], [1.012, .032], atol=.0005)
+    check_pgs(example, "observed_paired")
     check_pgs(example, "direct_vcf")
     est = table(example / "effect_corrs.txt", index_col=0)
     diagnostics = json.loads((example / "effect_diagnostics.json").read_text())
@@ -142,6 +188,11 @@ def simulation(root):
     phenotypes = table(sim / "phenotype.txt")
     assert len(phenotypes) == 6000 and phenotypes.FID.nunique() == 3000
     check_gwas(sim, [f"chr_1_{m}" for m in ("sibdiff", "trio", "imp", "robust", "phased", "unified", "no_singletons")])
+    compare_gwas_relationships(sim, "chr_1_sibdiff", "chr_1_king_sibdiff")
+    siblings = check_robust_pgs(sim, "siblings_only", {"siblings": 6000, "trio": 0})
+    king = check_robust_pgs(sim, "siblings_king", {"siblings": 6000, "trio": 0})
+    np.testing.assert_allclose(king.loc[siblings.index], siblings, rtol=1e-5, atol=1e-7, equal_nan=True)
+    check_robust_pgs(sim, "mixed_observed", {"siblings": 4500, "trio": 1500})
     for prefix in ("direct", "direct_v1", "direct_v1_obs", "direct_v1_binary"):
         check_pgs(sim, prefix)
     check_binary(sim, "direct_v1_binary", [6000, 3000, 3000, 3000])

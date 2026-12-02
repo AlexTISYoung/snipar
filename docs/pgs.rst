@@ -46,8 +46,9 @@ The example specifies the corresponding column names from the bundled weights
 file. Each weight is defined with respect to ``A1``. For a delimiter other
 than whitespace, set ``--sep``.
 
-For analysis with observed genotypes alone, provide a
-:ref:`pedigree <pedigree>`:
+For analysis with observed genotypes alone, supply a :ref:`pedigree <pedigree>`.
+If relationships were inferred with KING, supply ``--king king.kin0 --agesex
+agesex.txt`` in place of ``--pedigree pedigree.txt``.
 
     ``pgs.py scores --bed combined_chr_@ --weights weights.txt --pedigree pedigree.txt``
 
@@ -67,8 +68,9 @@ weights/genotype workflow or the precomputed-score workflow in a command.
 Use ``--keep analysis_iids.txt`` to score only a selected set of probands
 and restrict any regression to those IIDs. List one IID per line without a
 header. Genotyped parents and siblings can contribute to the selected
-probands' scores even when absent from the list. Score centering and the
-initial assortative-mating adjustment use the scoring cohort. With
+probands' scores even when absent from the list. Robust scores use the
+eligible scoring probands for centering. For generation-model scoring, an
+initial assortative-mating adjustment can also use the scoring cohort. With
 ``--grandpar``, eligible parents can also be scored internally to obtain
 grandparental scores. The score file contains only the selected probands.
 
@@ -82,8 +84,9 @@ PGS input and score columns
 The generated :ref:`PGS file <pgs_file>` is space-delimited, with a header
 beginning ``FID IID FATHER_ID MOTHER_ID`` followed by score columns. The
 precomputed-score reader also accepts files beginning ``FID IID`` without
-parental IDs; however, parental IDs/status are needed for ``--bpg`` and for
-estimating the parental correlation used by ``--h2f`` when ``--rk`` is absent.
+parental IDs for generation models. Retain the two parental ID fields for
+robust analysis, for ``--bpg``, and for estimating the parental correlation
+used by ``--h2f`` when ``--rk`` is absent.
 Separate fields with whitespace. The generated file uses a single space
 between fields.
 
@@ -105,7 +108,11 @@ values include ``nan``, ``NA``, and ``N/A``.
    * - ``parental``
      - Sum of the paternal and maternal scores, used when only their sum is available.
    * - ``sibling``
-     - Mean score of the proband's siblings; computed with ``--fit_sib``.
+     - Mean score of the proband's siblings, excluding the proband. Computed with ``--fit_sib`` for generation models.
+   * - ``sibship``
+     - Robust design's mean score across the genotyped siblings, including the proband. Available when at least two siblings have scores.
+   * - ``paternal_haplotype``, ``maternal_haplotype``
+     - Scores of the two parental haplotypes transmitted to the child. Included for transmission designs.
    * - ``gpp``, ``gmp``
      - Paternal grandfather and paternal grandmother scores.
    * - ``gpm``, ``gmm``
@@ -115,6 +122,8 @@ values include ``nan``, ``NA``, and ``N/A``.
 ``.pgs.control_paternal.txt``, ``.pgs.control_maternal.txt``, and
 ``.pgs.control_sibling.txt`` files for control families. Compute these scores
 first, then analyse the required score file with a separate ``--pgs`` command.
+
+.. _robust_pgs_designs:
 
 Robust direct-effect estimation
 --------------------------------
@@ -135,11 +144,15 @@ phased BGEN or VCF, duoHMM infers parental origin from the observed parent
 and child across the chromosome. The optional ``--parent-origin-map``
 takes a genetic map with ``pposition`` in bp and ``gposition`` in cM. Scores
 use the same weights and allele frame for diploid and transmitted haplotype
-genotypes. Haplotype scores sum centered allele contributions from called
-and resolved markers. Add ``--parent-origin`` to use paternal-first,
+genotypes. Unweighted biallelic markers passing input filters can inform
+duoHMM. Only weighted, called and resolved alleles contribute to a
+haplotype score. Without an explicit map, this PGS phasing step approximates
+genetic distance at 1 cM per Mb. Add ``--parent-origin`` to use paternal-first,
 maternal-second haplotypes exported by ``family.py`` alongside any of
-the observed genotype formats. Use ``@`` in the origin file path for
-per-chromosome files.
+the observed genotype formats. Supply the exported ``.bgen``, ``.vcf``,
+or ``.vcf.gz`` file, including its haplotype-order declaration. Use ``@``
+for chromosome-specific files. Choose either this export or
+``--parent-origin-map`` for in-run inference.
 
 .. code-block:: sh
 
@@ -151,10 +164,12 @@ per-chromosome files.
 To use previously labelled haplotypes, add
 ``--parent-origin origin_@.bgen`` to the scoring command. The phenotype
 and GRM can also be supplied during scoring to run both steps together.
-When reading a robust score table, ``--pgs`` selects the original designs
-from its columns. Phased tables contain both haplotype score columns.
+When reading a robust score table, ``--pgs`` selects the designs from its
+four diploid score columns and parental IDs. Only the literal ``NA`` in
+the parental ID fields denotes an ungenotyped parent in a saved score
+table. Include both transmitted-haplotype columns to use the phased designs.
 
-.. list-table:: Robust family designs
+.. list-table:: Four designs for phased genotypes or ordered haplotypes
    :header-rows: 1
 
    * - Genotyped relatives
@@ -176,9 +191,13 @@ from its columns. Phased tables contain both haplotype score columns.
 The unphased score table contains the four diploid columns ``proband``,
 ``sibship``, ``paternal``, and ``maternal``. The sibling design uses
 offspring with a genotyped sibling and fewer than two genotyped parents.
-The trio design uses offspring with both parents genotyped. With a mixture
-of phased and unphased chromosome files, use these two designs or supply
-parent-of-origin labels to use the four phased designs.
+The trio design uses offspring with both parents genotyped. A single child
+with one genotyped parent needs usable transmission scores to contribute.
+In the phased analysis a one-parent sibship is assigned to its respective
+duo design. A child missing the required haplotype score is omitted from
+that fit. With a mixture of phased and unphased chromosome files the
+observed-only default uses the two unphased designs, unless ordered
+haplotypes are supplied.
 
 Each design has its own intercept and covariate coefficients. The model
 estimates common variance components and fits each eligible design by
@@ -196,7 +215,9 @@ when the trio regression cannot be fitted.
 and meta-analysis weight. ``OUT.robust.vcov.txt`` contains the sampling
 covariance matrix for the included direct-effect coefficients. Designs
 with too few complete observations or a collinear model are reported in
-the status table.
+the status table. At least one design must be identifiable. The robust
+fit estimates a direct effect. To obtain a population coefficient and a
+direct/population ratio, request the paired generation models.
 
 Choose models and samples
 -------------------------
@@ -204,7 +225,23 @@ Choose models and samples
 ``--gen_models`` selects models by number, for example ``--gen_models 2`` or
 ``--gen_models 1-3``. It explicitly selects the generation models for
 observed-only inputs and robust score files. The default with ``--imp``
-or a conventional precomputed score table is ``1-2``.
+or a conventional precomputed score table is ``1-2``. For example, to
+recover the generation-model comparison on a saved observed-family table,
+run the following command.
+
+.. code-block:: sh
+
+   pgs.py paired --pgs scores.pgs.txt --phenofile phenotype.txt --gen_models 1-2
+
+Model 2 requires complete parental scores. On a robust table with
+separate parental scores this restricts the paired comparison
+to genotyped trios. Generation-model options ``--fit_sib``, ``--parsum``,
+``--grandpar``, ``--gparsum``, ``--compute_controls``, ``--h2f`` and ``--rk``
+also select that workflow and cannot be combined with explicit ``--robust``.
+If ``--robust`` is requested with ``--imp``, the HDF5 file supplies the
+pedigree for the four-design analysis. Diploid scores still come from
+observed genotypes, and duo contributions require usable transmitted
+haplotypes.
 
 .. list-table:: Regression models
    :header-rows: 1
@@ -264,7 +301,7 @@ ratio calculation.
 Direct/population coefficient ratio
 -----------------------------------
 
-The default paired analysis estimates
+The paired generation models estimate
 
 .. math::
 
@@ -293,6 +330,7 @@ population and direct estimates. The corresponding entries in
 ``analysis.1.vcov.txt`` and ``analysis.2.vcov.txt`` give their variances.
 
 The terminal reports the ratio status and warns when it is not ``ok``.
+The text file represents missing numerical results as ``NA``.
 The Python return value also retains the status and method
 (``GLS_shared_full_model_residual_delta``); these are not additional columns
 in the three-column estimates table. Check the reported status before
@@ -326,7 +364,7 @@ Effect and covariance files
 
 ``analysis.effects.txt`` collects all requested estimates in three
 tab-separated columns with a header: ``statistic``, ``est``, and ``SE``.
-Each coefficient is named ``N.TERM``, where ``N`` is the generation model.
+Each generation-model coefficient is named ``N.TERM``, where ``N`` is the model number.
 For example, ``1.proband`` is the population effect and ``2.proband`` is the
 direct effect; ``2.paternal`` and ``2.maternal`` give separate NTCs, or
 ``2.parental`` gives the combined parental-score coefficient with ``--parsum``.
@@ -343,7 +381,7 @@ Assortative mating adjustments
 
 There are two distinct adjustment steps.
 
-**When computing scores**, the script estimates the correlation between
+**When computing generation-model scores**, the script estimates the correlation between
 parents' scores using observed parental and sibling scores under equilibrium.
 It adjusts imputed parental scores only when the estimated correlation
 divided by its standard error is greater than 1.5. ``--no_am_adj`` skips this

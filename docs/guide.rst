@@ -71,14 +71,16 @@ Workflow
 .. _family_workflow_figure:
 
 .. figure:: snipar_flowchart.*
-   :alt: Observed genotypes and family relationships feed family.py for sibling IBD or parental imputation. GWAS and PGS use observed genotypes with either the imputation file or a pedigree.
+   :alt: Family genotypes and relationships feed sibling IBD and parental imputation, or go directly to observed-only GWAS and robust family PGS. Supply an explicit pedigree or infer one from KING relationships and age and sex.
    :align: center
    :width: 100%
 
    SNIPar family analysis workflow. Follow the dashed arrow to analyze observed
-   families directly. The imputation route also saves IBD segments and posterior
+   families directly. For quantitative PGS this route uses the robust family
+   designs by default. The imputation route saves IBD segments and posterior
    probabilities when siblings are available. On phased data with a genotyped
-   parent, add ``--parent-origin-out`` to export the child's ordered haplotypes.
+   parent, ``--parent-origin-out`` exports the child's ordered haplotypes for
+   reuse with ``pgs.py --parent-origin``.
 
 Start with :ref:`observed genotypes <observed genotypes>` and a
 :ref:`pedigree <pedigree>`. In this one-chromosome VCF example,
@@ -96,7 +98,8 @@ The first command uses siblings and any genotyped parent to impute missing
 parental genotypes. It infers sibling IBD automatically. The second reads
 ``family_1.hdf5``, including its pedigree. Use the same ``--imp family_@``
 prefix when computing a family PGS. For an analysis based solely on observed
-genotypes, supply the pedigree directly to GWAS or PGS. The :ref:`tutorial
+genotypes, give GWAS or PGS either the pedigree or the
+:ref:`KING relationships and age/sex files <observed_king_input>`. The :ref:`tutorial
 <tutorial>` walks through the family workflow with bundled data. The
 :ref:`simulation exercise <simulation>` compares family designs using known
 simulated genotypes and effects.
@@ -243,8 +246,11 @@ estimates of direct genetic effects are obtained from samples with siblings. If 
 an additional variance component will be added that models the correlation between individuals with genetic relatedness passing a chosen threshold 
 specified by the '--sparse_thresh' argument (default is 0.05). 
 
-Note that if no imputed parental genotypes are input, a :ref:`pedigree file <pedigree>` is required. 
-(A pedigree input is not needed when inputting :ref:`imputed parental genotypes <imputed_file>`.)
+Observed-only GWAS accepts a :ref:`pedigree <pedigree>` or the two files
+``--king king.kin0 --agesex agesex.txt``. KING's full-sibling and
+parent–offspring calls define the family groups. Age and sex assign the
+parental roles. With ``--imp``, the :ref:`imputation file <imputed_file>`
+supplies the pedigree.
 
 GWAS processes chromosome files sequentially. Within a chromosome,
 ``--cpus`` limits concurrent workers and ``--threads`` limits native threads
@@ -260,69 +266,43 @@ The script outputs summary statistics in both gzipped :ref:`text format <sumstat
 Family-based polygenic score analyses
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-As in previous work (e.g. Kong et al. 2018: https://www.science.org/doi/abs/10.1126/science.aan6877), parental polygenic scores can be used as 'controls'
-to estimate the within-family association between phenotype and PGS, which only reflects direct genetic effects. 
-In `Young et al. 2022 <https://www.nature.com/articles/s41588-022-01085-0>`_, we showed how this can be done using parental PGSs
-computed from imputed parental genotypes. *snipar* provides a script, :ref:`pgs.py <pgs.py>`,
-that can be used for computing and analysing PGSs using observed/imputed parental genotypes. 
+Compute family scores from genotypes and a :ref:`weights file <weights>` with
+:ref:`pgs.py <pgs.py>`. Without a :ref:`phenotype file <phenotype>`, the command
+writes a :ref:`score file <pgs_file>` for later use. To fit a quantitative
+trait, supply ``--phenofile`` during scoring or use ``--pgs FILE --phenofile FILE``
+to analyse saved scores.
 
-The :ref:`pgs.py <pgs.py>` script takes similar inputs to the :ref:`gwas.py <gwas.py>` script. 
-The main addition is that in order to compute a PGS, a :ref:`weights file <weights>` must be provided. 
+**Observed genotypes.** With ``--weights`` and either ``--pedigree``
+or ``--king`` plus ``--agesex``,
+the default estimates a common direct PGS effect from the available
+families. Unphased genotypes support trios and offspring with a genotyped
+sibling. A one-parent family contributes to the sibling design if at least
+two offspring are genotyped. Consistently phased BGEN or VCF also supports
+parent–offspring duos. Each offspring with exactly one genotyped parent
+enters that parent's transmission design, which uses the inherited
+haplotype score and controls for the observed parent's diploid score.
+The reference explains :ref:`how the robust designs are assigned and combined
+<robust_pgs_designs>`. Read ``robust.direct`` in ``<out>.effects.txt`` and check
+the counts and weights in ``<out>.robust.designs.txt``.
 
-By default, if no :ref:`phenotype file <phenotype>` is provided, the :ref:`pgs.py <pgs.py>` script will compute
-the PGS values of all the genotyped individuals 
-for whom :ref:`observed <observed genotypes>` or :ref:`imputed parental genotypes <imputed_file>` are available. 
-The script will output a :ref:`PGS file <pgs_file>`, 
-including the imputed/observed PGS values for each individual's parents, 
-facilitating family-PGS analyses. 
+**Imputed parental genotypes or an explicit generation model.** With
+``--imp``, the default estimates the population coefficient from the proband
+PGS and the direct coefficient from the proband and parental scores. Both
+fits use the same complete cases. To request this comparison with observed
+genotypes, supply ``--gen_models 1-2``. Model 2 then requires complete
+parental scores. The :ref:`estimates table <pgs_effects>` reports
+``1.proband``, ``2.proband``, and their :ref:`direct/population ratio <pgs_ratio>`
+with its covariance-adjusted standard error. For generation models,
+``--fit_sib`` adds a sibling score, ``--grandpar`` can supply grandparental
+scores for model 3, and ``--h2f`` requests an assortative-mating adjustment
+after fitting model 2. See :doc:`pgs` for the individual options.
 
-If the '--fit_sib' argument is provided, the :ref:`PGS file <pgs_file>` 
-will include a column corresponding to the average PGS value of the individual's sibling(s). 
-
-To estimate the direct and population effects as well as the non-transmitted coefficients (NTCs) of the PGS on a phenotype, 
-input a :ref:`phenotype file <phenotype>` to :ref:`pgs.py <pgs.py>`. 
-One can first compute the PGS and write it to :ref:`file <pgs_file>`, 
-and then use this as input to :ref:`pgs.py <pgs.py>` along with a :ref:`phenotype file <phenotype>`.
-
-By default, the script fits both a one-generation model (proband PGS only) and
-a two-generation model (proband and parental PGS). These models use the same
-individuals with finite phenotype, required PGS, and prepared covariate values,
-so their estimates can be compared directly. Use ``--gen_models 1`` or
-``--gen_models 2`` to fit only one of these models.
-See :ref:`covariate inputs <covariates>` for the handling of missing covariates.
-
-The direct effect and NTCs of the PGS are estimated as fixed effects in a linear mixed model that includes
-a random effect that models (residual) phenotypic correlations between siblings.
-By providing a :ref:`GRM <GRM>`, correlations between other relatives can also be modelled. The population effect is estimated
-from a separate regression model that includes only the proband PGS (no control for parental PGS). 
-The estimates and their standard errors are output to the :ref:`table <pgs_effects>`
-``<out>.effects.txt``, with columns ``statistic``, ``est``, and ``SE``, along with a separate
-:ref:`file <pgs_vcov>` giving the sampling variance-covariance matrix of the regression coefficients.
-
-When both models are fitted, the script also reports the ratio of the direct
-effect to the population effect, with a standard error that accounts for the
-sampling covariance between the two estimates. The ``direct_population_ratio``
-row in ``<out>.effects.txt`` contains the ratio and its standard error alongside
-the ``1.proband`` population and ``2.proband`` direct coefficient rows.
-See :ref:`PGS ratio results <pgs_ratio>` for interpretation, including cases where the
-population effect is too close to zero for a reliable ratio.
-
-For individuals with both parents genotyped, ``--grandpar`` can add observed
-or imputed grandparental scores when computing PGS. These can be used in a
-three-generation model with ``--gen_models 1-3``. See :doc:`pgs` for the
-required score columns and examples.
-
-See the :ref:`simulation exercise <simulation>` for an example of how to use the :ref:`pgs.py <pgs.py>` script.
-This also shows how the PGS script can be used to adjust the results of family-PGS analysis for the impact of assortative mating. 
-Adjustment of imputed parental scores during score computation and adjustment
-of two-generation effect estimates using ``--h2f`` are separate steps;
-:doc:`pgs` explains when each is applied.
-
-For a binary phenotype coded 0/1, use :doc:`pgs.R <pgs_binary>` with
-precomputed PGSs. It fits one- and two-generation logistic mixed models with
-a family random intercept and reports the ratio of their proband log-odds
-coefficients. The R script requires ``lme4`` and does not compute scores from
-genotypes; scores produced by ``pgs.py`` can be used as input.
+Both quantitative workflows can include :ref:`covariates <covariates>` and
+a :ref:`GRM <GRM>` for relatedness beyond full siblings. The :ref:`tutorial
+<tutorial>` uses the bundled genotypes, and the :ref:`simulation exercise
+<simulation>` compares analyses on simulated families. For a binary trait,
+:doc:`pgs.R <pgs_binary>` reads saved scores and fits one- and two-generation
+logistic mixed models with a family random intercept.
 
 Estimating correlations between effects
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

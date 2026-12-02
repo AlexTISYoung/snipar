@@ -316,42 +316,47 @@ PGS file
 --------
 .. _pgs_file: 
 
-The :ref:`pgs.py <pgs.py>` script can be used to compute polygenic scores for genotyped individuals
-along with the parental polygenic scores based on observed and/or imputed parental genotypes. 
-The :ref:`pgs.py <pgs.py>` script will output a PGS file, which is a white-space delimited text
-file with a header and columns ``FID``, ``IID``, ``FATHER_ID``, ``MOTHER_ID``,
-``proband``, ``paternal``, and ``maternal``.
-(If the PGS has been computed from parental genotypes imputed from siblings alone, it will output the imputed parental PGS,
-the sum of paternal and maternal PGS values, instead of the paternal and maternal PGS values separately.)
+``pgs.py`` writes ``<out>.pgs.txt`` as a space-delimited table. The first
+four fields are ``FID IID FATHER_ID MOTHER_ID``. ``IID`` identifies the
+proband, and an ungenotyped parent's ID is written as ``NA``.
 
-Here, the family ID is the same as used internally by *snipar*, so that individuals who share a family
-ID are full-siblings. The FATHER_ID and MOTHER_ID columns are set to NA when the parents are not genotyped. 
-The proband PGS column gives the PGS value for the individual given by the IID in that 
-row. The paternal and maternal PGS columns give the PGS values of the individual's father and mother respectively,
-and these values can be computed from either imputed or observed parental genotypes. 
-
-If the PGS was computed with the '--fit_sib' option, the output will include a column
-named ``sibling`` for the average of the proband's siblings' PGS values.
-With ``--grandpar``, grandparental score columns are also included; see
-:doc:`pgs` for their names and availability. With ``--compute_controls``,
-additional score files have suffixes ``.pgs.control_paternal.txt``,
-``.pgs.control_maternal.txt``, and ``.pgs.control_sibling.txt``.
+* **Observed-only robust scores.** The diploid columns are ``proband``,
+  ``sibship``, ``paternal`` and ``maternal``. ``sibship`` averages the genotyped
+  full siblings, including the proband, when at least two have scores.
+  Parental scores are observed diploid scores. With phased genotypes or
+  an ordered haplotype export, ``paternal_haplotype`` and ``maternal_haplotype``
+  give the scores for the alleles transmitted to the child. Missing scores
+  appear as ``NA``. Keep the parental ID columns when reusing this file.
+* **Generation-model scores.** ``proband``, ``paternal`` and ``maternal`` give
+  the offspring and separate observed or imputed parental scores. When only
+  the sum is available, ``parental`` gives the combined score. ``--fit_sib``
+  adds ``sibling``, the mean for siblings *excluding* the proband.
+  ``--grandpar`` adds grandparental columns. ``--compute_controls`` with
+  imputation also produces ``.pgs.control_paternal.txt``,
+  ``.pgs.control_maternal.txt`` and ``.pgs.control_sibling.txt``.
 
 PGS effects
 -----------
 .. _pgs_effects:
 
-The :ref:`pgs.py <pgs.py>` script can be used to compute the direct and population effects of the PGS
-along with the non-transmitted coefficients (NTCs). By default, the script will fit both a one-generation
-model (regression of phenotype onto proband PGS, which estimates the population effect of the PGS) 
-and a two-generation model (regression of phenotype
-onto proband, paternal, and maternal PGS; or proband and combined parental PGS). 
+``<out>.effects.txt`` is tab-separated with columns ``statistic``, ``est``
+and ``SE``. Missing estimates and standard errors are written as ``NA``.
 
-When both models are requested, they are fitted on the same individuals with
-finite observations for the two-generation model after covariate preparation.
-All fitted models write their estimates to one tab-separated file,
-``<out>.effects.txt``, with the header ``statistic``, ``est``, ``SE``.
-Coefficient names have a model prefix: ``1.proband`` is the population effect,
+For the default observed-only :ref:`robust analysis <robust_pgs_designs>`,
+``robust.direct`` is the combined direct effect across identifiable family
+designs. ``robust.paternal_ntc`` and ``robust.maternal_ntc`` are the parental
+non-transmitted coefficients from trios. They are missing when the trio
+design cannot be fitted. Additional rows give the individual fits, for
+example ``robust.siblings.proband`` and ``robust.paternal_duo.paternal_haplotype``.
+
+``<out>.robust.designs.txt`` lists ``design``, ``n``, ``status`` and
+``meta_weight`` for each candidate design. ``n`` counts offspring with
+complete data for that design. A status of ``ok`` identifies a fitted
+design. A skipped design has a missing weight. ``<out>.robust.vcov.txt``
+gives the sampling covariance between the direct estimates of the fitted
+designs, with their names as row and column labels.
+
+For the generation models, ``1.proband`` is the population effect,
 ``2.proband`` is the direct effect, and ``2.paternal`` and ``2.maternal`` are
 the parental NTCs. With ``--parsum``, ``2.parental`` gives the combined parental
 score coefficient. Intercepts and covariates use the same ``MODEL.TERM`` naming
@@ -365,7 +370,7 @@ PGS effects sampling covariance
 -------------------------------
 .. _pgs_vcov:
 
-Each fitted model also writes ``<out>.<generation>.vcov.txt``, containing the
+Each fitted generation model also writes ``<out>.<generation>.vcov.txt``, containing the
 sampling variance-covariance matrix of its regression coefficients, with
 coefficient names labelling rows and columns.
 
@@ -373,7 +378,7 @@ Direct/population PGS ratio
 ---------------------------
 .. _pgs_ratio_files:
 
-When both one- and two-generation models are requested (the default), read the
+When both one- and two-generation models are fitted, read the
 ``direct_population_ratio`` row of ``<out>.effects.txt``. Its ``est`` is
 ``2.proband`` divided by ``1.proband``, and ``SE`` accounts for covariance
 between those estimates. The rows of ``<out>.1_2.cross_vcov.txt`` are
@@ -385,7 +390,7 @@ of the two per-model covariance files give their individual variances.
 Check the ratio status printed in the terminal before interpreting the ratio. A
 ``weak_denominator`` means the population effect is too close to zero for
 the usual ratio approximation to be reliable; other diagnostic statuses can
-leave the ratio or its standard error as ``nan``. See :ref:`pgs_ratio` for
+leave the ratio or its standard error missing in the table. See :ref:`pgs_ratio` for
 the output columns, statuses, and the standard-error calculation.
 
 Assortative-mating-adjusted PGS effects

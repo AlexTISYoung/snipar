@@ -8,8 +8,8 @@ Use the bundled chromosome 1 data to infer sibling sharing, impute missing
 parental genotypes, and run family GWAS and PGS analyses. The first workflow
 uses unphased PLINK BED. A second workflow uses the same genotypes in phased
 VCF and carries parental transmission information through to imputation. For
-GWAS directly from observed siblings or trios, skip to
-:ref:`tutorial_observed_gwas`. Install SNIPar and activate its environment
+analysis directly from observed genotypes, see :ref:`tutorial_observed_gwas`
+or :ref:`tutorial_observed_pgs`. Install SNIPar and activate its environment
 before starting.
 
 Test data
@@ -266,10 +266,21 @@ phenotype because they also include indirect genetic effects and other confoundi
 Family-based GWAS without imputed parental genotypes
 ----------------------------------------------------
 
-Family-based GWAS can also be performed without imputed parental genotypes. In this case, only probands with genotypes for both parents and/or siblings available will be used.
-In order to do this, one must provide a pedigree to gwas.py, as in:
+For GWAS on observed genotypes, supply the pedigree directly. The default
+uses individuals with two genotyped parents or a genotyped sibling.
 
     ``gwas.py phenotype.txt --out trios_sibs --bgen chr_@_trios_sibs --pedigree pedigree.txt --cpus 1``
+
+The example also contains the corresponding KING relationships and ages
+and sexes. Run the same analysis with these two files as the relationship
+source. SNIPar uses full-sibling and parent–offspring pairs to reconstruct
+the pedigree. Phenotype and genotype IDs refer to the same individuals in
+both runs; the generated family labels can differ.
+
+.. code-block:: sh
+
+   gwas.py phenotype.txt --out king_trios_@ --bgen chr_@_trios_sibs \
+       --king king.kin0 --agesex agesex.txt --cpus 1
 
 With the above command, the script will default to meta-analysing samples with both parents genotyped (trios) and samples with siblings but without both parents genotyped. 
 Alternatively, users can supply one of the following two options (``--robust`` is not applicable since it requires information derived from the imputation procedure):
@@ -382,6 +393,9 @@ Polygenic score analyses
 The :ref:`pgs.py <pgs.py>` script can compute PGSs for individuals and their
 parents and estimate their effects on a phenotype in the same run.
 
+Using imputed parental scores
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
 The tutorial includes ``direct_weights.txt``, where the weights are the true
 direct SNP effects used to simulate the phenotype. This file uses LDpred column
 names, which we specify explicitly. After the imputation step above, run:
@@ -399,8 +413,7 @@ The BED run writes the family scores to ``direct.pgs.txt``, and the VCF run writ
 also fits both models and writes ``direct.effects.txt`` and the covariance
 files in the current directory. Parental scores use observed
 genotypes where available and imputed genotypes otherwise. If you skipped
-imputation, replace ``--imp chr_@`` with ``--pedigree pedigree.txt``; scores
-will then be computed only for individuals with both parents genotyped.
+imputation, use the :ref:`observed-only PGS walkthrough <tutorial_observed_pgs>`.
 
 If you already computed ``direct.pgs.txt`` without supplying a phenotype,
 run the following command from ``example_data`` to produce the regression files
@@ -408,7 +421,8 @@ from those saved scores:
 
     ``pgs.py direct --pgs direct.pgs.txt --phenofile phenotype.txt``
 
-By default, this fits two linear mixed models on the same individuals. The
+For these scores computed with ``--imp``, the default fits two linear mixed
+models on the same individuals. The
 one-generation model estimates the population effect from the individual's
 own PGS. The two-generation model includes parental scores to estimate the
 direct effect and parental NTCs. Both account for residual similarities
@@ -449,6 +463,102 @@ file containing only a ``parental`` score column selects this automatically.
 
 For a longer exercise exploring indirect effects and assortative mating,
 continue to the :ref:`simulation exercise <simulation>`.
+
+.. _tutorial_observed_pgs:
+
+Using observed genotypes alone
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+From ``example_data``, use the observed genotypes, pedigree, and the same
+direct-effect weights. You can start here immediately after copying the
+bundled data. With ``--weights`` and ``--pedigree``, the default fits robust
+family designs for the quantitative phenotype. First run the unphased BED.
+
+.. code-block:: sh
+
+   pgs.py observed_bed --bed chr_@ --pedigree pedigree.txt --weights direct_weights.txt \
+       --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --phenofile phenotype.txt
+
+The same observed-only PGS analysis accepts the two relationship files in
+place of the pedigree. On these data the reconstructed families give the
+same design counts and direct-effect estimate.
+
+.. code-block:: sh
+
+   pgs.py observed_king --bed chr_@ --king king.kin0 --agesex agesex.txt \
+       --weights direct_weights.txt --SNP sid --beta_col ldpred_beta \
+       --A1 nt1 --A2 nt2 --phenofile phenotype.txt
+
+Now use the phased VCF. Supplying the tutorial map lets duoHMM assign
+parental origin across chromosome 1. The corresponding option for a phased
+BGEN is ``--bgen chr_@``.
+
+.. code-block:: sh
+
+   pgs.py observed_phased --vcf chr_@.vcf.gz --pedigree pedigree.txt --weights direct_weights.txt \
+       --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --parent-origin-map genetic_map.txt \
+       --phenofile phenotype.txt
+
+Inspect the sample sizes and meta-analysis weights in each design table.
+Counts are phenotyped offspring. Every offspring enters at most one design.
+
+.. list-table:: Observed-only fits on the bundled genotypes
+   :header-rows: 1
+
+   * - Input
+     - Siblings
+     - Trios
+     - Father–child duos
+     - Mother–child duos
+     - Direct effect (SE)
+   * - BED
+     - 3,036
+     - 1,496
+     - —
+     - —
+     - 1.007 (0.030)
+   * - Phased VCF
+     - 2,000
+     - 1,496
+     - 780
+     - 738
+     - 1.012 (0.032)
+
+The BED sibling fit uses each offspring's score conditional on the mean
+score of their genotyped sibship, including the offspring. It includes
+siblings with zero or one observed parent. With phase, offspring with one
+observed parent enter the appropriate duo fit, including those without a
+genotyped sibling. The predictor is the score of the haplotype transmitted
+by the observed parent, conditional on that parent's full score. In both
+runs, genotyped trios supply the paternal and maternal non-transmitted
+coefficients. The combined estimate, ``robust.direct``, is close to the
+simulated value of one. It uses the design-specific estimates and their
+sampling covariance.
+
+.. code-block:: sh
+
+   column -t observed_bed.robust.designs.txt
+   column -t observed_phased.robust.designs.txt
+   column -t observed_phased.effects.txt
+
+The phased score table adds ``paternal_haplotype`` and ``maternal_haplotype``
+to the four diploid columns ``proband``, ``sibship``, ``paternal``, and
+``maternal``. Reusing this file selects the four robust designs automatically.
+To estimate the paired population and direct effects from observed trios,
+explicitly request ``--gen_models 1-2``. Try both analyses from saved scores.
+
+.. code-block:: sh
+
+   pgs.py observed_refit --pgs observed_phased.pgs.txt --phenofile phenotype.txt
+   pgs.py observed_paired --pgs observed_bed.pgs.txt --phenofile phenotype.txt --gen_models 1-2
+
+The first run reproduces the robust effect table to the precision of the
+saved scores. The second writes the ``direct_population_ratio`` from the
+paired generation regressions. If you completed the
+:ref:`haplotype export <tutorial_phased_vcf>`, another way to fit the four
+designs is to add ``--parent-origin chr_@.oriented.vcf.gz`` to the observed
+BED command and choose a new output prefix. This uses the exported
+paternal-first, maternal-second haplotypes alongside the observed genotypes.
 
 Binary outcomes
 ~~~~~~~~~~~~~~~

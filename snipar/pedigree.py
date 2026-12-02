@@ -58,36 +58,37 @@ def create_pedigree(king_address, agesex_address, same_parents_in_ped=True):
     
     Args:
         king_address : str
-            Address of a kinship file in KING format. kinship file is a '\t' separated csv with columns "FID1", "ID1", "FID2", "ID2, "InfType".
-            Each row represents a relationship between two individuals. InfType column states the relationship between two individuals.
-            The only relationships that matter for this script are full sibling and parent-offspring which are shown by 'FS' and 'PO' respectively.
-            This file is used in creating a pedigree file and can be generated using KING.
-            As fids starting with '_' are reserved for control there should be no fids starting with '_'.
+            Tab-delimited KING table with ID1, ID2 and InfType columns. FS identifies
+            full siblings, PO identifies a parent and child, and Dup/MZ flags a duplicate
+            or identical twin pair whose ID1 is excluded.
 
         agesex_address : str
-            Address of the agesex file. This is a " " separated CSV with columns "FID", "IID", "FATHER_ID", "MOTHER_ID", "sex", "age".
-            Each row contains the age and sex of one individual. Male and Female sex should be represented with 'M' and 'F'.
-            Age column is used for distinguishing between parent and child in a parent-offspring relationship inferred from the kinship file.
-            ID1 is a parent of ID2 if there is a 'PO' relationship between them and 'ID1' is at least 12 years older than ID2.
+            Whitespace-delimited table with IID, sex (M/F) and age in years. In a PO
+            pair, the older individual must be at least 12 years older to be assigned
+            as the father or mother.
     
     Returns:
         pd.DataFrame:
             A pedigree table with 'FID', 'IID', 'FATHER_ID', 'MOTHER_ID'. Each row represents an individual.
     """
 
-    kinship = pd.read_csv(king_address, delimiter="\t", dtype=str, keep_default_na=False)
+    pedigree, _ = infer_king_pedigree(king_address, agesex_address, same_parents_in_ped)
+    return pedigree
+
+
+def infer_king_pedigree(king_address, agesex_address, same_parents_in_ped=True):
+    """Return the reconstructed pedigree and the IDs excluded as duplicates or MZ twins."""
+    kinship = pd.read_csv(king_address, delimiter="\t", usecols=["ID1", "ID2", "InfType"],
+                          dtype=str, keep_default_na=False)
     logging.info("loaded kinship file")
     # Filter MZ
-    mz_kin = kinship.loc[kinship['InfType']=='Dup/MZ']
-    if mz_kin.shape[0]>0:
-        print('Found '+str(mz_kin.shape[0])+' duplicates/MZ twin pairs. Removing one from each pair')
-        mz_id1 = set(np.unique(mz_kin.loc[:,['ID1']]))
-        id1_in_mz = np.array([x in mz_id1 for x in kinship.ID1])
-        id2_in_mz = np.array([x in mz_id1 for x in kinship.ID2])
-        in_mz = np.logical_or(id1_in_mz,id2_in_mz)
-        kinship = kinship.drop(kinship[in_mz].index)
-    agesex = pd.read_csv(agesex_address, sep=r"\s+", dtype={"IID": str, "FID": str},
-                         keep_default_na=False)
+    mz_rows = kinship.loc[kinship['InfType'] == 'Dup/MZ', 'ID1']
+    excluded = set(mz_rows)
+    if excluded:
+        print(f'Found {len(mz_rows)} duplicates/MZ twin pairs. Removing one from each pair')
+        kinship = kinship.loc[~(kinship.ID1.isin(excluded) | kinship.ID2.isin(excluded))]
+    agesex = pd.read_csv(agesex_address, sep=r"\s+", usecols=["IID", "sex", "age"],
+                         dtype={"IID": str}, keep_default_na=False)
     agesex["age"] = pd.to_numeric(agesex["age"], errors="coerce")
     logging.info("loaded agesex file")
     agesex = agesex.set_index("IID")
@@ -98,25 +99,9 @@ def create_pedigree(king_address, agesex_address, same_parents_in_ped=True):
     people = {}
     fid_counter = 0
     merged_fids = {}
-    kinship_cols = kinship.columns.tolist()
-    index_id1 = kinship_cols.index("ID1")
-    index_id2 = kinship_cols.index("ID2")
-    index_sex1 = kinship_cols.index("sex1")
-    index_sex2 = kinship_cols.index("sex2")
-    index_age1 = kinship_cols.index("age1")
-    index_age2 = kinship_cols.index("age2")
-    index_inftype = kinship_cols.index("InfType")
     logging.info("creating pedigree objects")
-    pop_size = kinship.values.shape[0]
-    t = kinship.values.tolist()
-    for row in range(pop_size):
-        relation = t[row][index_inftype]
-        id1 = t[row][index_id1]
-        id2 = t[row][index_id2]
-        age1 = t[row][index_age1]
-        age2 = t[row][index_age2]
-        sex1 = t[row][index_sex1]
-        sex2 = t[row][index_sex2]
+    for row in kinship.itertuples(index=False):
+        id1, id2, relation = row.ID1, row.ID2, row.InfType
         p1 = people.get(id1)
         if p1 is None:
             p1 = Person(id1)
@@ -128,16 +113,16 @@ def create_pedigree(king_address, agesex_address, same_parents_in_ped=True):
             people[id2] = p2
 
         if relation == "PO":
-            if age1 >= age2 + 12:
-                if sex1 == "F":
+            if row.age1 >= row.age2 + 12:
+                if row.sex1 == "F":
                     p2.mid = p1.id
-                if sex1 == "M":
+                if row.sex1 == "M":
                     p2.pid = p1.id
 
-            if age2 >= age1 + 12:
-                if sex2 == "F":
+            if row.age2 >= row.age1 + 12:
+                if row.sex2 == "F":
                     p1.mid = p2.id
-                if sex2 == "M":
+                if row.sex2 == "M":
                     p1.pid = p2.id
         if relation == "FS":
             if p1.fid is None and p2.fid is None:
@@ -193,7 +178,7 @@ def create_pedigree(king_address, agesex_address, same_parents_in_ped=True):
             print(f"Warning: found {len(inconsistent_fams)} sibships with different parents "
                   "when creating pedigree. Removing the parents from pedigree.")
     
-    return data
+    return data, excluded
 
 def find_individuals_with_sibs(ids, ped, gts_ids, return_ids_only = False):
     """

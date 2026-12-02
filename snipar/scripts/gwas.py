@@ -2,8 +2,8 @@
 """Infers direct effects, non-transmitted coefficients (NTCs), and population effects of genome-wide SNPs on a phenotype.
 
 Minimally: the script requires observed genotypes on phenotyped individuals along with a phenotype file.
-If no imputed parental genotypes are provided, a pedigree file is required, and the script will analyze
-samples with siblings and/or both parents genotyped by default.  
+Without imputed parental genotypes, provide a pedigree or a KING kinship file with ages and sexes.
+The default analysis uses genotyped siblings and trios.
 
 **Usage**
 
@@ -20,14 +20,15 @@ Results:
 import argparse
 from snipar.numrange import parseNumRange, NumRangeAction
 from snipar.docgen import get_parser_doc
-from snipar.genotype_cli import add_vcf_options, family_vcf_samples, with_genotypes
+from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options, family_vcf_samples,
+                                 genotype_inputs, load_analysis_pedigree)
 ######### Command line arguments #########
 parser = argparse.ArgumentParser(add_help=True)
 parser.add_argument('phenofile',type=str,help='Location of the phenotype file')
 parser.add_argument('--bgen', type=str, help='Prefix of phased or unphased .bgen genotypes. Use @ to substitute chromosome numbers.')
 parser.add_argument('--bed', type=str,help='Address of the unphased genotypes in .bed format. If there is a @ in the address, @ is replaced by the chromosome numbers in the range of chr_range for each chromosome (chr_range is an optional parameters for this script).')
 parser.add_argument('--imp', type=str, help='Address of hdf5 files with imputed parental genotypes (without .hdf5 suffix). If there is a @ in the address, @ is replaced by the chromosome numbers in the range of chr_range (chr_range is an optional parameters for this script).', default = None)
-parser.add_argument('--pedigree',type=str,help='Address of pedigree file. Must be provided if not providing imputed parental genotypes.',default=None)
+add_analysis_pedigree_options(parser)
 parser.add_argument('--covar',type=str,help='Path to file with covariates: plain text file with columns FID, IID, covar1, covar2, ..', default=None)
 parser.add_argument('--chr_range', type=parseNumRange, nargs='*', action=NumRangeAction, help='Chromosomes to analyse. Should be a series of ranges with x-y format (e.g. 1-22) or integers.', default=None)
 parser.add_argument('--out', type=str, help="The summary statistics will output to this path, one file for each chromosome. If the path contains '@', the '@' will be replaced with the chromosome number. Otherwise, the summary statistics will be output to the given path with file names chr_1.sumstats.gz, chr_2.sumstats.gz, etc. for the text sumstats, and chr_1.sumstats.hdf5, etc. for the HDF5 sumstats",default='./')
@@ -67,32 +68,6 @@ def _read_analysis_phenotype(args):
     return y
 
 
-def _read_analysis_pedigree(path):
-    import numpy as np
-    from snipar.pedigree import get_sibpairs_from_ped
-
-    print('Reading pedigree from ' + path)
-    ped = np.loadtxt(path, dtype=str, ndmin=2)
-    if ped.shape[1] < 4:
-        raise ValueError('Not enough columns in pedigree file')
-    if ped.shape[1] > 4:
-        print('WARNING: only the first four pedigree columns will be used.')
-    if ped.size and tuple(ped[0, :2]) == ('FID', 'IID'):
-        ped = ped[1:]
-    _, ped = get_sibpairs_from_ped(ped[:, :4], return_pairs=False)
-    return ped
-
-
-def _vcf_analysis_samples(args, available_ids):
-    args._vcf_phenotype = _read_analysis_phenotype(args)
-    if args.imp is None and args.pedigree is not None:
-        args._vcf_pedigree = _read_analysis_pedigree(args.pedigree)
-    return family_vcf_samples(args, available_ids, ids=args._vcf_phenotype.ids,
-                              sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None,
-                              pedigree=getattr(args, '_vcf_pedigree', None))
-
-
-@with_genotypes(vcf_samples=_vcf_analysis_samples)
 def main(args):
     """Calling this function with args is equivalent to running this script from commandline with the same arguments.
     Args:
@@ -100,6 +75,7 @@ def main(args):
             list of all the desired options and arguments. The possible values are all the values you can pass this script from commandline.
     """
     from snipar.resources import available_cpus, worker_environment
+    from snipar.pedigree import get_sibpairs_from_ped
 
     if args.cpus < 1 or args.threads < 1:
         raise ValueError('--cpus and --threads must be positive integers')
@@ -107,11 +83,22 @@ def main(args):
         raise ValueError('--batch_size must be a positive integer')
     threads = min(args.threads, available_cpus())
     cpus = min(args.cpus, max(1, available_cpus() // threads))
-    with worker_environment(threads):
-        _main(args, cpus, threads)
+    ped, excluded = load_analysis_pedigree(args)
+    if ped is not None:
+        _, ped = get_sibpairs_from_ped(ped, return_pairs=False)
+    y = _read_analysis_phenotype(args)
+    if excluded:
+        y.filter_ids([iid for iid in y.ids if iid not in excluded])
+
+    def vcf_samples(resolved, available):
+        return family_vcf_samples(resolved, available, ids=y.ids, pedigree=ped,
+                                  sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None)
+
+    with genotype_inputs(args, vcf_samples=vcf_samples) as resolved, worker_environment(threads):
+        _main(resolved, cpus, threads, ped, y)
 
 
-def _main(args, cpus, threads):
+def _main(args, cpus, threads, ped, y):
     import os
     import time
     import numpy as np
@@ -170,8 +157,6 @@ def _main(args, cpus, threads):
         raise(ValueError('Must provide one of --bedfiles and --bgenfiles'))
     if args.bed is not None and args.bgen is not None:
         raise(ValueError('Both bed files and bgen files provided. Please provide only one'))
-    if args.imp is None and args.pedigree is None:
-        raise(ValueError('Must provide pedigree if not providing imputed parental genotypes file(s)'))
     # Find observed and imputed files
     if args.imp is None:
         print("No imputation provided.")
@@ -197,15 +182,6 @@ def _main(args, cpus, threads):
             bedfiles = [None for x in range(chroms.shape[0])]
     if chroms.shape[0]==0:
         raise(ValueError('No input genotype files found'))
-    # Read phenotype and covariates
-    ######### Read Phenotype ########
-    y = getattr(args, '_vcf_phenotype', None)
-    if y is None:
-        y = _read_analysis_phenotype(args)
-    if args.imp is None:
-        ped = getattr(args, '_vcf_pedigree', None)
-        if ped is None:
-            ped = _read_analysis_pedigree(args.pedigree)
     def pedigree_for(index):
         # Read at most one chromosome's pedigree at a time.
         if args.imp is None:

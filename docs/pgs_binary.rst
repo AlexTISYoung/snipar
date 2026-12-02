@@ -23,7 +23,13 @@ within R:
     ``install.packages("lme4")``
 
 First obtain a :ref:`PGS file <pgs_file>`, for example using ``pgs.py`` with
-observed or imputed parental genotypes. To fit both models with covariates, run
+observed or imputed parental genotypes. The R command always fits the two
+logistic generation models. If you supply an observed-only robust score
+file, the R models use the ordinary diploid scores and require complete
+parental scores for both fits. Its extra ``sibship`` and transmitted
+haplotype columns are ignored. For a sibling-effect analysis, compute the
+separate ``sibling`` column with ``pgs.py --fit_sib``. To fit both models
+with covariates, run
 
     ``pgs.R results/case_status --pgs scores.pgs.txt --phenofile phenotypes.txt --phen case_status --covar covariates.txt --covar_cols age,sex,PC1,PC2``
 

@@ -35,7 +35,9 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
 
 The first analysis detects phase, uses duoHMM when a parent is genotyped, and infers IBD when a sibling pair is available. It writes parental dosages to `family_1.hdf5` and sibling segments and probabilities beside it. The GWAS reads those dosages through the `--imp` prefix. Here `@` expands to the chromosome number. The tutorial also uses these files to calculate and analyze family polygenic scores. [Worked tutorial](docs/tutorial.rst)
 
-[![SNIPar workflow from observed genotypes and relationships through sibling IBD, parental imputation, family GWAS and PGS. A direct route uses observed genotypes and a pedigree.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+[![SNIPar workflow through sibling IBD, parental imputation, family GWAS and PGS. Observed-only analyses accept a pedigree or KING relationships with age and sex.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+
+For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With a quantitative phenotype, `pgs.py` now estimates the direct effect from genotyped siblings and trios by default. Phased data can also use transmissions from a genotyped father or mother. For the paired population and direct coefficients and their ratio, request `--gen_models 1-2`. [Observed-only PGS walkthrough](docs/tutorial.rst#using-observed-genotypes-alone)
 
 | To do this | Use |
 | --- | --- |

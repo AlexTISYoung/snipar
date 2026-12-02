@@ -8,6 +8,12 @@ bundled data. The :ref:`phased VCF walkthrough <tutorial_phased_vcf>` shows how
 to use a genotyped parent to identify the parental origin of an offspring's
 haplotypes and export them.
 
+For GWAS or polygenic scoring directly from observed relatives, supply either
+a pedigree or :ref:`KING relationships with ages and sexes <observed_king_input>`.
+The :ref:`observed-only PGS walkthrough <tutorial_observed_pgs>` shows how the
+default direct-effect estimate uses different family members when the same
+genotypes are supplied as unphased BED or phased VCF.
+
 For families with three or four genotyped siblings, the
 :ref:`joint IBD simulation exercise <sibling_sharing_exercise>` compares
 independently fitted pairs with a single family inheritance model using known

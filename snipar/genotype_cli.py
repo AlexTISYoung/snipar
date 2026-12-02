@@ -6,6 +6,50 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
+def add_analysis_pedigree_options(parser):
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--pedigree', help='Pedigree with FID, IID, FATHER_ID and MOTHER_ID columns.')
+    group.add_argument('--king', metavar='FILE', help='KING kinship table with FS and PO relationships. '
+                       'Supply --agesex to reconstruct the pedigree for observed genotypes.')
+    parser.add_argument('--agesex', metavar='FILE', help='Age and sex table for --king with IID, age and sex (M/F).')
+
+
+def load_analysis_pedigree(args):
+    """Read the observed pedigree once and retain KING's duplicate/MZ exclusions."""
+    king, agesex = getattr(args, 'king', None), getattr(args, 'agesex', None)
+    pedigree = getattr(args, 'pedigree', None)
+    if (king is None) != (agesex is None):
+        raise ValueError('Supply both --king and --agesex to infer family relationships')
+    if king is not None and pedigree is not None:
+        raise ValueError('Choose either --pedigree or --king with --agesex')
+    if args.imp is not None or getattr(args, 'pgs', None) is not None:
+        return None, set()  # Imputation and saved-score files carry their own family information.
+    excluded = set()
+    if king is not None:
+        from snipar.pedigree import infer_king_pedigree
+
+        print(f'Inferring pedigree from {king} and {agesex}')
+        families, excluded = infer_king_pedigree(king, agesex)
+        ped = families.to_numpy(dtype=str)
+    else:
+        import numpy as np
+
+        if pedigree is None:
+            raise ValueError('For observed genotypes supply --pedigree or both --king and --agesex')
+        print(f'Reading pedigree from {pedigree}')
+        ped = np.loadtxt(pedigree, dtype=str, ndmin=2)
+        if ped.shape[1] < 4:
+            raise ValueError('Not enough columns in pedigree file')
+        if ped.shape[1] > 4:
+            print('Warning: only the first four pedigree columns will be used.')
+            ped = ped[:, :4]
+        if len(ped) and tuple(ped[0, :2]) == ('FID', 'IID'):
+            ped = ped[1:]
+    if not len(ped):
+        raise ValueError('No individuals found in the supplied pedigree or relationship inputs')
+    return ped, excluded
+
+
 def add_vcf_options(parser, *, phased_only=False, bgen_quality=False):
     calls = 'Phased' if phased_only else 'Phased or unphased'
     parser.add_argument('--vcf', help=f'{calls} diploid VCF (.vcf, .vcf.gz or .vcf.bgz). '
