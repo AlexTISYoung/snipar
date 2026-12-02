@@ -1,0 +1,1199 @@
+{
+  "hardware": "arm64 Mac, 16 GiB, 12 logical CPUs, macOS 26.6.2",
+  "software": {
+    "scientific_revision": "ac95ea9",
+    "format_revision": "1110cfb",
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "h5py": "3.16.0",
+    "hdf5": "2.0.0"
+  },
+  "protocol": {
+    "writer_threads": 4,
+    "imputation_processes": 1,
+    "gzip_level": 1,
+    "compressed_write_repeats": 3,
+    "uncompressed_reference_writes": 1,
+    "read_repeats": 5,
+    "read_batch_markers": 256,
+    "sampled_rows": 24,
+    "sampled_markers": 256,
+    "read_seed": 182,
+    "requested_marker_blocks": {
+      "chr22": 12,
+      "chr9": 24
+    },
+    "filesystem_cache": "warm; each read opens a new HDF5 handle"
+  },
+  "observed_chr22": {
+    "cohort": {
+      "source_records": 1066557,
+      "source_samples": 3202,
+      "nuclear_families_before_disjoint": 597,
+      "families": 594,
+      "offspring": {
+        "2": 5,
+        "1": 589
+      },
+      "missing": {
+        "2": 2,
+        "1": 592
+      },
+      "ancestries": {
+        "EAS": 70,
+        "SAS": 83,
+        "AMR": 133,
+        "EUR": 107,
+        "AFR": 201
+      },
+      "genotyped": 1191,
+      "markers": 36569,
+      "start": 10519276,
+      "end": 50807229,
+      "maf": 0.01,
+      "minimum_bp": 750,
+      "source_sha256": {
+        "vcf": "91aeaf0d1e805cf4223c5cbf12e22afc28db1709054c42bd668337219f8fddcc",
+        "pedigree": "4e164b717433fc9bfc16e29b20e5b4659b4216185b3275322d421fe3d323c132",
+        "map": "c23663c6e65274bc15fc44facf26535e8d59f3200af4b6e7d347890ecb7a58da"
+      }
+    },
+    "formats": {
+      "raw": {
+        "encoding": "float",
+        "compression": "none",
+        "bytes": 231876138,
+        "shape": [
+          594,
+          36569
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 56229888
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 56229888
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 56229888
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 56229888
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 6956586
+          }
+        },
+        "writes": [
+          {
+            "encoding": "float",
+            "compression": "none",
+            "blocks": 13,
+            "family_seconds": 1.9630160829983652,
+            "writer_seconds": 0.27412141603417695,
+            "writer_stages_seconds": {
+              "blocks": 0.1731583330547437,
+              "variant_index": 0.0032436660258099437,
+              "close": 0.0977194169536233
+            },
+            "peak_rss_mib": 370.046875
+          }
+        ],
+        "median_write": {
+          "family_seconds": 1.9630160829983652,
+          "writer_seconds": 0.27412141603417695,
+          "peak_rss_mib": 370.046875
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.022841874975711107,
+              "sparse_families": 0.013214292004704475,
+              "sparse_variants": 0.00946958304848522,
+              "sparse_both": 0.00861174997407943
+            },
+            "timings_seconds": {
+              "scan": [
+                0.022841874975711107,
+                0.022788999951444566,
+                0.023534958017989993,
+                0.02352358296047896,
+                0.021961167105473578
+              ],
+              "sparse_families": [
+                0.012752666021697223,
+                0.015159957925789058,
+                0.017168749938718975,
+                0.013214292004704475,
+                0.01241133303847164
+              ],
+              "sparse_variants": [
+                0.009439000044949353,
+                0.010458540986292064,
+                0.00946958304848522,
+                0.009429041994735599,
+                0.009989540907554328
+              ],
+              "sparse_both": [
+                0.008687750087119639,
+                0.0080205830745399,
+                0.008434167015366256,
+                0.010859917034395039,
+                0.00861174997407943
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.023813749896362424,
+              "sparse_families": 0.012834666995331645,
+              "sparse_variants": 0.00984633294865489,
+              "sparse_both": 0.008498208015225828
+            },
+            "timings_seconds": {
+              "scan": [
+                0.02532783302012831,
+                0.023813749896362424,
+                0.022751957993023098,
+                0.024359375005587935,
+                0.022523874999023974
+              ],
+              "sparse_families": [
+                0.012444833060726523,
+                0.0164642920717597,
+                0.012834666995331645,
+                0.013246958027593791,
+                0.012544624973088503
+              ],
+              "sparse_variants": [
+                0.009762125089764595,
+                0.010382791981101036,
+                0.00984633294865489,
+                0.008972208015620708,
+                0.010756958974525332
+              ],
+              "sparse_both": [
+                0.008498208015225828,
+                0.010787250008434057,
+                0.008319333079271019,
+                0.008830416947603226,
+                0.0079982919851318
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "matrix_chunks": [
+          256,
+          128
+        ]
+      },
+      "float": {
+        "encoding": "float",
+        "compression": "gzip-1",
+        "bytes": 15198528,
+        "shape": [
+          594,
+          36569
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 6650205
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 6495036
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 285206
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 371187
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 1396894
+          }
+        },
+        "writes": [
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.0126674169441685,
+            "writer_seconds": 0.34705991588998586,
+            "writer_stages_seconds": {
+              "blocks": 0.3314891238696873,
+              "variant_index": 0.012434000032953918,
+              "close": 0.0031367919873446226
+            },
+            "peak_rss_mib": 347.109375
+          },
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.0280243339948356,
+            "writer_seconds": 0.3480995015706867,
+            "writer_stages_seconds": {
+              "blocks": 0.33340204250998795,
+              "variant_index": 0.009207625058479607,
+              "close": 0.0054898340022191405
+            },
+            "peak_rss_mib": 348.375
+          },
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.067987499991432,
+            "writer_seconds": 0.400400877231732,
+            "writer_stages_seconds": {
+              "blocks": 0.3858389601809904,
+              "variant_index": 0.009497917024418712,
+              "close": 0.005064000026322901
+            },
+            "peak_rss_mib": 357.96875
+          }
+        ],
+        "median_write": {
+          "family_seconds": 2.0280243339948356,
+          "writer_seconds": 0.3480995015706867,
+          "peak_rss_mib": 348.375
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.10847608395852149,
+              "sparse_families": 0.09724991698749363,
+              "sparse_variants": 0.059110958012752235,
+              "sparse_both": 0.05767841706983745
+            },
+            "timings_seconds": {
+              "scan": [
+                0.10847608395852149,
+                0.10770199995022267,
+                0.10780866595450789,
+                0.1107142079854384,
+                0.10851354093756527
+              ],
+              "sparse_families": [
+                0.10176912497263402,
+                0.09657337504904717,
+                0.0967561659635976,
+                0.09724991698749363,
+                0.09880783304106444
+              ],
+              "sparse_variants": [
+                0.06104212498757988,
+                0.05864562501665205,
+                0.05896070902235806,
+                0.059110958012752235,
+                0.059340458014048636
+              ],
+              "sparse_both": [
+                0.05840429197996855,
+                0.05988408299162984,
+                0.05689250002615154,
+                0.05767841706983745,
+                0.05752670904621482
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.1082456250442192,
+              "sparse_families": 0.09754774998873472,
+              "sparse_variants": 0.05888587492518127,
+              "sparse_both": 0.05611108394805342
+            },
+            "timings_seconds": {
+              "scan": [
+                0.13806812500115484,
+                0.11525849997997284,
+                0.10812520806211978,
+                0.10704525001347065,
+                0.1082456250442192
+              ],
+              "sparse_families": [
+                0.09863945806864649,
+                0.09754774998873472,
+                0.09672737505752593,
+                0.1007297079777345,
+                0.09409612498711795
+              ],
+              "sparse_variants": [
+                0.05872595799155533,
+                0.06319608294870704,
+                0.058980415924452245,
+                0.05888587492518127,
+                0.05705804203171283
+              ],
+              "sparse_both": [
+                0.05549695796798915,
+                0.05766379099804908,
+                0.059167415951378644,
+                0.055924792075529695,
+                0.05611108394805342
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "matrix_chunks": [
+          256,
+          128
+        ]
+      },
+      "allele": {
+        "encoding": "allele-count",
+        "compression": "gzip-1",
+        "bytes": 6517746,
+        "shape": [
+          594,
+          36569
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 4051707,
+            "formula": 21596623,
+            "missing_code": 1684,
+            "copy": 0,
+            "literal": 123679
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 314609,
+            "formula": 82279,
+            "missing_code": 1003,
+            "copy": 21610962,
+            "literal": 27742
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 285206
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 371187
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 1495037
+          }
+        },
+        "writes": [
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.5529555829707533,
+            "writer_seconds": 0.8854390816995874,
+            "writer_stages_seconds": {
+              "blocks": 0.8730502907419577,
+              "variant_index": 0.009442415903322399,
+              "close": 0.002946375054307282
+            },
+            "peak_rss_mib": 400.171875
+          },
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.597266666009091,
+            "writer_seconds": 0.9279524141456932,
+            "writer_stages_seconds": {
+              "blocks": 0.915617581224069,
+              "variant_index": 0.009368915925733745,
+              "close": 0.0029659169958904386
+            },
+            "peak_rss_mib": 385.28125
+          },
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 13,
+            "family_seconds": 2.6620330829173326,
+            "writer_seconds": 0.9737868751399219,
+            "writer_stages_seconds": {
+              "blocks": 0.9604996661655605,
+              "variant_index": 0.009518083999864757,
+              "close": 0.0037691249744966626
+            },
+            "peak_rss_mib": 400.46875
+          }
+        ],
+        "median_write": {
+          "family_seconds": 2.597266666009091,
+          "writer_seconds": 0.9279524141456932,
+          "peak_rss_mib": 400.171875
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.17357504204846919,
+              "sparse_families": 0.05006104102358222,
+              "sparse_variants": 0.05903962498996407,
+              "sparse_both": 0.03021958307363093
+            },
+            "timings_seconds": {
+              "scan": [
+                0.17357504204846919,
+                0.19094166602008045,
+                0.17052450007759035,
+                0.16973437496926636,
+                0.19022183294873685
+              ],
+              "sparse_families": [
+                0.04954770905897021,
+                0.04930358403362334,
+                0.05006104102358222,
+                0.05007304192986339,
+                0.05084704200271517
+              ],
+              "sparse_variants": [
+                0.05994762503542006,
+                0.05903962498996407,
+                0.0590045420685783,
+                0.05781404103618115,
+                0.062956832931377
+              ],
+              "sparse_both": [
+                0.03121508297044784,
+                0.030038249911740422,
+                0.03021958307363093,
+                0.030476207961328328,
+                0.030012625036761165
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.33384216693229973,
+              "sparse_families": 0.08586029103025794,
+              "sparse_variants": 0.12657408392988145,
+              "sparse_both": 0.07800204190425575
+            },
+            "timings_seconds": {
+              "scan": [
+                0.33384216693229973,
+                0.339659082936123,
+                0.3447920000180602,
+                0.33120129094459116,
+                0.33370833296794444
+              ],
+              "sparse_families": [
+                0.08404991601128131,
+                0.08641112502664328,
+                0.0849173329770565,
+                0.08586029103025794,
+                0.08834004099480808
+              ],
+              "sparse_variants": [
+                0.12457162491045892,
+                0.12657408392988145,
+                0.1215362079674378,
+                0.12854199996218085,
+                0.12669629196170717
+              ],
+              "sparse_both": [
+                0.07800204190425575,
+                0.09620608401019126,
+                0.07826149999164045,
+                0.07761570799630135,
+                0.07757870899513364
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "physical_encoding": "snipar-allele-count-v1",
+        "code_chunks": [
+          128,
+          128
+        ],
+        "literal_chunks": [
+          256,
+          128
+        ]
+      }
+    },
+    "bitwise_equal_channels": 4,
+    "bitwise_equal_family_marker_values": 86887944,
+    "example_sha256": "80904609e77dbebc76de273b533ad382223c57eb42671afc4908c0690848e8f3"
+  },
+  "simulated_chr9": {
+    "cohort": {
+      "seed": 20261202,
+      "families": 2048,
+      "siblings_per_family": 2,
+      "both_parents_missing": 1024,
+      "typed_fathers": 512,
+      "typed_mothers": 512,
+      "observed_people": 5120,
+      "markers": 24000,
+      "chromosome": 9,
+      "eligible_subsampled_markers": 65668,
+      "reference_samples": 503,
+      "population_family_counts": {
+        "CEU": 391,
+        "FIN": 429,
+        "GBR": 387,
+        "IBS": 394,
+        "TSI": 447
+      },
+      "bp": [
+        40910,
+        141122709
+      ],
+      "cm": [
+        0.0,
+        166.37280862526774
+      ],
+      "parental_meiosis_events": 13638,
+      "offspring_meiosis_events": 13881,
+      "phase_switches": 8471,
+      "switches_per_cm": 0.01,
+      "genotype_allele_error": 0.0005,
+      "simulated_miscopied_alleles": 122264,
+      "source_sha256": {
+        "vcf": "d40bfb56fb15589842ed3e53805ff51c4e3bccaa3814a730f5c778e16a433d17",
+        "panel": "b4023dc6ee2d62ee89c8d4d347db4d348e65518d66d346574cdae7a4bbd76858",
+        "map": "207c69e39d16e3f499c6c582ccd9a71689810ed50204c8f5d10cad8022c7cc85"
+      }
+    },
+    "formats": {
+      "raw": {
+        "encoding": "float",
+        "compression": "none",
+        "bytes": 398965623,
+        "shape": [
+          2048,
+          24000
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 98566144
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 98566144
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 98566144
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 98566144
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 4701047
+          }
+        },
+        "writes": [
+          {
+            "encoding": "float",
+            "compression": "none",
+            "blocks": 27,
+            "family_seconds": 35.238616166985594,
+            "writer_seconds": 0.443501626024954,
+            "writer_stages_seconds": {
+              "blocks": 0.3730720420135185,
+              "variant_index": 0.007643250050023198,
+              "close": 0.06278633396141231
+            },
+            "peak_rss_mib": 637.25
+          }
+        ],
+        "median_write": {
+          "family_seconds": 35.238616166985594,
+          "writer_seconds": 0.443501626024954,
+          "peak_rss_mib": 637.25
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.05436249997001141,
+              "sparse_families": 0.0207978340331465,
+              "sparse_variants": 0.02148674998898059,
+              "sparse_both": 0.018075166968628764
+            },
+            "timings_seconds": {
+              "scan": [
+                0.05231754097621888,
+                0.057325458037666976,
+                0.049438040936365724,
+                0.09064900001976639,
+                0.05436249997001141
+              ],
+              "sparse_families": [
+                0.022129334043711424,
+                0.02045058400835842,
+                0.0207978340331465,
+                0.03471391706261784,
+                0.020762749947607517
+              ],
+              "sparse_variants": [
+                0.03364716691430658,
+                0.02301879203878343,
+                0.020121332956478,
+                0.02148674998898059,
+                0.021055334014818072
+              ],
+              "sparse_both": [
+                0.016657917061820626,
+                0.02009883406572044,
+                0.017596499994397163,
+                0.018075166968628764,
+                0.019531333004124463
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.06428504199720919,
+              "sparse_families": 0.02418666600715369,
+              "sparse_variants": 0.024011582951061428,
+              "sparse_both": 0.01769899995997548
+            },
+            "timings_seconds": {
+              "scan": [
+                0.06996366707608104,
+                0.08142154105007648,
+                0.06151858391240239,
+                0.06428504199720919,
+                0.060005375067703426
+              ],
+              "sparse_families": [
+                0.024422542075626552,
+                0.02144195802975446,
+                0.021458958042785525,
+                0.025101167033426464,
+                0.02418666600715369
+              ],
+              "sparse_variants": [
+                0.020218624966219068,
+                0.02457324997521937,
+                0.022219209000468254,
+                0.024011582951061428,
+                0.024801166960969567
+              ],
+              "sparse_both": [
+                0.016308709047734737,
+                0.01769899995997548,
+                0.02265641698613763,
+                0.016899417038075626,
+                0.018154833000153303
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "matrix_chunks": [
+          256,
+          128
+        ]
+      },
+      "float": {
+        "encoding": "float",
+        "compression": "gzip-1",
+        "bytes": 59413749,
+        "shape": [
+          2048,
+          24000
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 29424120
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 24061182
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 1549597
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 2991911
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 1386939
+          }
+        },
+        "writes": [
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 35.834493207978085,
+            "writer_seconds": 0.9664925809483975,
+            "writer_stages_seconds": {
+              "blocks": 0.9329848310444504,
+              "variant_index": 0.010580249945633113,
+              "close": 0.022927499958314
+            },
+            "peak_rss_mib": 622.78125
+          },
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 33.90948387503158,
+            "writer_seconds": 1.0816081706434488,
+            "writer_stages_seconds": {
+              "blocks": 1.042686086613685,
+              "variant_index": 0.010399208986200392,
+              "close": 0.028522875043563545
+            },
+            "peak_rss_mib": 683.421875
+          },
+          {
+            "encoding": "float",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 44.41190758300945,
+            "writer_seconds": 1.1543306672247127,
+            "writer_stages_seconds": {
+              "blocks": 1.1077317922608927,
+              "variant_index": 0.017506667063571513,
+              "close": 0.029092207900248468
+            },
+            "peak_rss_mib": 611.265625
+          }
+        ],
+        "median_write": {
+          "family_seconds": 35.834493207978085,
+          "writer_seconds": 1.0816081706434488,
+          "peak_rss_mib": 622.78125
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.345484875026159,
+              "sparse_families": 0.3020747499540448,
+              "sparse_variants": 0.2393791670911014,
+              "sparse_both": 0.23520137497689575
+            },
+            "timings_seconds": {
+              "scan": [
+                0.3403269170084968,
+                0.3467020000098273,
+                0.345484875026159,
+                0.6101527080172673,
+                0.33702762494795024
+              ],
+              "sparse_families": [
+                0.30519699992146343,
+                0.3020811250898987,
+                0.3010820409981534,
+                0.2995717499870807,
+                0.3020747499540448
+              ],
+              "sparse_variants": [
+                0.2423007080797106,
+                0.2402695839991793,
+                0.2393791670911014,
+                0.23858629202004522,
+                0.23681395803578198
+              ],
+              "sparse_both": [
+                0.23519137490075082,
+                0.23357958404812962,
+                0.23774979100562632,
+                0.23917074990458786,
+                0.23520137497689575
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.29825779201928526,
+              "sparse_families": 0.2599153750343248,
+              "sparse_variants": 0.21157841698732227,
+              "sparse_both": 0.20258575002662838
+            },
+            "timings_seconds": {
+              "scan": [
+                0.29825779201928526,
+                0.3148074579657987,
+                0.31689529202412814,
+                0.29757345805410296,
+                0.29629016597755253
+              ],
+              "sparse_families": [
+                0.2629823749884963,
+                0.2582935830578208,
+                0.2578215410467237,
+                0.26599508395884186,
+                0.2599153750343248
+              ],
+              "sparse_variants": [
+                0.20655820798128843,
+                0.2187413329957053,
+                0.2080488339997828,
+                0.21157841698732227,
+                0.23147320898715407
+              ],
+              "sparse_both": [
+                0.20258575002662838,
+                0.2042447910644114,
+                0.2164144170237705,
+                0.20060595800168812,
+                0.1992628329899162
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "matrix_chunks": [
+          256,
+          128
+        ]
+      },
+      "allele": {
+        "encoding": "allele-count",
+        "compression": "gzip-1",
+        "bytes": 36787281,
+        "shape": [
+          2048,
+          24000
+        ],
+        "breakdown": {
+          "imputed_par_gts": {
+            "bytes": 25478326,
+            "formula": 44626543,
+            "missing_code": 7200,
+            "copy": 0,
+            "literal": 4518257
+          },
+          "robust_imputed_par_gts": {
+            "bytes": 5198610,
+            "formula": 4499256,
+            "missing_code": 23197,
+            "copy": 44618102,
+            "literal": 11445
+          },
+          "num_observed_parental_alleles": {
+            "bytes": 1549597
+          },
+          "num_expected_observed_parental_alleles": {
+            "bytes": 2991911
+          },
+          "metadata_and_hdf5_overhead": {
+            "bytes": 1568837
+          }
+        },
+        "writes": [
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 34.06110470800195,
+            "writer_seconds": 2.2436740359989926,
+            "writer_stages_seconds": {
+              "blocks": 2.2069225769955665,
+              "variant_index": 0.011151375016197562,
+              "close": 0.025600083987228572
+            },
+            "peak_rss_mib": 717.109375
+          },
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 34.70685591700021,
+            "writer_seconds": 2.2282670438289642,
+            "writer_stages_seconds": {
+              "blocks": 2.190792584675364,
+              "variant_index": 0.01020941708702594,
+              "close": 0.027265042066574097
+            },
+            "peak_rss_mib": 636.546875
+          },
+          {
+            "encoding": "allele-count",
+            "compression": "gzip",
+            "blocks": 27,
+            "family_seconds": 37.9309692500392,
+            "writer_seconds": 2.5205592931015417,
+            "writer_stages_seconds": {
+              "blocks": 2.4742789601441473,
+              "variant_index": 0.01524829096160829,
+              "close": 0.03103204199578613
+            },
+            "peak_rss_mib": 517.234375
+          }
+        ],
+        "median_write": {
+          "family_seconds": 34.70685591700021,
+          "writer_seconds": 2.2436740359989926,
+          "peak_rss_mib": 636.546875
+        },
+        "reads": {
+          "imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.47406054101884365,
+              "sparse_families": 0.30663695896510035,
+              "sparse_variants": 0.24392112507484853,
+              "sparse_both": 0.2207499579526484
+            },
+            "timings_seconds": {
+              "scan": [
+                0.5352049579378217,
+                0.4724009169731289,
+                0.47406054101884365,
+                0.559260583948344,
+                0.4677692500408739
+              ],
+              "sparse_families": [
+                0.30147775006480515,
+                0.30663695896510035,
+                0.3057491249637678,
+                0.338520583929494,
+                0.30719129205681384
+              ],
+              "sparse_variants": [
+                0.2608042500214651,
+                0.25589845806825906,
+                0.240530833019875,
+                0.24392112507484853,
+                0.23829733300954103
+              ],
+              "sparse_both": [
+                0.2207499579526484,
+                0.2210845419904217,
+                0.22051691601518542,
+                0.22745483298785985,
+                0.21632966701872647
+              ]
+            }
+          },
+          "robust_imputed_par_gts": {
+            "median_seconds": {
+              "scan": 0.8907377499854192,
+              "sparse_families": 0.4372004580218345,
+              "sparse_variants": 0.3780276670586318,
+              "sparse_both": 0.3306257090298459
+            },
+            "timings_seconds": {
+              "scan": [
+                0.8721556249074638,
+                0.9249911250080913,
+                0.8884834999917075,
+                0.8907377499854192,
+                0.9190396249759942
+              ],
+              "sparse_families": [
+                0.43171695806086063,
+                0.4372004580218345,
+                0.4281940000364557,
+                0.43904954090248793,
+                0.4404569589532912
+              ],
+              "sparse_variants": [
+                0.37570087506901473,
+                0.4902243750402704,
+                0.3946629170095548,
+                0.37497058406006545,
+                0.3780276670586318
+              ],
+              "sparse_both": [
+                0.3306257090298459,
+                0.33161745907273144,
+                0.32515279098879546,
+                0.3498684170190245,
+                0.3258095000637695
+              ]
+            }
+          }
+        },
+        "logical_dtype": "float16",
+        "physical_encoding": "snipar-allele-count-v1",
+        "code_chunks": [
+          128,
+          128
+        ],
+        "literal_chunks": [
+          256,
+          128
+        ]
+      }
+    },
+    "bitwise_equal_channels": 4,
+    "bitwise_equal_family_marker_values": 196608000,
+    "regenerated_ibd_validation": {
+      "seconds": 37.91309445898514,
+      "same_pairs_positions_map_ids": true,
+      "n": 147456000,
+      "archived_above_one": 129,
+      "changed_vs_archived": 129,
+      "changed_vs_corrected": 0,
+      "range": [
+        0.0,
+        1.0
+      ],
+      "maximum_normalization_error": 1.296497487146553e-07,
+      "maximum_difference_from_corrected": 0,
+      "extra_changes": [],
+      "entire_duohmm_origin_sidecar_identical": true,
+      "hard_segments_identical": true
+    }
+  },
+  "downstream_chr9": {
+    "cohort": {
+      "genotyped_samples": 5120,
+      "phenotyped_offspring": 4096,
+      "families": 2048,
+      "chromosome_markers": 24000,
+      "scoring_markers": 256,
+      "input_sha256": {
+        "phenotype.txt": "e5c1abfa4defceca5805003e2432547d86f578b061cceaee37c11c13f884803b",
+        "weights.txt": "3f9a2bf8f436d642cef57ac6813cc4653bf35fc8132559cf85a6200bb1117a26"
+      }
+    },
+    "seed": 93271,
+    "measured_repeats": 3,
+    "threads": 2,
+    "gwas_batch": 256,
+    "output_data_rows": {
+      "gwas_9.sumstats.gz": 24000,
+      "pgs.1.vcov.txt": 2,
+      "pgs.1_2.cross_vcov.txt": 2,
+      "pgs.2.vcov.txt": 4,
+      "pgs.effects.txt": 7,
+      "pgs.pgs.txt": 5120
+    },
+    "exact_output_parity": true,
+    "trials": [
+      {
+        "workflow": "gwas",
+        "encoding": "float",
+        "repetition": 0,
+        "wall_seconds": 8.974195291986689,
+        "peak_rss_mib": 449.296875
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "allele",
+        "repetition": 0,
+        "wall_seconds": 5.369267374975607,
+        "peak_rss_mib": 359.46875
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "float",
+        "repetition": 0,
+        "wall_seconds": 3.8631928330287337,
+        "peak_rss_mib": 307.0
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "allele",
+        "repetition": 0,
+        "wall_seconds": 1.9547897080192342,
+        "peak_rss_mib": 304.46875
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "allele",
+        "repetition": 1,
+        "wall_seconds": 4.864367500063963,
+        "peak_rss_mib": 356.90625
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "float",
+        "repetition": 1,
+        "wall_seconds": 4.5472856250125915,
+        "peak_rss_mib": 391.3125
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "allele",
+        "repetition": 1,
+        "wall_seconds": 1.9612862080102786,
+        "peak_rss_mib": 317.90625
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "float",
+        "repetition": 1,
+        "wall_seconds": 1.859980250010267,
+        "peak_rss_mib": 296.984375
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "float",
+        "repetition": 2,
+        "wall_seconds": 4.647657499997877,
+        "peak_rss_mib": 381.875
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "allele",
+        "repetition": 2,
+        "wall_seconds": 5.272330458974466,
+        "peak_rss_mib": 335.109375
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "float",
+        "repetition": 2,
+        "wall_seconds": 1.841925915912725,
+        "peak_rss_mib": 292.578125
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "allele",
+        "repetition": 2,
+        "wall_seconds": 1.833290999988094,
+        "peak_rss_mib": 318.234375
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "allele",
+        "repetition": 3,
+        "wall_seconds": 4.868196750059724,
+        "peak_rss_mib": 366.125
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "float",
+        "repetition": 3,
+        "wall_seconds": 4.610003042034805,
+        "peak_rss_mib": 385.5625
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "allele",
+        "repetition": 3,
+        "wall_seconds": 1.7874587499536574,
+        "peak_rss_mib": 324.84375
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "float",
+        "repetition": 3,
+        "wall_seconds": 1.8330362089909613,
+        "peak_rss_mib": 294.984375
+      }
+    ],
+    "medians": [
+      {
+        "workflow": "gwas",
+        "encoding": "float",
+        "wall_seconds": 4.610003042034805,
+        "peak_rss_mib": 385.5625
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "float",
+        "wall_seconds": 1.841925915912725,
+        "peak_rss_mib": 294.984375
+      },
+      {
+        "workflow": "gwas",
+        "encoding": "allele",
+        "wall_seconds": 4.868196750059724,
+        "peak_rss_mib": 356.90625
+      },
+      {
+        "workflow": "pgs",
+        "encoding": "allele",
+        "wall_seconds": 1.833290999988094,
+        "peak_rss_mib": 318.234375
+      }
+    ]
+  }
+}

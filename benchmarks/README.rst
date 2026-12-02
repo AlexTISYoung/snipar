@@ -1,6 +1,10 @@
 SNIPar audit and performance
 ============================
 
+The `whole-chromosome parental genotype storage benchmark <IMPUTATION_STORAGE.rst>`_
+compares four-bit allele-count encoding with compressed floating-point HDF5
+using observed 1000 Genomes families and a simulated sibling cohort.
+
 The baseline is ``154573ad189021692418c6a4422e1bdb1fead6d3`` on ``master``.
 
 Reproducing the command profiles

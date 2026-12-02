@@ -67,6 +67,36 @@ def time_read(path, channel, rows, variants, batch):
         return perf_counter() - start
 
 
+def storage_breakdown(file):
+    """Physical payload sizes; count actual codes, dropping the unused nibble in an odd last row."""
+    breakdown = {}
+    matrix_bytes = 0
+    for name in MATRICES:
+        if name not in file:
+            continue
+        matrix = file[name]
+        if isinstance(matrix, h5py.Dataset):
+            size = matrix.id.get_storage_size()
+            breakdown[name] = dict(bytes=size)
+        else:
+            codes, literals = matrix['codes'], matrix['literals']
+            n, m = imputed_matrix_shape(matrix)
+            totals = np.zeros(16, dtype=np.int64)
+            width = max(1, min(1024, TRANSFER_BYTES // max(1, codes.shape[0])))
+            for start in range(0, m, width):
+                block = codes[:, start:start + width]
+                totals += np.bincount((block & 15).ravel(), minlength=16)
+                totals += np.bincount((block[:n // 2] >> 4).ravel(), minlength=16)
+            if totals.sum() != n * m:
+                raise ValueError('Code count disagrees with logical shape')
+            size = codes.id.get_storage_size() + literals.id.get_storage_size()
+            breakdown[name] = dict(bytes=size, formula=int(totals[:13].sum()),
+                                   missing_code=int(totals[13]), copy=int(totals[14]), literal=int(totals[15]))
+        matrix_bytes += size
+    breakdown['metadata_and_hdf5_overhead'] = dict(bytes=Path(file.filename).stat().st_size - matrix_bytes)
+    return breakdown
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('files', type=Path, nargs='+',
@@ -76,6 +106,8 @@ def main():
     parser.add_argument('--variants', type=int, default=12, help='Markers sampled for sparse queries.')
     parser.add_argument('--batch', type=int, default=256, help='Markers per dense scan batch.')
     parser.add_argument('--repeats', type=int, default=5)
+    parser.add_argument('--details', action='store_true',
+                        help='Include individual timings and physical storage per matrix in the JSON report.')
     args = parser.parse_args()
     if min(args.families, args.variants, args.batch, args.repeats) < 1:
         parser.error('Counts, batch width and repetitions must be positive')
@@ -107,6 +139,9 @@ def main():
             matrix = handle[args.channel]
             physical = (dict(encoding='float', chunks=matrix.chunks, compression=matrix.compression)
                         if isinstance(matrix, h5py.Dataset) else dict(encoding='allele-count'))
+            if args.details:
+                physical['breakdown'] = storage_breakdown(handle)
+                physical['timings_seconds'] = {q: timings[path, q] for q in queries}
             print(json.dumps(dict(file=str(path), bytes=path.stat().st_size, channel=args.channel,
                                   shape=imputed_matrix_shape(matrix), **physical,
                                   sampled_families=len(sample_rows), sampled_variants=len(sample_cols),

@@ -241,6 +241,16 @@ remaining exact matches and the ability to copy 98.9% of hard-state dosages
 still reduced the complete file from 5.89 MB (gzip floats) to 3.40 MB
 (allele-count encoding). All four fields matched exactly.
 
+In a whole-chromosome benchmark with 594 observed 1000 Genomes families
+and 36,569 SNPs on chromosome 22, the complete file used **15.20 MB** with
+gzip floats and **6.52 MB** with allele counts. Reading ordinary dosages for
+24 families at 256 scattered SNPs took 58 and 30 ms, respectively. A full
+scan took 109 and 174 ms. In a second benchmark with 2,048 simulated
+two-child families and 24,000 chromosome 9 SNPs, the files used **59.41 MB**
+and **36.79 MB**. See the
+`whole-chromosome storage benchmark <https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/benchmarks/IMPUTATION_STORAGE.rst>`_
+for cohort construction, timings and reproduction commands.
+
 Imputation fields
 ~~~~~~~~~~~~~~~~~
 
