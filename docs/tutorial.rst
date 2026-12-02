@@ -4,147 +4,225 @@
 Tutorial
 ========
 
-Tutorial on inferring IBD between siblings, imputing missing parental genotypes, and performing family-based GWAS and polygenic score analyses. 
-Before working through the tutorial, please first install the package and read the :ref:`guide <guide>`. 
-
-**family-based GWAS can be performed without imputed parental genotypes**
-
-**snipar will meta-analyse siblings and trios by default when imputed parental genotypes are not provided**
-
-**this tutorial guides through the entire workflow but gives examples of analyses without imputed genotypes**
+Use the bundled chromosome 1 data to infer sibling sharing, impute missing
+parental genotypes, and run family GWAS and PGS analyses. The first workflow
+uses unphased PLINK BED. A second workflow uses the same genotypes in phased
+VCF and carries parental transmission information through to imputation. For
+GWAS directly from observed siblings or trios, skip to
+:ref:`tutorial_observed_gwas`. Install SNIPar and activate its environment
+before starting.
 
 Test data
---------------------
+---------
 
-If *snipar* has been installed successfully, the :ref:`command line scripts <scripts>` should be accessible as
-executables in your terminal. A script that should be accessible loads the tutorial example data into a specified directory.
-To create a directory called 'example_data/' in the current directory and load the example data into it, use the command:
+Copy the example data to a working directory and run the remaining commands
+from that directory.
 
-    ``snipar_example_data.py --dest example_data``
+.. code-block:: sh
 
-You can create the example data directory elsewhere by changing the --dest argument. Please change your working directory to example_data/:
+   snipar_example_data.py --dest example_data
+   cd example_data
 
-    ``cd example_data``
+The 3,000 simulated families include 1,000 with two genotyped siblings and
+no genotyped parent, 1,000 with one genotyped parent, and 1,000 with both
+parents genotyped. About half the families in each of the last two groups
+also have a genotyped sibling. The chromosome has 8,014 genotyped people
+and 1,000 SNPs. Choose one representation of the
+:ref:`observed genotypes <observed genotypes>`.
 
-In this directory, there is some example data. 
-The file phenotype.txt is a :ref:`phenotype file <phenotype>` containing a simulated phenotype with direct, paternal, and maternal effects, where 80% of the phenotypic
-variance is explained by the combined direct, paternal and maternal effects of the SNPs; and the
-pairwise correlations between the direct, paternal, and maternal effects are 0.5. 
+* ``chr_1.bed``, with its BIM and FAM files, supplies allele counts.
+* ``chr_1.bgen`` and ``chr_1.sample`` supply phased haplotypes and sample IDs.
+* ``chr_1.vcf.gz`` is a BGZF-compressed VCF containing the same haplotypes,
+  samples and SNPs as the BGEN.
 
-The genotype data has been simulated so that there are 3000 independent families, where 1000 have two siblings but no parents genotyped,
-1000 have one parent genotyped and a 50% chance of having a genotyped sibling, and the final 1000 have both parents genotyped and a 50%
-chance of having a genotyped sibling. The example :ref:`observed genotypes <observed genotypes>` are provided as PLINK BED (``chr_1.bed``),
-phased BGEN (``chr_1.bgen`` and ``chr_1.sample``), and BGZF-compressed phased VCF (``chr_1.vcf.gz``).
-The VCF contains the same haplotypes, sample IDs, and SNP IDs as the BGEN.
-The folder also contains partial data such as chr_1_trios_sibs.bgen, which includes individuals with
-complete parental genotypes as well as individuals without parents but with siblings. This allows users to apply various estimators to different types of data.
+The :ref:`phenotype file <phenotype>` ``phenotype.txt`` contains a quantitative
+trait simulated with direct, paternal and maternal SNP effects. Together
+these effects explain 80% of the trait variance, and their pairwise
+correlations are 0.5. Genotype subsets such as ``chr_1_trios_sibs.bgen``
+let you fit different GWAS designs later in the tutorial.
+
+.. _tutorial_family_workflow:
 
 Inferring IBD between siblings
 ------------------------------
 
-The first step is to infer the identity-by-descent (IBD) segments shared between siblings.
-*snipar* contains a script, :ref:`ibd.py <ibd.py>`, that employs a Hidden Markov Model (HMM) to infer the IBD segments for the sibling pairs.
-The per-SNP genotyping error probability will be inferred from parent-offspring pairs when available;
-alternatively, a genotyping error probability can be provided using the :code:`--p_error` option. By default, SNPs with
-genotyping error rates greater than 0.01 will be filtered out, but this threshold can be changed with the :code:`--max_error` argument.
-To infer the IBD segments from the genotype data in chr_1.bed,use the following command
+Run :ref:`family.py <family.py>` with ``--impute`` to infer IBD wherever
+both siblings have genotypes and use the results immediately for parental
+imputation. The command also imputes eligible single children with a
+genotyped parent. Use the BED data and KING relationships for the main
+example. Request LD scores here for the subsequent effect-correlation
+analysis.
 
-    ``ibd.py --bed chr_@ --king king.kin0 --agesex agesex.txt --out chr_@ --threads 4 --ld_out``
+.. code-block:: sh
 
-This will output the IBD segments to a :ref:`gzipped text file <ibd_segments_file>` chr_1.ibd.segments.gz. 
-Genotype files split over multiple chromosomes can be specified
-using '@' as a numerical wildcard character: see :ref:`here <multichrom>`. 
-In this example, :code:`--bed chr_@` instructs ibd.py to search for .bed files
-chr_1.bed, chr_2.bed, ..., chr_22.bed, where each bed file contains SNPs from the numbered chromosome. 
-In this case, only one bed file is in example_data/, chr_1.bed. 
-If bed files for multiple chromosomes are found, IBD will be inferred separately for each chromosome, with one
-output file per chromosome, with the chromosome number filling in the numerical wildcard in the --out argument. 
-Alternatively, you can specify the chromosomes that you want to analyse: for example, you can include :code:`--chr_range 1-10`
-for chromosome 1-10, or :code:`--chr_range 1 3 5-22` for chromosome 1, 3, and 5-22.
+   family.py --bed chr_@ --king king.kin0 --agesex agesex.txt \
+       --map genetic_map.txt --impute --out chr_@ --threads 4 --ld_out
 
-The :code:`--king` argument requires the address of the :ref:`KING kinship file <kinship>`, 
-and the :code:`--agesex` argument requires the address of the :ref:`agesex file <agesex>`.
-Age and sex information is needed to determine which is the mother/father in a parent-offspring relation.
+The ``@`` in an input or output prefix stands for the chromosome number.
+Use ``--chr_range 1-10`` to restrict a multichromosome analysis.
+The :ref:`KING kinship <kinship>` and :ref:`age and sex <agesex>` files
+identify siblings and assign parental roles. You can instead supply
+``--pedigree pedigree.txt``. The map gives physical and genetic positions.
+SNIPar interpolates between anchors and linearly extends the end slopes
+to flanking input variants. For BED, informative BIM positions in cM can
+supply the map. The bundled fallback map uses GRCh38 coordinates, so provide
+a map for your genome build. The command estimates per-SNP genotype error
+from informative parent–offspring pairs when available and otherwise assumes
+0.001. Set ``--p_error`` to supply a rate or ``--max_error`` to change the
+maximum SNP error rate (default 0.01).
 
-The algorithm requires a genetic map to compute the probabilities of transitioning between different IBD states. 
-If the genetic map positions (in cM) are provided in the .bim file, the script will use these. 
-Alternatively, the ``--map`` argument allows the user to specify a genetic map in the same format as used by SHAPEIT 
-(https://mathgen.stats.ox.ac.uk/genetics_software/shapeit/shapeit.html#formats) an example of which is 
-provided in genetic_map.txt. 
+Find the :ref:`hard sharing segments <ibd_segments_file>` in
+``chr_1.ibd.segments.gz`` and marker-level probabilities for IBD0, IBD1
+and IBD2 in ``chr_1.ibd.posterior.hdf5``. ``chr_genome.ibd.relatedness.tsv.gz``
+summarizes the expected lengths of the three sharing states across the
+analyzed chromosomes, here just chromosome 1. Inspect one pair using
+Python in the same environment.
 
-If no genetic map is provided, then the deCODE sex-averaged map on GRCh38 coordinates (Halldorsson, Bjarni V., et al. "Characterizing mutagenic effects of recombination through a sequence-level genetic map." Science 363.6425 (2019).),
-which is distributed as part of *snipar*, will be used. 
+.. code-block:: python
 
-The algorithm computes LD scores of SNPs in order to account for correlations between SNPs. 
-The ``--ld_out`` argument writes the LD scores to file in the same format as LDSC (https://github.com/bulik/ldsc). 
+   import gzip
+   import h5py
 
-The user can also input a phased .bgen file. For example, to infer IBD from chr_1.bgen using the genetic map in genetic_map.txt, use this command:
+   with h5py.File("chr_1.ibd.posterior.hdf5") as ibd:
+       print(ibd["pairs"].asstr()[0])
+       print(ibd["probabilities"].shape)
+       print(ibd["probabilities"][0, 0])
 
-    ``ibd.py --bgen chr_@ --king king.kin0 --agesex agesex.txt --out chr_@ --threads 4 --ld_out --map genetic_map.txt``
+   with gzip.open("chr_genome.ibd.relatedness.tsv.gz", "rt") as summary:
+       print(summary.readline().strip())
+       print(summary.readline().strip())
 
-If the user has a :ref:`pedigree file <pedigree>`, they can input that instead of the *--king* and *--agesex* arguments. 
-Siblings are inferred as individuals in the pedigree that share both parents. 
-Using the example pedigree in pedigree.txt, you can infer IBD using this command:
-
-    ``ibd.py --bed chr_@ --pedigree pedigree.txt --map genetic_map.txt --out chr_@ --threads 4 --ld_out``
+The probability array has shape ``(2014, 1000, 3)``. The three values for
+the first pair and marker sum to one up to rounding. For each sibling pair,
+``PropIBD_cM`` and ``PropIBD_Mb`` give its sharing proportion weighted by
+genetic and physical length respectively. ``--ld_out`` also writes
+``chr_1.l2.ldscore.gz`` with the LD scores used to weight the HMM.
 
 Imputing missing parental genotypes
 -----------------------------------
 
-This is performed using the :ref:`impute.py <impute.py>` script. 
-To impute the missing parental genotypes without using phase information, use this command:
+The same command writes ``chr_1.hdf5``, the :ref:`parental imputation file
+<imputed_file>` used by the GWAS and PGS examples below. Inspect the output
+dimensions in Python.
 
-    ``impute.py --ibd chr_@.ibd --bed chr_@ --king king.kin0 --agesex agesex.txt --out chr_@ --threads 4``
+.. code-block:: python
 
-The script constructs a pedigree from the output of KING's relatedness inference (king.kin0),
-and age and sex information (agesex.txt). 
-The pedigree along with the IBD segments shared between siblings recorded in chr_1.ibd.segments.gz are used to impute missing parental genotypes
-from the observed sibling and parental genotypes in chr_1.bed. 
-The imputed parental genotypes are output to a :ref:`HDF5 file <imputed_file>`, chr_1.hdf5. 
+   import h5py
 
-If phased haplotypes are available in .bgen format, the imputation can use these as input, which improves the accuracy of the imputation. 
-To perform imputation from the phased .bgen file in example_data/, use the following command:
+   with h5py.File("chr_1.hdf5") as parents:
+       print(parents["imputed_par_gts"].shape)
+       print(parents["num_observed_parental_alleles"].shape)
 
-    ``impute.py --ibd chr_@.ibd --bgen chr_@ --king king.kin0 --agesex agesex.txt --out chr_@ --threads 4``
+Both datasets have 2,000 family rows and 1,000 variant columns. The ordinary
+dosage estimates give the missing parent's genotype when one parent is
+genotyped, or the mean of the parental genotypes when both are missing. For
+two-sibling families with usable IBD posteriors, ordinary imputation averages
+over compatible sharing states. The separate ``robust_imputed_par_gts`` and
+``num_observed_parental_alleles`` datasets retain the hard-call estimates
+and observed allele counts for ``gwas.py --robust``.
 
-As with the ibd.py script, the impute.py script can use a user input :ref:`pedigree file <pedigree>` (with the *--pedigree* argument) rather than the *--king* and *--agesex* arguments.
+.. _tutorial_phased_vcf:
 
 Using the phased VCF
 ~~~~~~~~~~~~~~~~~~~~
 
-Use :ref:`family.py <family.py>` with the example phased VCF, genetic map and
-pedigree. The command infers phased sibling IBD and reuses the inferred
-parental origin in imputation.
+Now use the pedigree and the phased VCF. This time also export offspring
+haplotypes in paternal, then maternal order.
 
 .. code-block:: sh
 
    family.py --vcf chr_@.vcf.gz --pedigree pedigree.txt --map genetic_map.txt \
-       --impute --out chr_@_vcf --threads 4 --ld_out
+       --impute --out chr_@_vcf --threads 4 --parent-origin-out chr_@.oriented.vcf.gz
 
-The IBD segments are saved to ``chr_1_vcf.ibd.segments.gz`` and the imputed
-parental genotypes to ``chr_1_vcf.hdf5``. To save the paternal and maternal
-offspring haplotypes, add ``--parent-origin-out chr_@.oriented.vcf.gz``.
+SNIPar detects usable phase and fits the phased sibling HMM. For children
+with a genotyped parent, duoHMM first identifies confident parent-of-origin
+labels. The sibling HMM uses available labels, and parental imputation
+reuses them from ``chr_1_vcf.ibd.origin.hdf5``. The output includes
+``chr_1_vcf.ibd.segments.gz``, ``chr_1_vcf.ibd.posterior.hdf5`` and
+``chr_1_vcf.hdf5``. The exported ``chr_1.oriented.vcf.gz`` contains 3,014
+offspring with at least one genotyped parent. Unresolved heterozygous calls
+are missing. Use a filename ending in ``.bgen`` for BGEN export.
+
+To reuse the same segments, pair probabilities and origin labels in a later
+imputation, point to the saved files and use a fresh output prefix.
+
+.. code-block:: sh
+
+   family.py --vcf chr_@.vcf.gz --pedigree pedigree.txt --map genetic_map.txt \
+       --impute --ibd-input chr_@_vcf.ibd --ibd-posterior chr_@_vcf.ibd.posterior.hdf5 \
+       --parent-origin chr_@_vcf.ibd.origin.hdf5 --out reused_@ --threads 4
+
+Using the saved files gives identical ``imputed_par_gts`` and
+``robust_imputed_par_gts`` in ``reused_1.hdf5`` and ``chr_1_vcf.hdf5``.
+
+Use ``--ibd`` for IBD inference alone. Add ``--posterior`` to keep the
+per-marker probabilities. This example reads the phased BGEN.
+
+.. code-block:: sh
+
+   family.py --bgen chr_@ --pedigree pedigree.txt --map genetic_map.txt \
+       --ibd --posterior --out bgen_@ --threads 4
+
+Unphased BGEN and unphased VCF work with the same respective input options
+and select the dosage HMM. A VCF with inconsistent phase across retained
+heterozygotes also takes the dosage route. ``--phased-ibd`` requires usable
+phase and ``--unphased-ibd`` selects dosage IBD explicitly. For a pedigree
+with three or four genotyped full siblings, add ``--joint`` to either
+``--ibd`` or ``--impute``. All pair segments in each eligible sibship
+then come from a single inheritance path. Larger-family imputation uses
+these hard segments alongside available origin labels. The largest genotyped
+sibship in the bundled tutorial has two children. The
+:ref:`simulation exercise <sibling_sharing_exercise>` demonstrates the joint
+model in families with three or four children.
+
+Filtering variants before reading genotypes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To try a smaller run on the supplied VCF, take the first 100 BIM variant
+IDs. Keep passing records and use the VCF allele counts to skip variants
+with minor allele frequency below 1% before reading genotype columns.
+
+.. code-block:: sh
+
+   awk 'NR <= 100 {print $2}' chr_1.bim > first100.snps
+   family.py --vcf chr_@.vcf.gz --pedigree pedigree.txt --map genetic_map.txt \
+       --ibd --posterior --out subset_@ --threads 4 --vcf-variants first100.snps \
+       --vcf-pass-only --vcf-min-info-maf .01
+
+``subset_1.ibd.posterior.hdf5`` now contains probabilities for the same
+2,014 sibling pairs at 100 markers.
+The early MAF filter uses frequencies from the VCF annotation cohort.
+The example VCF supplies ``AC`` and ``AN``. On imputed data with a recognized
+numeric variant quality tag, the default minimum is 0.99 inclusive. To select
+a particular VCF tag use, for example, ``--min-quality R2=0.99`` when
+``R2`` is present. For BGEN supply the provider's variant quality table using
+``--bgen-quality FILE``. The 0.99 cutoff then applies to the selected quality
+column. See :ref:`family.py <family.py>` and :doc:`input files` for additional
+filters and the quality-table format.
 
 Family-based GWAS with imputed parental genotypes
 -------------------------------------------------
 
-This is performed using the :ref:`gwas.py <gwas.py>` script, which implements different family-based GWAS designs.
+Use :ref:`gwas.py <gwas.py>` to fit a family-based GWAS. Keep the observed
+genotype prefix and the prefix of the parental estimates from the same run
+together. The BED examples below use ``chr_1.hdf5`` from the main workflow.
 
 The default design with imputed parental genotypes is described in Young et al. (2022) (https://www.nature.com/articles/s41588-022-01085-0).
 This regresses the proband's phenotype jointly onto the proband's genotype, the father's imputed or observed genotype, and the mother's imputed or observed  genotype.
 The regression produces variant level summary statistics on the direct genetic effect of the proband's genotype, the non-transmitted coefficient (NTC) for the father's genotype, and the NTC for the mother's genotype.
-To use this design, supply the imputed parenta genotypes (above) to the gwas.py scrict. For example:
+Fit this design on the bundled BED data.
 
     ``gwas.py phenotype.txt --bed chr_@ --imp chr_@ --chr_range 1 --cpus 1 --out chr_@_young``
 
-This regression is done using a linear mixed model that models phenotypic correlations between siblings,
-where sibling relations are stored in the :ref:`output of the imputation script <imputed_file>`. 
+The linear mixed model accounts for phenotypic correlations between siblings.
+It takes sibling relationships from the :ref:`imputation output <imputed_file>`.
 The 'sibling variance component' output is the phenotypic variance explained by mean differences between sibships. 
-:code:`--cpus` allows you to distribute computation across several processes to speed up analyses.
+``--cpus`` sets the maximum number of GWAS workers and ``--threads`` caps
+native threads per worker. SNIPar chooses a batch size from available memory.
 
 To use the .bgen file instead, use this command:
 
-    ``gwas.py phenotype.txt --bgen chr_@ --imp chr_@ --cpus 1 --out chr_@_young``
+    ``gwas.py phenotype.txt --bgen chr_@ --imp chr_@ --cpus 1 --out chr_@_bgen_young``
 
 To run the same design with the VCF and its imputed parental genotypes, use
 
@@ -162,9 +240,9 @@ The ``--impute_unrel`` flag instructs *snipar* to linearly impute parental genot
 
 Approaches relying on imputed parental genotypes can be biased in strongly structured (Fst>0.01) and/or admixed samples. 
 In Guan et al., we develop a 'robust' estimator that maximises power in such samples without introducing bias. 
-Here's an example command invoking the robust estimator: 
+The HDF5 file generated above already contains the hard-call parental genotypes and allele counts needed for this estimator. Fit it to the observed BED data using
 
-    ``gwas.py phenotype.txt --bgen chr_@ --imp chr_@ --cpus 1 --robust --out chr_@_robust``
+    ``gwas.py phenotype.txt --bed chr_@ --imp chr_@ --cpus 1 --robust --out chr_@_robust``
 
 Without ``--out``, the script outputs summary statistics in a :ref:`gzipped text file <sumstats_text>` named
 ``_chr_1.sumstats.gz`` and an :ref:`HDF5 file <sumstats_hdf5>` named ``_chr_1.sumstats.hdf5``
@@ -182,6 +260,8 @@ This should print estimates of the bias of the effect estimates.
 The bias estimates for direct, paternal NTCs, maternal NTCs, and average NTCs should not be statistically significantly different from 
 zero (with high probability). Population effects (as estimated by standard GWAS) are biased estimates of direct effects for this simulated 
 phenotype because they also include indirect genetic effects and other confounding factors not modelled here. 
+
+.. _tutorial_observed_gwas:
 
 Family-based GWAS without imputed parental genotypes
 ----------------------------------------------------
@@ -211,7 +291,7 @@ Correlations between effects
 How closely do population effects track direct effects across SNPs? Are they
 also similar in magnitude? We can answer both questions with the family-GWAS
 results from the earlier step (``chr_1_young.sumstats.gz``) and the LD scores
-from ``ibd.py`` (``chr_1.l2.ldscore.gz``). In the ``example_data`` directory, run
+from the BED ``family.py --ld_out`` run (``chr_1.l2.ldscore.gz``). In the ``example_data`` directory, run
 
     ``correlate.py chr_@_young effect --ldscores chr_@ --save_delete``
 
@@ -241,7 +321,7 @@ those three results from ``effect_corrs.txt`` by row name, run
 Here is an example from a fresh run of the BED and unphased-imputation commands
 above, using all 1,000 tutorial SNPs. The first two rows describe alignment
 and the third describes relative magnitude. Alternate BGEN or imputation
-runs can give slightly different estimates.
+runs and LD-weight sampling can give slightly different estimates.
 
 .. list-table::
    :header-rows: 1
@@ -253,18 +333,18 @@ runs can give slightly different estimates.
      - 0.895
      - 0.025
    * - ``r_direct_avg_NTC``
-     - 0.471
-     - 0.114
+     - 0.470
+     - 0.115
    * - ``sqrt_var_ratio_population_direct``
-     - 1.523
-     - 0.078
+     - 1.521
+     - 0.079
 
 Direct and population effects track one another closely across these SNPs.
 Direct effects also correlate positively with average NTCs, as expected in
-this simulation. The ratio of 1.523 means the population effects are about
+this simulation. The ratio of 1.521 means the population effects are about
 52% larger on the root-mean-square scale. The order of the names matters:
-``sqrt_var_ratio_direct_population`` is the reciprocal (0.657 here), and
-``var_ratio_direct_population`` is the square of that reciprocal (0.431).
+``sqrt_var_ratio_direct_population`` is the reciprocal (0.658 here), and
+``var_ratio_direct_population`` is the square of that reciprocal (0.432).
 
 The estimates use all retained SNPs. To calculate their standard errors,
 the analysis omits each of 200 genomic blocks in turn and refits the weights
@@ -308,7 +388,14 @@ names, which we specify explicitly. After the imputation step above, run:
 
     ``pgs.py direct --bed chr_@ --imp chr_@ --weights direct_weights.txt --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --phenofile phenotype.txt``
     
-This writes the family scores to ``direct.pgs.txt``. The ``--phenofile`` option
+For the phased VCF workflow, pair the source VCF with the matching family imputation prefix and write a separate score file.
+
+.. code-block:: sh
+
+   pgs.py direct_vcf --vcf chr_@.vcf.gz --imp chr_@_vcf --weights direct_weights.txt \
+       --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --phenofile phenotype.txt
+
+The BED run writes the family scores to ``direct.pgs.txt``, and the VCF run writes ``direct_vcf.pgs.txt``. The ``--phenofile`` option
 also fits both models and writes ``direct.effects.txt`` and the covariance
 files in the current directory. Parental scores use observed
 genotypes where available and imputed genotypes otherwise. If you skipped

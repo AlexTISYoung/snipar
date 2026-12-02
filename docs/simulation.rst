@@ -7,8 +7,9 @@ Simulation Exercise
 Exercise on simulating data using the simulate.py script and performing family-based polygenic score analysis. This assumes you are working in a bash environment on a unix based machine, but similar steps should work in different environments.
 Activate the environment containing *snipar* before starting. The genotype merging and
 sample removal steps also require `PLINK 1.9 <https://www.cog-genomics.org/plink/1.9/>`_
-available as ``plink`` on your PATH. The final binary-phenotype example requires R
-and the R package ``lme4``.
+available as ``plink`` on your PATH. The binary-phenotype example requires R
+and the R package ``lme4``. For a smaller, self-contained exercise comparing family IBD
+and parental imputation with known transmissions, jump to :ref:`sibling_sharing_exercise`.
 
 Simulating data
 --------------------
@@ -101,21 +102,27 @@ imputed parental genotypes.
 Inferring IBD between siblings
 ------------------------------
 
-The first step in the imputation of missing parental genotypes from siblings is to infer the identity-by-descent (IBD) segments shared between siblings.
-This is done using the :ref:`ibd.py <ibd.py>` script. However, for the purpose of this simulation exercise (where SNPs are independent, so IBD inference doesn't work)
-we have provided the true IBD states in the file chr_1.segments.gz.
+The final-generation BED files in this example contain independent SNPs.
+The simulator writes the true IBD states to ``chr_1.segments.gz``. Use this file
+as the input to imputation. The :ref:`linked-marker exercise <sibling_sharing_exercise>`
+below shows how to infer IBD from genomic data and check the inferred calls against truth.
 
 Imputing missing parental genotypes
 -----------------------------------
 
-This is performed using the :ref:`impute.py <impute.py>` script. 
-To impute the missing parental genotypes without using phase information, use this command:
+Use the combined :ref:`family command <family.py>` with the simulator's segment
+prefix. The command reads the genotyped siblings, pedigree and supplied IBD
+states and writes the family estimates to :ref:`chr_1.hdf5 <imputed_file>`.
 
-    ``impute.py --ibd chr_@ --bed chr_@ --pedigree pedigree.txt --out chr_@ --threads 4``
+.. code-block:: bash
 
-The pedigree along with the IBD segments shared between siblings recorded in chr_1.segments.gz are used to impute missing parental genotypes
-from the observed sibling and parental genotypes in chr_1.bed. 
-The imputed parental genotypes are output to a :ref:`HDF5 file <imputed_file>`, chr_1.hdf5. 
+   family.py --bed chr_@ --pedigree pedigree.txt --impute --ibd-input chr_@ \
+       --chr_range 1 --out chr_@ --threads 4
+
+``--ibd-input`` takes the prefix preceding ``.segments.gz``.
+Each estimate in this offspring-only sample is the mean missing-parent dosage.
+Here the true segments determine the hard sharing calls. On linked genotypes,
+omitting ``--ibd-input`` lets ``--impute`` infer sibling sharing first.
 
 Family-based GWAS with imputed parental genotypes
 -------------------------------------------------
@@ -129,7 +136,7 @@ Since the genotype data of the final generation contains 3000 sibling pairs, the
 using parental genotypes imputed from the siblings (see `Guan et al. <https://www.nature.com/articles/s41588-025-02118-0>`_).
 The summary statistics are output to a gzipped text :ref:`sumstats file <sumstats_text>`: chr_1_imp.sumstats.gz.
 
-However, the imputation we performed above does not use phase information. Using phased data results in improved recovery of parental genoypes,
+However, the imputation we performed above does not use phase information. Using phased data results in improved recovery of parental genotypes,
 and therefore improved power, especially for imputation from parent-offspring pairs (not simulated here). 
 The simulation script outputs parental genotypes imputed from phased data, which we can use instead for family-GWAS using the following command:
 
@@ -137,6 +144,44 @@ The simulation script outputs parental genotypes imputed from phased data, which
 
 The effective sample size should be slightly higher than when using the unphased imputation. For imputation 
 involving parent-offspring pairs (not simulated here), the gain in power is much larger. 
+
+Fitting the robust estimator with several family types
+------------------------------------------------------
+
+Use ``chr_1_combined`` from the PLINK merge above. Keep every phenotyped
+offspring, then divide families into four equal groups. Retain both parents
+in the first, only the father in the second, only the mother in the third
+and neither in the fourth. This gives the robust estimator informative
+observations from trios, maternal and paternal duos, and sibling pairs.
+Create the PLINK keep list with Python.
+
+.. code-block:: python
+
+   import pandas as pd
+
+   ped = pd.read_csv("pedigree.txt", sep=r"\s+", dtype=str).set_index("IID")
+   phen = pd.read_csv("phenotype.txt", sep=r"\s+", dtype=str)
+   children = ped.loc[phen.IID]
+   group = children.groupby("FID", sort=False).ngroup() % 4
+   keep = set(children.index)
+   keep.update(children.loc[group.isin([0, 1]), "FATHER_ID"])
+   keep.update(children.loc[group.isin([0, 2]), "MOTHER_ID"])
+   ped.loc[sorted(keep)].reset_index()[["FID", "IID"]].to_csv(
+       "mixed.keep", sep="\t", header=False, index=False)
+
+Create the subset, impute the missing parents using the simulator's true
+sibling IBD segments, and pass the matching observed and imputed file
+prefixes to GWAS. The robust fit uses the hard-state estimates and discrete
+counts of observed parental alleles. Inspect the ``direct_Beta`` and
+``direct_SE`` columns in ``chr_1_robust.sumstats.gz``.
+
+.. code-block:: bash
+
+   plink --bfile chr_1_combined --keep mixed.keep --make-bed --out chr_1_mixed
+   family.py --bed chr_@_mixed --pedigree pedigree.txt --impute --ibd-input chr_@ \
+       --chr_range 1 --out chr_@_mixed --threads 4
+   gwas.py phenotype.txt --bed chr_@_mixed --imp chr_@_mixed --grm last_gen_rel.seg --robust \
+       --chr_range 1 --cpus 1 --out chr_@_robust
 
 Increasing power for family-GWAS by including singletons
 --------------------------------------------------------
@@ -150,7 +195,10 @@ To demonstrate this, we first remove one sibling from half of the families in th
 This produces a new .bed file (chr_1_singletons.bed) with one sibling removed for half of the families. 
 We now perform the imputation of missing parental genotypes using this reduced dataset:
 
-    ``impute.py --ibd chr_@ --bed chr_@_singletons --pedigree pedigree.txt --out chr_@_singletons --threads 4``
+.. code-block:: bash
+
+   family.py --bed chr_@_singletons --pedigree pedigree.txt --impute --ibd-input chr_@ \
+       --chr_range 1 --out chr_@_singletons --threads 4
 
 This means we have imputed parental genotypes for half of the families - where we have two siblings observed. 
 We have singletons for the other half of the families and no imputed parental genotypes. 
@@ -410,8 +458,8 @@ siblings per family, measured before selection on their own phenotypes.
   surviving, compared with 100% at the optimum.
 * ``--nfam 1500`` requests 1,500 final families. ``--selection_nfam`` sets the
   initial number of candidates of each sex (default four times ``--nfam``,
-  or 6,000 here). Increase the pool if too few survive. With phased BGEN input
-  (for example, ``--bgen phased_chr_@ --chr_range 1``), the haplotypes determine
+  or 6,000 here). Increase the pool if too few survive. With phased BGEN or VCF input
+  (for example, ``--bgen phased_chr_@ --chr_range 1`` or ``--vcf founders.vcf.gz``), the haplotypes determine
   the pool size, so omit ``--selection_nfam``. SNP positions must use GRCh38
   coordinates covered by the bundled deCODE map. The simulator drops unmapped SNPs.
   For simulated genotypes, ``--maf`` fixes the allele frequency across SNPs
@@ -488,3 +536,144 @@ generations and five replicates. The mean population-to-direct SD ratio was
 The smaller exercise illustrates the same comparison. Each simulation draws
 a new sample, so your estimates will vary. See the
 `Tan et al. preprint and version history <https://doi.org/10.1101/2024.10.01.24314703>`_.
+
+.. _sibling_sharing_exercise:
+
+Checking sibling IBD and parental imputation against truth
+----------------------------------------------------------
+
+Start in a new, empty directory. Save
+:download:`sibling_sharing.py <examples/sibling_sharing.py>` there and run the
+commands below with your SNIPar environment active. The script uses NumPy and
+h5py, which SNIPar installs. This exercise runs independently of the preceding
+simulation, PLINK and R.
+
+.. code-block:: bash
+
+   python sibling_sharing.py prepare
+
+The fixed seed generates 24 families with three children each. Every child
+inherits one of two homologs from each parent. Crossovers occur along an
+80-cM map with 800 markers. The VCFs contain the father and all three
+children in each family. The held-out mother's ALT dosage and the number of
+parental homologs shared by each sibling pair are saved in ``truth.npz`` for scoring.
+
+Infer sharing from the observed genotypes
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+First fit the joint dosage model. ``dosage.vcf.gz`` contains unphased genotypes
+(``0/1`` at a heterozygote). SNIPar reads their allele counts. The pedigree
+identifies each complete three-sibling family, and ``--impute`` requests both
+IBD inference and parental imputation.
+
+.. code-block:: bash
+
+   family.py --vcf dosage.vcf.gz --pedigree pedigree.txt \
+       --map map.txt --p_error 0.001 --joint --impute --out dosage_@ --threads 2
+
+Now fit phased pairs and a phased joint model to the same family members.
+``families.vcf.gz`` has the same allele counts and phased calls. The starting
+phase is randomly oriented per person and switches occur at 0.02 per cM.
+Both commands use duoHMM to infer parental origin using the genotyped father.
+They use the same map and assumed genotyping error rate.
+
+.. code-block:: bash
+
+   family.py --vcf families.vcf.gz --pedigree pedigree.txt \
+       --map map.txt --p_error 0.001 --impute --out pairs_@ --threads 2
+   family.py --vcf families.vcf.gz --pedigree pedigree.txt \
+       --map map.txt --p_error 0.001 --joint --impute --out joint_@ --threads 2 --parent-origin-out origin.vcf.gz
+
+``joint_1.ibd.segments.gz`` contains all 72 sibling pairs, three per family.
+The three pair calls at each marker come from one family inheritance path.
+``joint_1.ibd.posterior.hdf5`` gives probabilities for each pair to be IBD0,
+IBD1 or IBD2. Use segment calls when interpreting several pairs together.
+Choosing each pair's most probable marginal state independently can produce
+a combination that no family could inherit.
+
+``joint_1.hdf5`` holds the missing mother's dosage for each sibship. Three-child
+imputation uses the hard pair states and available parental-origin labels.
+Ordinary two-child imputation can average over the IBD posterior. The robust
+estimator uses hard-state estimates and discrete observed-allele counts.
+``origin.vcf.gz`` gives offspring calls in paternal|maternal order and writes
+``.|.`` where the ordered alleles could not be called. In
+``joint_genome.ibd.relatedness.tsv.gz``, ``PropIBD_cM`` and ``PropIBD_Mb``
+weight each pair's sharing by genetic and physical distance over this one
+simulated chromosome.
+
+Compare with the held-out truth
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: bash
+
+   python sibling_sharing.py score dosage_1 pairs_1 joint_1 | tee sibling_scores.tsv
+
+The score compares the hard calls with the number of matching parental
+homologs in each pair, then counts family--markers where all three pair
+calls cannot be explained by any assignment of transmitted homologs. For
+example, three siblings cannot all share exactly one homolog with each other.
+The maternal RMSE uses ALT allele copies on the same finite dosage cells
+for all fits. Variance recovery is the ratio of summed within-marker squared
+deviations of imputed and true dosages across families.
+
+In one run on the three-child panel, the three fits yielded the following
+results over 19,200 family--markers and 19,189 shared maternal dosages.
+The seed fixes the teaching genotypes. SNIPar samples individuals when
+estimating LD weights, so repeated fits can differ slightly.
+
+.. list-table:: Three-child families with a genotyped father
+   :header-rows: 1
+
+   * - Fit
+     - Pair IBD accuracy
+     - Incompatible family--markers
+     - Maternal RMSE (copies)
+     - Maternal variance recovered
+   * - Unphased joint
+     - 99.07%
+     - 0
+     - 0.262
+     - 82.53%
+   * - Phased pairs
+     - 99.57%
+     - 119
+     - 0.162
+     - 94.37%
+   * - Phased joint
+     - 99.56%
+     - 0
+     - 0.162
+     - 94.73%
+
+The two phased fits gave similar accuracy and maternal variance recovery.
+The joint fit also gave a compatible set of pair calls at every marker.
+
+To try four siblings, save the helper in a second empty directory and
+run ``python sibling_sharing.py prepare --siblings 4``. Repeat the same
+three ``family.py`` fits and the scoring command there. Each of the 24
+families now supplies six sibling pairs. On this four-child panel, the
+independent phased fit produced incompatible configurations at 326 of
+19,200 family--markers and called 99.39% of pair states correctly.
+The phased joint model produced zero incompatible configurations and
+called 99.46% correctly. Maternal variance recovery was 94.70% for phased
+pairs and 94.60% for the phased joint model. The seed produces different
+families for the three- and four-child panels, so compare models within each panel.
+
+Using phased VCF founders with the forward simulator
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The preparation step also writes the 24 unrelated fathers to
+``founders.vcf.gz``. Use their haplotypes to start a separate forward
+simulation with 20 causal loci and initial direct-effect heritability 0.5.
+
+.. code-block:: bash
+
+   mkdir -p linked
+   simulate.py 20 0.5 linked/ --vcf founders.vcf.gz --chr_range 1 --save_par_gts
+
+The simulator pairs these founder chromosomes into 12 breeding pairs and
+produces two offspring per family. It looks up marker positions in its
+bundled GRCh38 recombination map. The final offspring genotypes are in
+``linked/chr_1.bed``, parental genotypes in ``linked/chr_1_par.bed``, and
+true sibling IBD segments in ``linked/chr_1.segments.gz``. The forward
+simulation draws new transmissions, so its truth belongs to these offspring.

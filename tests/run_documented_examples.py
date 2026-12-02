@@ -3,6 +3,7 @@ import json
 import re
 import shutil
 import subprocess
+import textwrap
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -14,10 +15,23 @@ import pandas as pd
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
-def commands(page):
-    blocks = re.findall(r"^    ``(.+?)``$", (DOCS / page).read_text(), re.MULTILINE)
-    # The simulation page also shows terminal output lines beginning with a count.
-    return [line for line in blocks if not line[0].isdigit()]
+def commands(source):
+    """Read runnable shell and Python examples in their order on the page."""
+    examples = []
+    pattern = (r"^    ``([^\n]+?)``$|"
+               r"^\.\. code-block:: (sh|bash|python)\n\n((?:[ \t]+[^\n]*\n|\n)+)")
+    for match in re.finditer(pattern, source, re.MULTILINE):
+        inline, language, block = match.groups()
+        if inline is not None:
+            # The simulation exercise also quotes output lines starting with a count.
+            if not inline[0].isdigit():
+                examples.append(inline)
+        else:
+            code = textwrap.dedent(block).strip()
+            if language == "python":
+                code = "python - <<'PYTHON_EXAMPLE'\n" + code + "\nPYTHON_EXAMPLE"
+            examples.append(code)
+    return examples
 
 
 def run(lines, directory):
@@ -71,35 +85,33 @@ def check_binary(directory, prefix, expected_counts):
 
 
 def tutorial(root):
-    lines = commands("tutorial.rst")
-    run(lines[:1], root)
     example = root / "example_data"
-    # Alternative IBD/imputation paths write identical filenames.
-    for branch in ("bgen", "pedigree"):
-        shutil.copytree(example, root / branch)
-    primary = [lines[1]]
-    for line in lines[2:]:
-        if line.startswith("ibd.py ") and "--bed " in line and "--pedigree " in line:
-            primary.append(f"(cd ../pedigree && {line})")
-        elif "--bgen " in line:
-            primary.append(f"(cd ../bgen && {line})")
-        else:
-            primary.append(line)
+    lines = commands((DOCS / "tutorial.rst").read_text())
+    steps = []
+    for line in lines:
+        steps.append(line)
         if line.startswith("pgs.py direct --bed "):
-            primary.append("cp direct.effects.txt ../from_genotypes.effects.txt")
-    run(primary, root)
-    for branch in (example, root / "bgen", root / "pedigree"):
-        assert (branch / "chr_1.ibd.segments.gz").stat().st_size > 0
-        assert len(table(branch / "chr_1.l2.ldscore.gz")) == 1000
-    assert (example / "chr_1_vcf.ibd.segments.gz").stat().st_size > 0
-    assert len(table(example / "chr_1_vcf.l2.ldscore.gz")) == 1000
-    for path in (example / "chr_1.hdf5", root / "bgen" / "chr_1.hdf5", example / "chr_1_vcf.hdf5"):
-        with h5py.File(path) as h5:
+            steps.append("cp direct.effects.txt ../from_genotypes.effects.txt")
+    run(steps, root)
+    assert len(table(example / "chr_1.l2.ldscore.gz")) == 1000
+    assert len(table(example / "chr_genome.ibd.relatedness.tsv.gz")) == 2014
+    for prefix, n_markers in (("chr_1", 1000), ("chr_1_vcf", 1000),
+                              ("bgen_1", 1000), ("subset_1", 100)):
+        assert (example / f"{prefix}.ibd.segments.gz").stat().st_size > 0
+        with h5py.File(example / f"{prefix}.ibd.posterior.hdf5") as h5:
+            probabilities = h5["probabilities"]
+            assert probabilities.shape == (2014, n_markers, 3)
+            np.testing.assert_allclose(probabilities[0].sum(axis=1), 1, atol=1e-6)
+    for prefix in ("chr_1", "chr_1_vcf"):
+        with h5py.File(example / f"{prefix}.hdf5") as h5:
             gts = h5["imputed_par_gts"][:]
             assert gts.shape == (2000, 1000) and np.isfinite(gts).all()
-    check_gwas(example, ["chr_1_young", "chr_1_vcf_young"])
-    check_gwas(root / "bgen", ["chr_1_young", "chr_1_unified", "chr_1_robust", "sibs_chr_1",
-                               "trios_sibs_chr_1", "trios_sibs_singletons_chr_1"])
+    with h5py.File(example / "chr_1_vcf.hdf5") as original, h5py.File(example / "reused_1.hdf5") as reused:
+        for key in ("imputed_par_gts", "robust_imputed_par_gts", "num_observed_parental_alleles"):
+            np.testing.assert_array_equal(original[key][:], reused[key][:])
+    check_gwas(example, ["chr_1_young", "chr_1_bgen_young", "chr_1_vcf_young", "chr_1_unified",
+                         "chr_1_robust", "sibs_chr_1", "trios_sibs_chr_1", "trios_sibs_singletons_chr_1"])
+    check_pgs(example, "direct_vcf")
     est = table(example / "effect_corrs.txt", index_col=0)
     diagnostics = json.loads((example / "effect_diagnostics.json").read_text())
     assert diagnostics["converged"] and diagnostics["n_snps"] == 1000
@@ -119,7 +131,8 @@ def tutorial(root):
 
 
 def simulation(root):
-    lines = commands("simulation.rst")
+    main, linked = (DOCS / "simulation.rst").read_text().split(".. _sibling_sharing_exercise:")
+    lines = commands(main)
     # The exercise asks readers to repeat the observed-trio analysis in the control directory.
     selected = lines.index("cd sim_stabilizing")
     neutral = lines.index("cd ../sim_neutral")
@@ -128,7 +141,7 @@ def simulation(root):
     sim = root / "sim"
     phenotypes = table(sim / "phenotype.txt")
     assert len(phenotypes) == 6000 and phenotypes.FID.nunique() == 3000
-    check_gwas(sim, [f"chr_1_{m}" for m in ("sibdiff", "trio", "imp", "phased", "unified", "no_singletons")])
+    check_gwas(sim, [f"chr_1_{m}" for m in ("sibdiff", "trio", "imp", "robust", "phased", "unified", "no_singletons")])
     for prefix in ("direct", "direct_v1", "direct_v1_obs", "direct_v1_binary"):
         check_pgs(sim, prefix)
     check_binary(sim, "direct_v1_binary", [6000, 3000, 3000, 3000])
@@ -165,11 +178,21 @@ def simulation(root):
                 assert after == before
             else:
                 assert 0 < after < before
-    return len(lines) + len(analysis)
+    linked_dir = root / "sibling_sharing"
+    linked_dir.mkdir()
+    shutil.copyfile(DOCS / "examples/sibling_sharing.py", linked_dir / "sibling_sharing.py")
+    linked_steps = commands(linked)
+    run(linked_steps, linked_dir)
+    scores = pd.read_csv(linked_dir / "sibling_scores.tsv", sep="\t", index_col="Fit")
+    incompatible = scores["Impossible family-markers"].str.split("/", expand=True).astype(int)
+    assert incompatible[1].eq(24 * 800).all()
+    assert incompatible.loc[["dosage_1", "joint_1"], 0].eq(0).all()
+    assert scores["Shared dosages"].gt(0).all() and np.isfinite(scores["Maternal RMSE"]).all()
+    return len(lines) + len(analysis) + len(linked_steps)
 
 
 if __name__ == "__main__":
     with TemporaryDirectory(prefix="snipar-examples-") as directory:
         root = Path(directory)
         total = tutorial(root) + simulation(root)
-        print(f"Passed {total} documented commands and their output checks.")
+        print(f"Passed {total} documented examples and their output checks.")

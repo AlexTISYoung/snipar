@@ -68,125 +68,118 @@ Workflow
 --------
 .. _workflow:
 
-A typical *snipar* workflow for performing family-GWAS using imputed parental genotypes (see flowchart below) is:
+Start with :ref:`observed genotypes <observed genotypes>` and a
+:ref:`pedigree <pedigree>`. Use :ref:`family.py <family.py>` to prepare the
+parental genotypes used by :ref:`gwas.py <gwas.py>` and :ref:`pgs.py <pgs.py>`.
+For example, these commands analyze one chromosome from a set of VCF files.
+The same prefix links the two steps.
 
-1. Inferring identity-by-descent (IBD) segments shared between siblings (:ref:`ibd.py <ibd.py>`)
-2. Imputing missing parental genotypes (:ref:`impute.py <impute.py>`)
-3. Estimating direct genetic effects and non-transmitted coefficients (NTCs) of genome-wide SNPs (:ref:`gwas.py <gwas.py>`)
+.. code-block:: sh
 
-.. figure:: snipar_flowchart.png
-   :scale: 30 %
-   :alt: typical snipar workflow
+   family.py --vcf chr_@.vcf.gz --chr_range 1 --pedigree pedigree.txt \
+       --map chr_@.map --impute --out family_@
+   gwas.py phenotype.txt --vcf chr_@.vcf.gz --chr_range 1 \
+       --imp family_@ --out gwas_@
 
-   Illustration of a typical workflow for performing family-based GWAS
-
-A *snipar* workflow requires input files in certain formats. See :ref:`input files <input files>`.
-Output files are documented :ref:`here <output_files>`. 
-
-The :ref:`tutorial <tutorial>` allows you to work through an example workflow before trying real data. 
-
-Note that family-GWAS can be performed without imputed parental genotypes. See the :ref:`simulation exercise <simulation>`.
+The first command uses siblings and any genotyped parent to impute missing
+parental genotypes. It infers sibling IBD automatically. The second reads
+``family_1.hdf5``, including its pedigree. Use the same ``--imp family_@``
+prefix when computing a family PGS. For an analysis based solely on observed
+genotypes, supply the pedigree directly to GWAS or PGS. The :ref:`tutorial
+<tutorial>` walks through the family workflow with bundled data. The
+:ref:`simulation exercise <simulation>` compares family designs using known
+simulated genotypes and effects.
 
 Inputting multiple chromosomes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 .. _multichrom:
 
+In genotype, map and output paths, ``@`` stands for the chromosome number.
+For example, ``--bed chr_@ --chr_range 1-9`` selects PLINK BED prefixes
+``chr_1`` through ``chr_9``. For VCF, supply chromosome files with
+``--vcf chr_@.vcf.gz`` or a single file containing several autosomes. Use an
+output pattern such as ``--out family_@`` to make the chromosome-specific
+filenames explicit. The genome-wide relatedness summary replaces ``@``
+with ``genome``.
 
-We recommend splitting up :ref:`observed genotype files <observed genotypes>`  by chromosome since certain
-scripts in *snipar* cannot handle observed genotype files with SNPs from multiple chromosomes. 
+Choosing a sibling IBD model
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-To run scripts for all chromosomes simultaneously (recommended), the @ character can be used as a numerical wildcard.
-For example, if you had observed genotype files chr_1.bed, chr_2.bed, ..., chr_22.bed, then you could specify
-these as inputs to the command line scripts as "--bed chr_@". If you only want to analyse a subset of the chromosomes,
-you can use the "--chr_range" argument; for example, '--bed chr_@ --chr_range 1-9' would specify analysing observed genotype
-files chr_1.bed, chr_2.bed, ..., chr_9.bed. 
+:ref:`family.py <family.py>` recognizes full siblings from their shared
+parent IDs, or accepts sibling pairs from :ref:`KING <kinship>`. Supply
+:ref:`age and sex <agesex>` along with KING when imputing parents or when
+parent–offspring roles are needed for phasing. Choose a run according to
+the genotype data and the sharing information you need.
 
-This will result in :ref:`output files <output_files>` that are also split by chromosome. The names of the output files
-can also be specified using the numerical wildcard character, @, e.g. '--out /path/to/output/dir/chr_@'.
+* **Unphased BED, BGEN or VCF.** The default fits a three-state dosage
+  hidden Markov model to each sibling pair. IBD0, IBD1 and IBD2 mean
+  the siblings share zero, one or two parental chromosome copies.
+* **Phased BGEN or VCF.** With consistent phase along the chromosome,
+  SNIPar follows the offspring haplotypes. When a genotyped parent is
+  available, duoHMM first labels which child haplotype the parent
+  transmitted. Confident labels guide both sibling IBD and parental
+  imputation. Use ``--phased-ibd`` to require usable phase,
+  ``--unphased-ibd`` to select dosage IBD, or ``--no-duohmm`` to disable
+  parental labeling.
+* **Three or four genotyped full siblings.** Add ``--joint`` to fit one
+  inheritance path for the whole sibship. This resolves contradictions
+  between independently fitted pairs. For example, if A shares two
+  parental copies with B and two with C, B and C must also share two.
+  The model uses haplotypes and available parental labels on phased input,
+  or dosages on unphased input. Joint fitting takes longer, particularly
+  for four offspring with parental labels. SNIPar uses pairwise fitting
+  for two siblings, sibships of more than four, and incomplete sets of
+  reported sibling pairs.
 
-Inferring identity-by-descent segments 
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The map must use the same genome build as the genotypes. With
+``--map``, SNIPar interpolates at typed markers and linearly extends
+the nearest terminal interval beyond each end. Without this option it
+uses informative BIM cM positions when available, otherwise the bundled
+GRCh38 deCODE map. For the HMM observation error, ``family.py`` estimates
+a rate from informative parent–offspring genotypes or falls back to 0.001.
+Set ``--p_error`` to provide a known rate. See the
+:ref:`map format <family_genetic_map>` and :ref:`IBD options <ibd.py>`.
 
-If your sample contains full-sibling pairs (without both parents genotyped),
-it is necessary to first infer the identity-by-descent (IBD) segments
-shared between the siblings before imputing the missing parental genotypes. 
-If your sample does not contain any full-sibling pairs, but has genotyped
-parent-offspring pairs (i.e. one parent's genotype is missing), imputation
-can proceed without inferring IBD. 
+Inferring IBD and imputing parents
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-*snipar* contains a Hidden Markov Model (HMM) algorithm for inferring IBD shared between siblings, 
-which can be accessed through the command line script :ref:`ibd.py <ibd.py>`. 
+Use ``family.py --ibd`` for sharing alone. Add ``--posterior`` to save
+per-marker probabilities in addition to hard segments and genome-wide
+relatedness. Use ``family.py --impute`` to infer IBD for genotyped sibling
+pairs, save their probabilities, and impute missing parents in one run.
+One offspring with a genotyped parent can be imputed without sibling IBD.
 
-The ibd.py script requires the :ref:`observed genotypes <observed genotypes>` of the siblings and information
-on the sibling and parent-offspring relations in the genotyped sample. 
+For two genotyped siblings, ordinary imputation averages compatible
+parental estimates over the IBD probabilities where available. With
+three or more siblings it uses hard IBD states. Passing ``--joint``
+carries the mutually consistent segment calls into imputation for eligible
+sibships. One missing parent gives an estimate for that parent's genotype.
+With both missing, the dosage estimates their mean. See the
+:ref:`HDF5 field definitions <imputed_file>`.
 
-To infer IBD, one can use a smaller set of genetic variants than one intends to 
-use in downstream analyses (imputation, gwas, etc.). 
-For example, one could use the variants on a genotyping array to
-infer IBD segments, and these IBD segments could be used to impute missing parental genotypes
-for a larger set of variants imputed from a reference panel. This can be useful since the accuracy of IBD
-inference plateaus as the density of variants increases, so inputting millions of variants
-imputed from a reference panel to :ref:`ibd.py <ibd.py>` will result in a long computation time for little gain
-in accuracy over using variants from a genotyping array. 
+**Reusing existing segments.** To apply IBD inferred on a high-quality
+array panel to a denser set of variants on the same genome build, or to
+rerun imputation on existing segments, supply the segment prefix. For a
+file named ``array_1.ibd.segments.gz``, the command is
 
-The information on the relations present in the genotyped sample can be provided through a :ref:`pedigree file <pedigree>` or through
-the :ref:`output of KING relationship inference <kinship>` (as output using the --related --degree 1 options: see https://www.kingrelatedness.com/manual.shtml#RELATED)
-along with a :ref:`file giving the age and sex information <agesex>` on the genotyped sample.
-(The age and sex information along with the parent-offspring and sibling relations inferred by KING are used to construct a pedigree
-if a pedigree is not provided.)
+.. code-block:: sh
 
-The algorithm uses a genetic map to compute the probabilities of transitioning
-between IBD states. Supply ``--map`` with a map in SHAPEIT format, with
-``pposition`` in bp and ``gposition`` in cM. SNIPar linearly extrapolates past
-either endpoint. Without ``--map``, it uses informative cM positions from the
-PLINK BIM file or the bundled deCODE sex-averaged map on GRCh38 coordinates
-(Halldorsson et al., *Science*, 2019).
+   family.py --vcf dense_@.vcf.gz --chr_range 1 --pedigree pedigree.txt \
+       --impute --ibd-input array_@.ibd --out dense_family_@
 
-The HMM employs a genotyping error model that requires a genotyping error probability parameter. 
-By default, the algorithm will estimate the per-SNP genotyping error probability from Mendelian errors
-observed in parent-offspring pairs. However, if your data does not contain any genotyped parent-offspring pairs, 
-then you will need to supply a genotyping error probability.
-If you have no external information on the genotyping error rate in your data, using a value of 1e-4 has 
-worked well when applied to typical genotyping array data. 
+Matching SNIPar posterior and parental-origin sidecars are picked up next
+to the segments. To reuse parental-origin labels the current genotypes
+must have matching ordered haplotypes. Add ``--ibd-is-king`` for KING
+segments. In the older two-command workflow the corresponding option was
+``impute.py --ibd PREFIX``. Both standalone commands remain available.
 
-The HMM writes :ref:`gzipped IBD segments <ibd_segments_file>` and a
-genome-wide relatedness summary for each pair. Use ``--posterior`` to also
-save marker-level probabilities for parental imputation. Use ``--joint`` to
-infer sharing together for complete three- or four-sibling families. With
-phased VCF or BGEN, this uses all sibling haplotypes and the available
-duoHMM parent-of-origin labels. Use ``--joint --unphased-ibd`` for the
-dosage-based joint model.
-:ref:`The ibd.py reference <ibd.py>` describes the output files and summary.
-Use ``--ld_out`` to export the SNP weights' underlying LD scores in LDSC format.
-
-Imputing missing parental genotypes 
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-:ref:`impute.py <impute.py>` is responsible for imputing the missing parental genotypes.
-This is done for individuals with at least one sibling and/or parent genotyped but without both parents genotyped. 
-
-Supply sibling IBD segments with ``--ibd`` when there are genotyped sibling
-pairs. Use ``--ibd_is_king`` for segments in KING format. For two-sibling
-families, marker-level IBD probabilities can also inform the parental estimate.
-SNIPar discovers a matching HDF5 file alongside SNIPar segments, or you can
-supply one explicitly with ``--ibd-posterior``. See the
-:ref:`impute.py reference <impute.py>` for the filename and fallback behavior.
-
-The script needs information about family structure of the sample. You can either supply it with a :ref:`pedigree file <pedigree>` or
-let it build the pedigree from :ref:`kinship <kinship>` and :ref:`agesex <agesex>` files.
-
-If you are imputing for a chromosome with a large number of SNPs, you may encounter memory issues. 
-If this is the case, you can use the --chunks argument to perform the imputation in chunks. 
-When the script is run with '-chunks x', it will split the imputation into 'x' batches. 
-Alternatively, you can do the imputation for only on a subset of SNPS by using -start and -end options.
-
-For each chromosome, imputed parental genotypes and other information about the imputation will be written to a file in HDF5 format.
-The contents of the HDF5 output, which a typical user does not need to interact with directly, are documented :ref:`here <imputed_file>`.
-
-The expected proportion of variants that have been imputed from a sibling pair in IBD0 (i.e. the parental alleles are fully observed)
-can be computed from the pedigree. At the end of the imputation, the script will output the expected IBD0 proportion 
-and the observed IBD0 proportion. If there have been issues with the imputation (such as failure to match IBD segments to observed genotypes),
-this will often should up as a large discrepancy between expected and observed IBD0 proportions. 
+**Recomputing v0.0.24 results.** In one-parent pedigrees, that release
+could omit a genotyped parent from the rows loaded for imputation when
+the parent was recorded as a founder. The current reader includes the
+typed parent explicitly. For affected families, rerun imputation from the
+observed genotypes and pedigree. The command above can reuse the original
+segments. To fit a new joint sharing path, run ``--impute --joint`` with
+the genotypes and pedigree.
 
 Family-based genome-wide association analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -224,9 +217,12 @@ of equivalent power to standard GWAS along with direct genetic effect estimates.
 Methods with imputed parental genotypes can be susceptible to population stratification when samples are strongly structured (Fst > 0.01)
 or when parents are admixed between similarly differentiated groups.
 To maximize power in these cases, one can use the '--robust' argument to use the robust estimator. 
-This requires parental genotypes imputed from phased data to work, although the imputed parental genotypes are not 
-directly used in regression design: the imputation procedure is used to work out parent-of-origin of alleles 
-to enable optimal use of samples with one parent genotyped. See the :ref:`tutorial <tutorial>` for an example of how to use this option.
+Pass the imputation prefix with ``--imp``. Phased input allows
+parent-of-origin information to identify transmitted parental alleles in
+one-parent families. The robust reader uses the hard-state parental estimate
+when present and the count of observed parental alleles. The ordinary
+posterior-weighted dosage and expected allele count have different meanings.
+See :ref:`imputation output <imputed_file>` and the :ref:`tutorial <tutorial>`.
 The default behaviour of the gwas.py script is also appropriate for strongly structured samples, but will
 generally have reduced power compared to the robust estimator. See `Guan et al. 2025 <https://www.nature.com/articles/s41588-025-02118-0>`_ for more details 
 
@@ -239,9 +235,13 @@ specified by the '--sparse_thresh' argument (default is 0.05).
 Note that if no imputed parental genotypes are input, a :ref:`pedigree file <pedigree>` is required. 
 (A pedigree input is not needed when inputting :ref:`imputed parental genotypes <imputed_file>`.)
 
-The script processes chromosome files sequentially, and allows parallel processing of each chromosome if '--cpus [NUM_CPUS]'
-is used. One can also provide the number of threads used by NumPy and Numba for each CPUs by providing '--threads [NUM_THREADS]'. We recommend increasing '--cpus' rather than '--threads'
-for most users. 
+GWAS processes chromosome files sequentially. Within a chromosome,
+``--cpus`` limits concurrent workers and ``--threads`` limits native threads
+per worker. The planner takes the available memory and CPUs into account
+when sizing batches. GWAS selects eligible probands and the relatives
+needed to construct their genotype design. For direct VCF input,
+:ref:`early site filtering and sample selection <large_vcf_filters>` reduce
+unnecessary decoding when the analysis cohort is small.
 
 The script outputs summary statistics in both gzipped :ref:`text format <sumstats_text>` and
 :ref:`HDF5 format <sumstats_hdf5>`.

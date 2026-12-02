@@ -21,21 +21,47 @@ Observed genotypes
 ------------------
 .. _observed genotypes:
 
-Supply observed genotypes as PLINK BED, phased or unphased BGEN, or phased
-or unphased VCF. Use ``--vcf`` with a plain, gzip-compressed, or BGZF-compressed
-VCF containing diploid, biallelic autosomal ``GT`` calls. Parental imputation
-can use chromosome-wide phase from BGEN or VCF to improve accuracy.
-The :doc:`command-line reference <scripts>` describes VCF filtering and phase
-requirements, and the :ref:`tutorial <tutorial>` uses the bundled ``chr_1.vcf.gz``.
+Supply one observed genotype source to :ref:`family.py <family.py>`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 24 32 44
+
+   * - Input
+     - Command-line argument
+     - Available information
+   * - PLINK BED, BIM, FAM
+     - ``--bed chr_@``
+     - Unphased hard calls. The three files share a prefix.
+   * - Diploid biallelic BGEN
+     - ``--bgen chr_@``
+     - Phased haplotypes or unphased genotype probabilities. Supply the
+       corresponding ``.sample`` file when sample IDs are stored externally.
+   * - VCF with ``GT``
+     - ``--vcf chr_@.vcf.gz``
+     - Diploid biallelic autosomal calls from plain, gzip, or BGZF files.
+       SNIPar determines usable phase from retained genotypes and phase sets.
+
+For VCF, an unphased heterozygote or incompatible phase sets within an
+individual and chromosome send automatic sibling inference to the dosage
+model. Missing and partially missing calls remain missing. For BGEN,
+family IBD and imputation call an unphased genotype when its probability
+exceeds 0.99. For phased BGEN, an allele must exceed that threshold on
+each haplotype for a complete genotype call. Per-variant imputation
+quality is screened separately. See the :ref:`phase and filter options <family_input_modes>`.
 
 When the ``bgen-reader`` backend needs an index for genotypes in a read-only
 directory, it uses a per-user cache. Set ``BGEN_READER_CACHE_HOME`` to choose
 a writable cache directory, for example on a compute cluster.
 
 The *snipar* :ref:`workflow <workflow>` has been tested with high-quality
-genotypes on biallelic variants. SNIPar defaults to a minimum quality score
-of 0.99 in annotated VCFs and in BGEN with ``--bgen-quality``. See the
-:doc:`command-line reference <scripts>` for the available fields and overrides.
+genotypes on biallelic variants. A recognized VCF INFO or R-squared
+annotation, or a quality table supplied with ``--bgen-quality``, enables
+the default minimum variant quality of 0.99. A score equal to the
+threshold passes. For example, a whitespace-delimited BGEN table can
+have columns ``ID`` and ``INFO`` with one row per variant. Named filters,
+matching rules and the UK Biobank MFI layout are described in the
+:ref:`quality filter reference <imputation_quality_filters>`.
 For Hardy–Weinberg equilibrium filtering, retain variants with P > 1e-6
 before supplying the genotype files.
 
@@ -43,6 +69,29 @@ For per-chromosome files, use a numeric wildcard such as
 ``--bgen /path/to/haplotypes/chr_@`` or ``--vcf /path/to/genotypes/chr_@.vcf.gz``.
 You can also supply a single VCF with multiple autosomes and use ``--chr_range``
 to select chromosomes.
+
+.. _family_genetic_map:
+
+Genetic map
+-----------
+
+For sibling IBD or duoHMM, ``--map chr_@.map`` supplies one map per
+chromosome. It is a whitespace-delimited text file (optionally gzipped)
+with a header containing ``pposition`` in base pairs and ``gposition``
+in centimorgans. Use strictly increasing physical positions, nondecreasing
+genetic positions and the same genome build as the genotypes. Additional
+columns are ignored. For example, two records in a chromosome map might read
+
+.. code-block:: text
+
+   pposition gposition
+   100000    0.12
+   200000    0.20
+
+The IBD code assigns positions between anchors by interpolation. Outside
+the map it extends the slope of the first or last interval to cover the
+input markers. This preserves flanking variants when they pass the usual
+genotype and IBD filters.
 
 Pedigree 
 ---------
@@ -52,6 +101,21 @@ This is a white-space delimited text file with header "FID", "IID", "FATHER_ID",
 corresponding to columns for family-ID (FID), individual ID (IID), father's ID, and mother's ID. 
 A '0' in 'father's ID' or 'mother's ID' implies the parent is unknown. 
 If the missing value is indicated by something other than '0', be sure to specify it with --pedigree_nan option.
+
+Keep the same father and mother IDs on each full sibling's row when the
+parents' identities are known. A parent can have an ID without being
+genotyped. SNIPar checks the sample IDs in the genotype input to determine
+which parents can supply observed alleles or duoHMM evidence. For example,
+if only the mother and three children are genotyped, the following rows
+define one three-sibling family for ``--joint``.
+
+.. code-block:: text
+
+   FID IID    FATHER_ID MOTHER_ID
+   F1  mother 0         0
+   F1  child1 father    mother
+   F1  child2 father    mother
+   F1  child3 father    mother
 
 WARNING: monozygotic (identical) twins, when coded in the pedigree the same way as full-siblings, will cause errors
 in IBD inference and imputation. We recommend filtering out one individual from each identical twin pair to

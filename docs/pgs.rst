@@ -21,13 +21,29 @@ To compute scores from observed genotypes, imputed parental genotypes, and a
 
     ``pgs.py scores --bed chr_@ --imp chr_@ --chr_range 1-22 --weights weights.txt``
 
-Supply genotype file prefixes without their extensions. ``@`` is replaced by
-chromosome numbers; ``--chr_range`` accepts ranges and individual chromosomes.
-Use ``--bgen`` instead of ``--bed`` for phased BGEN input. The weights file has
-a header containing ``SNP``, ``b``, ``A1``, and ``A2`` by default; change these
-names with ``--SNP``, ``--beta_col``, ``--A1``, and ``--A2``. Weights are defined
-with respect to ``A1``. Whitespace is the default separator; use ``--sep`` for
-another delimiter.
+For BED and BGEN, pass the genotype prefix. For a VCF, pass the filename
+with ``--vcf``. BGEN and VCF may be phased or unphased. Use ``--imp`` with
+the parental dosage file prefix (without ``.hdf5``). The ``@`` placeholder
+expands to each requested chromosome.
+
+For example, after the README quickstart produces ``family_1.hdf5`` from
+the bundled chromosome 1 data with ``family.py --impute --out family_@``, compute the scores and fit
+the quantitative-trait models in the example directory.
+
+.. code-block:: sh
+
+   pgs.py direct --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
+       --weights direct_weights.txt --SNP sid --beta_col ldpred_beta \
+       --A1 nt1 --A2 nt2 --phenofile phenotype.txt
+
+The score table is ``direct.pgs.txt``, and ``direct.effects.txt`` contains the
+coefficient estimates and standard errors. See the
+:ref:`phased VCF tutorial <tutorial_phased_vcf>` for the imputation step. If you
+followed that tutorial, use its output prefix ``--imp chr_@_vcf``.
+The weights file defaults to columns ``SNP``, ``b``, ``A1`` and ``A2``.
+The example specifies the corresponding column names from the bundled weights
+file. Each weight is defined with respect to ``A1``. For a delimiter other
+than whitespace, set ``--sep``.
 
 If parental genotypes are observed and no imputation files are supplied,
 provide a :ref:`pedigree <pedigree>` instead:
@@ -36,7 +52,8 @@ provide a :ref:`pedigree <pedigree>` instead:
 
 In this mode, scores are computed only for individuals with both parents
 genotyped. ``--batch_size`` controls the number of variants read at a time
-(default 10000); ``--threads`` defaults to 1.
+(at most 10,000 by default). SNIPar can reduce this batch size to fit available
+memory. ``--threads`` defaults to 1.
 
 The result is ``scores.pgs.txt``. To analyse it:
 

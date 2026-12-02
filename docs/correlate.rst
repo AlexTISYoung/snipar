@@ -23,8 +23,10 @@ effects. The slope of population effects regressed on direct effects is
 Running an analysis
 -------------------
 
-With :ref:`GWAS summary statistics <sumstats_text>` from ``gwas.py`` and
-LD scores from ``ibd.py`` or LDSC, run
+The :ref:`worked tutorial <tutorial_family_workflow>` saves LD scores with
+``family.py --ld_out``. Combine those scores with the :ref:`GWAS summary
+statistics <sumstats_text>` from ``gwas.py`` using the following command.
+Scores from ``ibd.py --ld_out`` or LDSC also work.
 
     ``correlate.py chr_@_young effect --ldscores chr_@ --save_delete``
 

@@ -16,20 +16,50 @@
 [![PyPI Downloads](https://static.pepy.tech/badge/snipar)](https://pepy.tech/projects/snipar)
 
 
-*snipar* (single nucleotide imputation of parents) provides a command line toolbox for family-based analyses in genetics: 
+SNIPar (single nucleotide imputation of parents) uses the genotypes of relatives to infer sibling identity by descent (IBD), impute missing parental genotypes, and estimate direct and indirect genetic effects in family GWAS and polygenic score analyses.
 
-- **family-GWAS**: Perform family-GWAS (FGWAS) with a variety of estimators. *snipar* can perform family-GWAS using genetic differences between siblings, parent-offspring trios, and increase power through using imputed parental genotypes, which enables inclusion and optimal use of samples with only one parent genotyped and without genotyped parents or siblings. See [Simulation Exercise: family-GWAS without imputed parental genotypes](https://snipar.readthedocs.io/en/latest/simulation.html#family-based-gwas-without-imputed-parental-genotypes) and [Simulation Exercise: family-GWAS with imputed parental genotypes](https://snipar.readthedocs.io/en/latest/simulation.html#family-based-gwas-with-imputed-parental-genotypes). The regressions are performed in an efficient linear mixed model that accounts for correlations between siblings and more distant relatives.
-- **Family PGS analyses**: `pgs.py` computes family scores from observed or imputed genotypes and fits linear mixed models for quantitative traits. It also supports adjustment for assortative mating. For a binary trait, `pgs.R` fits logistic mixed models using the same score file. Both workflows report the direct-to-population PGS coefficient ratio and its standard error. See the [Python PGS guide](https://snipar.readthedocs.io/en/latest/pgs.html) and [R PGS guide](https://snipar.readthedocs.io/en/latest/pgs_binary.html).
-- **Imputation of missing parental genotypes**: For samples with at least one genotyped sibling and/or parent, but without both parents' genotypes available, *snipar* can impute missing parental genotypes according to Mendelian laws (Mendelian Imputation) and use these to increase power for family-GWAS and PGS analyses. See [Tutorial: imputing-missing-parental-genotypes](https://snipar.readthedocs.io/en/latest/tutorial.html#imputing-missing-parental-genotypes)
-- **Identity-by-descent (IBD) segments shared by siblings**: *snipar* implements a hidden markov model (HMM) to accurately infer identity-by-descent segments shared between siblings. The output of this is needed for imputation of missing parental genotypes from siblings. See [Tutorial: inferring IBD between siblings](https://snipar.readthedocs.io/en/latest/tutorial.html#inferring-ibd-between-siblings)
-- **Multi-generational forward simulation with indirect genetic effects and assortative mating**: *snipar* includes a simulation module that performs forward simulation of multiple generations undergoing random and/or assortative mating. The phenotype on which assortment occurs can include indirect genetic effects from parents. The simulator can generate founder haplotypes or read phased haplotypes from BGEN or VCF. Output includes a multigenerational pedigree with phenotype values, direct and indirect genetic component values, and plink formatted genotypes for the final two generations along with imputed parental genotypes. See [Simulation Exercise](https://snipar.readthedocs.io/en/latest/simulation.html). The simulator also supports stabilizing selection on breeder phenotypes over multiple generations. See [Simulating stabilizing selection](https://snipar.readthedocs.io/en/latest/simulation.html#simulating-stabilizing-selection).
-- **Correlations between GWAS effects**: `correlate.py` fits a joint covariance matrix for direct effects and non-transmitted coefficients (NTCs) using their per-SNP sampling covariance. It derives population effects as direct effects plus average NTCs. The results include the direct–population and direct–NTC correlations and the population-to-direct standard deviation ratio, with genomic block jackknife standard errors. See the [correlation guide and output tables](https://snipar.readthedocs.io/en/latest/correlate.html).
+## Run a family analysis
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/AlexTISYoung/snipar/HEAD/docs/snipar_flowchart.png" width="100%" alt="snipar flowchart">
-</p>
+The combined `family.py` workflow is part of the development branch. Install this checkout in your Python environment before running the examples. [Installing from source](#installing-from-source)
 
-Family GWAS and PGS analyses can use observed genotypes and a pedigree. SNIPar accepts PLINK BED, phased or unphased BGEN, and phased or unphased VCF. Parent-offspring imputation can proceed without IBD inference. [End-to-end tutorial](https://snipar.readthedocs.io/en/latest/tutorial.html)
+Copy the bundled example to a new directory. The phased VCF contains chromosome 1 genotypes, and the accompanying pedigree identifies offspring and their parents.
+
+```sh
+snipar_example_data.py --dest example_data
+cd example_data
+family.py --vcf chr_1.vcf.gz --pedigree pedigree.txt --map genetic_map.txt \
+    --impute --out family_@ --threads 2
+gwas.py phenotype.txt --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
+    --out gwas_@ --threads 2
+```
+
+The first analysis detects phase, uses duoHMM when a parent is genotyped, and infers IBD when a sibling pair is available. It writes parental dosages to `family_1.hdf5` and sibling segments and probabilities beside it. The GWAS reads those dosages through the `--imp` prefix. Here `@` expands to the chromosome number. The tutorial also uses these files to calculate and analyze family polygenic scores. [Worked tutorial](docs/tutorial.rst)
+
+| To do this | Use |
+| --- | --- |
+| Infer sibling sharing and relatedness in cM and Mb | `family.py --ibd` with the genotype and relationship inputs. Add `--posterior` for per-marker IBD0, IBD1 and IBD2 probabilities. |
+| Obtain mutually consistent sharing calls for three or four genotyped full siblings | Add `--joint` to `--ibd` or `--impute`. It derives all pair segments from one family inheritance path. Pairs are fitted independently by default. |
+| Export offspring haplotypes in paternal–maternal order | Add `--parent-origin-out offspring_@.vcf.gz` to a phased analysis with a genotyped parent, or use this option on its own. BGEN export is also supported. |
+| Reuse existing sibling segments to impute parents | Use `family.py --impute --ibd-input PREFIX` with observed genotypes and a pedigree. For larger sibships, supply joint segments to retain consistent hard calls. |
+
+The simulation exercise uses families with three or four siblings and known parental transmissions. Fit independent pairs and a joint model to the same families, then check which calls are compatible with a single set of transmissions and how well they recover the masked parental genotypes. [Simulation exercise](docs/simulation.rst#checking-sibling-ibd-and-parental-imputation-against-truth)
+
+## Supported genotype formats
+
+| Format | Option | Input |
+| --- | --- | --- |
+| PLINK BED | `--bed` | BED prefix with matching `.bim` and `.fam` files |
+| BGEN | `--bgen` | Phased or unphased BGEN prefix, with a `.sample` file when sample IDs are external |
+| VCF | `--vcf` | Phased or unphased diploid, biallelic autosomal `GT` calls in plain, gzip, or BGZF files |
+
+VCFs with a recognized variant imputation-quality field use a default cutoff of **0.99**. For BGEN, supply an external quality table with `--bgen-quality` to apply the filter. For repeated analyses, `vcf_to_genotypes.py` can prepare a reusable BED or BGEN input. [Genotype input and filter reference](docs/input%20files.rst)
+
+## Other analyses
+
+- `gwas.py` fits family GWAS with observed or imputed parental genotypes, including sibling differences, the unified estimator, and the robust estimator. [Simulation exercise](docs/simulation.rst)
+- `pgs.py` computes family scores, fits quantitative-trait mixed models, and can adjust for assortative mating. `pgs.R` fits binary-trait models using the same scores. [Quantitative traits](docs/pgs.rst) · [Binary traits](docs/pgs_binary.rst)
+- `simulate.py` simulates pedigrees, genotypes, and phenotypes under random or assortative mating, direct and indirect genetic effects, and stabilizing selection. It can use phased BGEN or VCF founder haplotypes. [Simulation models](docs/simulation.rst)
+- `correlate.py` uses family GWAS summary statistics to estimate correlations between direct, non-transmitted and population effects, with genomic block-jackknife standard errors. [Effect correlations](docs/correlate.rst)
 
 # Publications
 
@@ -61,25 +91,18 @@ Describes additional family-GWAS designs: the *unified estimator*, which increas
 Junming Guan, T Tan, SM Nehzati, M Bennett, P Turley, DJ Benjamin, [Alexander Strudwick Young](https://alextisyoung.github.io/).  
 [🔗 Full Text](https://www.nature.com/articles/s41588-025-02118-0)
 
-# Documentation
+## Documentation
 
-Documentation: https://snipar.rtfd.io/
+The [guide](docs/guide.rst) explains how to choose a family model. The [command reference](docs/scripts.rst) and [output file reference](docs/output%20files.rst) describe flags and file contents for this checkout.
 
-It is recommended to read the guide: https://snipar.rtfd.io/en/latest/guide.html
+To build the HTML documentation locally, run these commands from the repository root in an environment with SNIPar installed.
 
-And to work through the tutorial (https://snipar.readthedocs.io/en/latest/tutorial.html) and simulation exercise (https://snipar.readthedocs.io/en/latest/simulation.html). 
+```sh
+python -m pip install -r docs/requirements.txt
+python -m sphinx -b html -W --keep-going docs docs/_build/html
+```
 
-## Supported genotype formats
-
-| Format | Option | Input |
-| --- | --- | --- |
-| PLINK BED | `--bed` | BED prefix with matching `.bim` and `.fam` files |
-| BGEN | `--bgen` | Phased or unphased BGEN prefix, with a `.sample` file when sample IDs are external |
-| VCF | `--vcf` | Phased or unphased diploid, biallelic autosomal `GT` calls in plain, gzip, or BGZF files |
-
-Sibling IBD inference and parental imputation use chromosome-wide phase from BGEN or VCF when available. Run `family.py --impute` to infer sibling IBD and impute missing parents in one command, or `family.py --ibd` for IBD alone. Add `--joint` to model three or four genotyped full siblings together. Phased families use haplotypes and available duoHMM parent-of-origin calls. Unphased families use genotype dosages. `--parent-origin-out` exports offspring haplotypes in paternal–maternal order as VCF or BGEN.
-
-VCFs with a recognized quality tag and BGENs with `--bgen-quality` use a default variant quality cutoff of 0.99. [Input file reference](https://snipar.readthedocs.io/en/latest/input%20files.html#observed-genotypes) · [Phased VCF tutorial](https://snipar.readthedocs.io/en/latest/tutorial.html#using-the-phased-vcf)
+Open `docs/_build/html/index.html` to read the local build. [Hosted documentation](https://snipar.readthedocs.io/en/latest/)
 
 # Installing Using pip
 

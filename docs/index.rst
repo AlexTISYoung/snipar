@@ -1,17 +1,25 @@
-.. snipar documentation master file, created by
-   sphinx-quickstart on Thu Mar 26 12:51:04 2020.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+SNIPar documentation
+====================
 
-Welcome to snipar's documentation!
-==================================
+SNIPar analyzes offspring and parental genotypes in families. Start with the
+:ref:`worked family workflow <tutorial_family_workflow>` to infer sibling
+identity by descent (IBD), impute missing parents and run a family GWAS on the
+bundled data. The :ref:`phased VCF walkthrough <tutorial_phased_vcf>` shows how
+to use a genotyped parent to identify the parental origin of an offspring's
+haplotypes and export them.
+
+For families with three or four genotyped siblings, the
+:ref:`joint IBD simulation exercise <sibling_sharing_exercise>` compares
+independently fitted pairs with a single family inheritance model using known
+transmissions. The :doc:`guide` explains how input phase and available relatives
+determine which model runs on your own data.
 
 .. toctree::
    :maxdepth: 2
    :caption: Contents:
-   
-   guide
+
    tutorial
+   guide
    input files
    output files
    scripts

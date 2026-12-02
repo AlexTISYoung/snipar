@@ -6,13 +6,49 @@ Output files
 
 We describe the output files here. Examples are produced by working through the :ref:`tutorial <tutorial>`. 
 
+.. _family_output_files:
+
+Files from a family analysis
+----------------------------
+
+For a chromosome 1 run of :ref:`family.py <family.py>` with
+``--out family_@``, the following files connect IBD inference, imputation
+and downstream analysis. The same IBD and imputation formats are used by
+the standalone commands.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 41 59
+
+   * - File
+     - Contents and when it is written
+   * - ``family_1.ibd.segments.gz``
+     - Hard sharing segments for genotyped full-sibling pairs. Pass
+       ``--ibd-input family_@.ibd`` to reuse them.
+   * - ``family_1.ibd.posterior.hdf5``
+     - Marker-level IBD probabilities. Written for sibling IBD with
+       ``--posterior``, or automatically when inferring IBD for imputation.
+   * - ``family_1.ibd.origin.hdf5``
+     - Transmitted haplotype labels and phase evidence when duoHMM is run
+       on genotyped parent–child pairs.
+   * - ``family_genome.ibd.relatedness.tsv.gz``
+     - One row per sibling pair summarizing its sharing over the chromosomes
+       analyzed in this run.
+   * - ``family_1.hdf5``
+     - Imputed parental dosages when eligible families are analyzed with
+       ``--impute``. Pass ``--imp family_@`` to GWAS or PGS.
+   * - Path given to ``--parent-origin-out``
+     - Offspring genotypes with haplotypes ordered paternal then maternal.
+       Available for phased VCF or phased BGEN with an observed parent.
+
 IBD segments file 
 ------------------
 .. _ibd_segments_file:
 
-The :ref:`ibd.py <ibd.py>` script outputs one gzipped text file per chromosome containing the IBD segments for each sibling pair
-in the input. The IBD segments file is a tab delimited text file where each row contains information on a particular IBD segment.
-It has columns: 
+Each row in this tab-delimited gzip file describes one called segment.
+With ``--joint``, the pair calls for an eligible three- or four-sibling
+family come from a common inheritance path. The column names follow the
+file header.
 
     'ID1'
         Individual ID (IID) of the first sibling in pair
@@ -26,26 +62,88 @@ It has columns:
         The base-pair (bp) position of the start of the segment (inclusive)
     'stop_coordinate'
         The base-pair (bp) position of the end of the segment (inclusive)
-    'start_SNP'
+    'startSNP'
         The ID of the variant at the start of the segment
-    'stop_SNP'
+    'stopSNP'
         The ID of the variant at the end of the segment
     'length'
         The length of the segment in centi Morgans (cM)
     
 
 
+.. _family_posterior_output:
+
+IBD probabilities and relatedness
+---------------------------------
+
+In the posterior HDF5 file, ``pairs`` gives the two sibling IIDs for each
+row and ``positions``, ``variant_ids`` and ``genetic_map_cm`` describe
+the retained marker grid. The float32 dataset ``probabilities`` has shape
+(number of pairs, number of markers, 3). Its last dimension gives the
+probabilities of IBD0, IBD1 and IBD2 in that order. Under joint inference,
+these are the pair marginals of the family model. Use the reported segment
+calls for a mutually consistent hard assignment to multiple pairs.
+
+The relatedness file has columns ``ID1``, ``ID2``, ``N_CHR``, ``Span_cM``,
+``IBD0_cM``, ``IBD1_cM``, ``IBD2_cM``, ``PropIBD_cM`` and the analogous
+five columns ending in ``_Mb``. Each state's length is its posterior
+probability integrated between successive retained markers and summed over
+the analyzed chromosomes. The span runs from the first to last retained
+marker on each chromosome. In each unit, the proportion shared equals
+``(0.5 * IBD1 + IBD2) / Span``. It is missing for a zero span. A
+one-chromosome run therefore summarizes only that chromosome.
+
+.. _family_origin_output:
+
+Parent-of-origin labels and haplotypes
+--------------------------------------
+
+The origin HDF5 file records directed (parent IID, child IID) rows in
+``pairs``, together with ``positions`` and ``variant_ids``. For each
+duo and marker, ``origin`` gives the child's haplotype slot inherited from
+the listed parent. ``parent_copy`` gives the transmitted haplotype slot
+in that parent. Slots are indexed 0 and 1 and an unresolved label is -1.
+The file includes phase evidence so the imputer can check haplotype order
+when reusing labels. Its marker grid precedes the sibling IBD filters.
+
+To use the ordered haplotypes in another program, request
+``--parent-origin-out`` in VCF, gzipped VCF, or BGEN format. Each exported sample is an offspring
+with at least one genotyped parent. The first allele is paternal and the
+second maternal. An unresolved or conflicting heterozygous call is
+missing. A fully called homozygote can be exported in either orientation.
+
 imputed parental genotypes file 
 --------------------------------
 .. _imputed_file:
 
-For each chromosome, the :ref:`impute.py <impute.py>` script outputs a HDF5 file containing the imputed parental genotypes. 
-(Users typically do not need to look in this file, but if they want to, HDF5 files can be read in *R* using *rhdf5* and in Python
-using *h5py*.) Consider imputing missing parental genotypes for n families on a chromosome with L genotyped variants. 
-The resulting HDF5 file will contain the following datasets:
+Parental imputation writes one HDF5 file for each analyzed chromosome
+with eligible families. Python can read it with ``h5py`` and R with
+``rhdf5``. For *n* imputed families and *L* output variants, the dosage
+fields are indexed by family, then variant.
 
     'imputed_par_gts'
-        [n x L] floating point array of imputed parental genotypes. It's the imputed missing parent if only one parent is missing and the imputed average of the both parents if both are missing.
+        [n x L] Ordinary parental dosage. This estimates the missing parent's
+        allele count when one parent is missing or the mean of the two
+        parental counts when both are missing. For two siblings, ordinary
+        imputation can average over compatible IBD states using their
+        marginal probabilities.
+
+    'num_observed_parental_alleles'
+        [n x L] Count of parental alleles observed under the hard-state
+        imputation. Robust GWAS uses this count.
+
+    'robust_imputed_par_gts'
+        [n x L] Hard-state parental dosage retained when IBD posteriors
+        are supplied. Robust GWAS reads this field when present. In a
+        hard-call-only imputation the hard dosage is in ``imputed_par_gts``.
+
+    'num_expected_observed_parental_alleles'
+        [n x L] Expected observed allele count when posteriors are supplied.
+        It can be fractional where two-sibling posterior averaging succeeds.
+
+    'posterior_num_sibships'
+        [L] Number of successful two-sibling posterior imputations at each
+        variant, written when posteriors are supplied.
 
     'pos'
         [L] vector of base pair (bp) position of variants (in the order of appearance in genotypes)
@@ -54,7 +152,7 @@ The resulting HDF5 file will contain the following datasets:
         [n] vector of family (sibship) ids of the imputed parents (in the order of appearance in genotypes); these are used internally by *snipar* and are distinct from FIDs in input files
 
     'parental_status'
-        [n*3] Array where each row shows the family status [ref] of the family of the corresponding row in families. Columns are has_father, has_mother and, single_parent.
+        [n x 3] Indicator columns ``has_father``, ``has_mother`` and ``single_parent`` in the order of the ``families`` rows.
 
     'sib_ratio_backup'
         [L] vector giving the ratio of backup imputation (not using IBD information) among families with 2 or more genotyped siblings for each variant.
@@ -97,10 +195,14 @@ text summary statistics
 -----------------------
 .. _sumstats_text:
 
-The :ref:`gwas.py <gwas.py>` script outputs one gzipped text file per chromosome containing the summary statistics for variants in the input. 
-Variants that have been filtered out (by having an MAF below the threshold, too much missingness, or missing IBD/genetic map information)
-will appear in the output file but the summary statistics will be 'nan'. The sumstats file is a white-space delimited text file. Exactly which columns are present depends on the model used.
-If using a model with proband and maternal and paternal genotypes, the sumstats file will have the following columns:
+By default :ref:`gwas.py <gwas.py>` writes one whitespace-delimited,
+gzipped summary statistics file per chromosome. The rows follow the
+observed genotype input used for the analysis. Records removed during VCF
+preparation are absent. Variants retained in the input can still have
+``nan`` estimates, for example after a GWAS allele-frequency or missingness
+filter, or when the data cannot identify an effect at that SNP.
+
+For a model with proband, maternal and paternal genotypes the columns include
 
     'chromosome'
         The chromosome of the variant
@@ -125,7 +227,8 @@ If using a model with proband and maternal and paternal genotypes, the sumstats 
     'direct_log10_P'
         The negative log10 P-value for a non-zero direct effect
 
-The following columns will not be included if '--fit_sib', '--fit_sib' or '--robust' is used:
+Parental-effect columns are present when the GWAS model estimates them.
+Sibling-difference and robust GWAS report the direct effect only.
 
     'paternal_N'
         The effective sample size for estimation of the paternal non-transmitted coefficient (NTC)

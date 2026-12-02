@@ -28,6 +28,8 @@ affect whether a large BGEN run fits. Matrix export and imputation write
 genotypes in tiles. Disk space for those outputs still scales with the
 number of samples or families times the number of retained variants.
 
+.. _family_input_modes:
+
 VCF and BGEN input
 ------------------
 
@@ -55,9 +57,12 @@ through ``--vcf``. The other analysis modes use allele dosages from the VCF call
 Phased and unphased BGEN are supported for family genotype analysis. The
 dosage for an unphased BGEN genotype is the expected first-allele count
 from its genotype probabilities. IBD inference and parental imputation
-use hard calls with posterior probability above 0.99, treating uncertain
-calls as missing. Use uniformly phased or uniformly unphased diploid,
+use hard calls with probability above 0.99 for an unphased genotype or
+for the allele on each phased haplotype. Uncertain calls are treated as
+missing. Use uniformly phased or uniformly unphased diploid,
 biallelic BGEN files for those commands.
+
+.. _imputation_quality_filters:
 
 Imputation quality filters
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -93,6 +98,8 @@ apply BGEN quality filters with BGEN as the only variant input.
 
    gwas.py phenotype.txt --vcf chr22.vcf.gz --min-quality R2=.95 --pedigree pedigree.txt --out results
    gwas.py phenotype.txt --bgen chr_@ --bgen-quality ukb_mfi_chr@.txt --pedigree pedigree.txt --out results
+
+.. _large_vcf_filters:
 
 Filtering large VCFs
 ~~~~~~~~~~~~~~~~~~~~
@@ -161,9 +168,17 @@ Use ``--impute`` to run the imputation pipeline. Chromosomes with genotyped
 full-sibling pairs produce IBD segments, marginal probabilities, and the
 genome-wide sibling relatedness summary. The imputer uses the generated
 files automatically. A singleton with one genotyped parent can be imputed
-without sibling IBD. Use ``--ibd`` for IBD alone or ``--impute --ibd-input PREFIX``
-to reuse segments. Reference the same options for quality filtering and
-variant selection as for the individual commands.
+without sibling IBD. Use ``--ibd`` for IBD alone and add ``--posterior``
+to save marker probabilities. The :ref:`quality filters <imputation_quality_filters>` apply
+to both stages. The :ref:`family output reference <family_output_files>`
+lists the filenames for each operation.
+
+To reuse segments, supply ``--impute --ibd-input PREFIX``. For example,
+``--ibd-input saved_@.ibd`` finds ``saved_1.ibd.segments.gz`` on
+chromosome 1. An adjacent ``saved_1.ibd.posterior.hdf5`` or
+``saved_1.ibd.origin.hdf5`` supplies the corresponding probabilities or
+parental labels. Supply ``--ibd-posterior FILE`` or ``--parent-origin FILE``
+for a different sidecar path. To request fresh IBD, omit ``--ibd-input``.
 
 .. code-block:: sh
 
@@ -204,7 +219,8 @@ segment files are also written. With ``--batches``, each posterior file uses
 the same batch number as its segment file.
 
 ``--joint`` fits an exact inheritance-vector HMM to each complete set of
-three or four genotyped full siblings. BED and unphased BGEN/VCF use the
+three or four genotyped full siblings when all three or six pair
+relationships, respectively, are available. BED and unphased BGEN/VCF use the
 dosage model. Phased BGEN/VCF use the haplotype model, which infers the
 parental homolog transmitted to each sibling and allows each child's
 statistical phase to switch along the chromosome. For three and four siblings,
@@ -213,8 +229,13 @@ with 16 and 64 for the dosage model. A genotyped parent can supply duoHMM
 labels to the joint model and to parental imputation.
 The hard segments for these families come from one coherent Viterbi path
 without smoothing individual pairs. The optional HDF5 output contains the
-projected pair marginals. SNIPar uses the pair HMM and the usual segment
-smoothing for the remaining pairs.
+projected pair marginals. Calling the most likely state at each marker
+separately for each pair can lose the family-wide consistency of the
+joint path. Use the segment file for hard sharing calls. For two siblings,
+larger sibships, or incomplete sets of sibling pairs, SNIPar fits the pair
+HMM and applies the usual segment smoothing. For long joint phased runs
+the code checkpoints the chromosome and recomputes blocks to limit memory
+per active family.
 
 ``ibd.py`` automatically fits the phased sibling-pair HMM to phased BGEN or
 VCF genotypes. With a pedigree, or with KING kinship and ``--agesex``,
@@ -224,7 +245,9 @@ transmitted homologs as soft evidence. With neither parent genotyped, it
 uses the eight-state phased pair model.
 ``--no-duohmm`` disables the pre-phasing step. ``--phase-switch-rate`` sets the
 sibling model's switch probability per retained heterozygote (default 0.002).
-``--unphased-ibd`` selects dosage IBD. Use it with ``--joint`` to fit the
+``--unphased-ibd`` selects dosage IBD. In the combined command it controls
+the sibling model, and the imputer can still use the original phased
+genotypes. Use it with ``--joint`` to fit the
 joint dosage model even with phased inputs. ``--joint --phased-ibd`` requires
 phased input. Without ``--joint``, SNIPar fits each pair separately.
 
@@ -318,9 +341,10 @@ Pass the segment files to carry coherent ``--joint`` Viterbi calls into
 imputation. A combined posterior estimate for larger families requires
 their joint inheritance distribution.
 
-``imputed_par_gts`` stores the ordinary estimate. ``robust_imputed_par_gts``
-and ``num_observed_parental_alleles`` store the hard-state estimate and its
-measured allele count for robust analyses. The separate
+``imputed_par_gts`` stores the ordinary estimate. When IBD posteriors
+are used, ``robust_imputed_par_gts`` retains the hard-state estimate.
+``num_observed_parental_alleles`` supplies the hard count for robust
+analyses. The separate
 ``num_expected_observed_parental_alleles`` dataset stores the posterior-weighted
 allele count, and ``posterior_num_sibships`` gives the number of successful
 two-sibling posterior imputations per marker.
@@ -337,7 +361,12 @@ gwas.py
 ``--impute_unrel`` adds individuals with neither observed nor imputed
 parental genotypes to the complete-parent analysis cohort. A singleton
 with one available parent needs an imputation for the other parent to
-enter this model.
+enter this model. ``--sib_diff`` requests sibling differences.
+``--robust`` uses the imputation supplied with ``--imp`` and reads
+hard allele counts alongside the hard-state parental estimate when the
+imputation file contains both dosage estimates. Choose at most one of
+``--sib_diff``, ``--robust``, and ``--impute_unrel``. These designs
+cannot be combined with ``--fit_sib``.
 
 gts_matrix.py
 -------------
@@ -355,7 +384,8 @@ make_rdr_grms.py
 ----------------
 Computes proband, parental, and symmetrized parent–offspring genomic
 relatedness matrices from PLINK BED genotypes and pedigree information.
-Use ``--pargts`` to include parental genotypes produced by ``impute.py``.
+Use ``--pargts`` to include parental imputation files from ``family.py --impute``
+or ``impute.py``.
 
     ``make_rdr_grms.py chr_1.bed rdr --ped pedigree.txt --hdf5_out``
 
