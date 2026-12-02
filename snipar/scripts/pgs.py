@@ -3,8 +3,10 @@
 
 Compute scores from observed genotypes, observed or imputed parental genotypes,
 and a SNP weights file. Alternatively, analyse a precomputed PGS file with a
-phenotype file. By default, one- and two-generation models use the same sample
-and report the direct/population coefficient ratio with its standard error.
+phenotype file. With observed genotypes alone, the default fits the robust
+family designs for phased or unphased input. With imputed genotypes, the
+default fits one- and two-generation models on the same sample and reports
+the direct/population coefficient ratio with its standard error.
 
 **Usage**
 
@@ -17,17 +19,24 @@ Results:
     ``OUT.pgs.txt``
         When computing scores, the table records each individual's PGS and their parents' scores.
         It also includes sibling scores with ``--fit_sib`` and grandparental scores with ``--grandpar``.
+        Robust scores include the sibship mean and, with phase, transmitted paternal and maternal haplotype scores.
 
     ``OUT.effects.txt``
         With a phenotype file, the columns ``statistic``, ``est``, and ``SE`` report the requested
         models' coefficients, including ``1.proband`` and ``2.proband``. When both models are fitted,
         ``direct_population_ratio`` gives their paired direct/population ratio and its delta-method SE.
         Assortative-mating-adjusted estimates, when requested, use ``am_adj.<parameter>`` rows.
+        Robust analysis reports ``robust.direct``, the individual design coefficients,
+        and paternal and maternal NTCs from genotyped trios.
 
     ``OUT.N.vcov.txt``, ``OUT.1_2.cross_vcov.txt``
         Each fitted generation model ``N`` has a coefficient sampling covariance matrix. A paired
         fit also writes the cross-model covariance, with one-generation terms in rows and
         two-generation terms in columns.
+
+    ``OUT.robust.designs.txt``, ``OUT.robust.vcov.txt``
+        Robust analysis reports the sample, fit status and meta-analysis weight for each family design,
+        and the cross-design covariance of the direct-effect estimates.
 """
 import argparse
 from pathlib import Path
@@ -68,6 +77,15 @@ parser.add_argument('--sep',type=str,help='Column separator in weights file (def
 parser.add_argument('--phenofile',type=str,help='Location of the phenotype file',default = None)
 score_input.add_argument('--pgs', type=str, help='Location of the pre-computed PGS file', default=None)
 parser.add_argument('--covar',type=str,help='Path to file with covariates: plain text file with columns FID, IID, covar1, covar2, ..', default=None)
+parser.add_argument('--robust', action='store_true',
+                    help='Use the robust family designs. Enabled by default with observed genotypes and no --imp.')
+origin_input = parser.add_mutually_exclusive_group()
+origin_input.add_argument('--parent-origin', metavar='FILE',
+                          help='Use paternal-first, maternal-second offspring haplotypes from family.py. '
+                               'Supply the .bgen, .vcf or .vcf.gz file alongside observed genotypes. Use @ for chromosomes.')
+origin_input.add_argument('--parent-origin-map', metavar='FILE',
+                          help='Genetic map for duoHMM inference with pposition (bp) and gposition (cM) columns. '
+                               'Use @ for chromosomes.')
 parser.add_argument('--fit_sib', action='store_true', default=False, help='Fit indirect effects from siblings')
 parser.add_argument('--parsum',action='store_true',default = False, help='Use the sum of maternal and paternal PGS in the regression (useful when imputed from sibling data alone)')
 parser.add_argument('--grandpar',action='store_true',default=False,help='Calculate imputed/observed grandparental PGS for individuals with both parents genotyped')
@@ -76,7 +94,8 @@ parser.add_argument('--gen_models',
                     type=parseNumRange,
                     nargs='*',
                     action=NumRangeAction,
-                    help='Which multi-generational models should be fit. Default fits 1 and 2 generation models. Specify a range by, for example, 1-3, where 3 fits a model with parental and grandparental scores', default='1-2')
+                    help='Explicitly fit generation models, for example 1-3. Model 3 includes parental and grandparental scores. '
+                         'The default with --imp is models 1 and 2.')
 parser.add_argument('--h2f',type=str,help='Provide heritability estimate in form h2f,h2f_SE (e.g. 0.5,0.01) from MZ-DZ comparison, RDR, or sibling realized relatedness. If provided when also fitting 2 generation model, will adjust results for assortative mating assuming equilibrium.',default=None)
 parser.add_argument('--rk',type=str,help='Provide estimate of the correlation between parents PGIs in the form rk,rk_SE (e.g 0.1,0.01). If provided with h2f, will use for adjusting estimates for assortative mating.',default=None)
 parser.add_argument('--bpg',action='store_true', default=False, help='Restrict sample to those with both parents genotyped')    
@@ -107,7 +126,24 @@ def _read_score_weights(args):
     return weights
 
 
+def _explicit_generation_model(args):
+    return (args.gen_models is not None or args.fit_sib or args.parsum or args.grandpar
+            or args.gparsum or args.compute_controls or args.h2f is not None or args.rk is not None)
+
+
 def main(args):
+    explicit_robust = getattr(args, 'robust', False)
+    generation_model = _explicit_generation_model(args)
+    robust = explicit_robust or (args.weights is not None and args.imp is None and not generation_model)
+    supplied_origin = getattr(args, 'parent_origin', None) or getattr(args, 'parent_origin_map', None)
+    if supplied_origin and (not robust or args.weights is None):
+        raise ValueError('Parent-of-origin options require robust scoring with --weights')
+    if robust:
+        if generation_model:
+            raise ValueError('--robust defines its own models and cannot be combined with --gen_models, --fit_sib, '
+                             '--parsum, --grandpar, --gparsum, --compute_controls, --h2f, or --rk')
+        if args.weights is not None and args.pedigree is None and args.imp is None:
+            raise ValueError('Robust score calculation requires --pedigree or --imp for family relationships')
     ids = None
     if getattr(args, 'keep', None) is not None:
         ids = sorted(read_id_list(args.keep))
@@ -122,15 +158,59 @@ def main(args):
     expand_ids = pgs.grandparent_score_ids if ids is not None and args.grandpar else None
 
     def vcf_samples(args, available_ids):
-        return family_vcf_samples(args, available_ids, ids=ids, sib=args.fit_sib,
+        return family_vcf_samples(args, available_ids, ids=ids, sib=args.fit_sib or robust,
                                   compute_controls=args.compute_controls, expand_ids=expand_ids)
 
-    with genotype_inputs(args, variant_ids=None if weights is None else weights.snp_dict,
+    # Unweighted variants can supply phase evidence for the robust duo HMM.
+    variants = None if weights is None or robust else weights.snp_dict
+    with genotype_inputs(args, output='auto' if robust else 'bed', variant_ids=variants,
                          vcf_samples=vcf_samples) as resolved:
-        return _main(resolved, weights, ids=ids)
+        return _main(resolved, weights, ids=ids, robust=robust)
 
 
-def _main(args, weights, *, ids=None):
+def _compute_robust(args, weights, ids, threads):
+    from snipar.pgs_family_scores import add_robust_scores, all_bgen_phased, compute_robust_scores
+
+    if (args.bed is None) == (args.bgen is None):
+        raise ValueError('Provide one observed genotype input to compute robust PGS')
+    if args.batch_size is not None and args.batch_size < 1:
+        raise ValueError('PGS batch size must be positive')
+    kind = 'bed' if args.bed is not None else 'bgen'
+    genotypes = getattr(args, kind).removesuffix('.' + kind)
+    weights = _read_score_weights(args) if weights is None else weights
+    pedigree = None
+    if args.imp is None:
+        pedigree = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
+        if len(pedigree) and tuple(pedigree[0, :2]) == ('FID', 'IID'):
+            pedigree = pedigree[1:]
+        if pedigree.shape[1] < 4 or not len(pedigree):
+            raise ValueError('Provide a pedigree with family, individual, paternal and maternal IDs')
+        files, chromosomes = parse_obsfiles(genotypes, kind, chromosomes=args.chr_range)
+        imputed = [None] * len(files)
+    else:
+        files, imputed, chromosomes = parse_filelist(genotypes, args.imp, kind, chromosomes=args.chr_range)
+
+    parent_origin = getattr(args, 'parent_origin', None)
+    # Explicit --robust with --imp retains the four-design workflow. With
+    # observed input alone, use transmission designs only with phase or labels.
+    phased = args.imp is not None or parent_origin is not None or (kind == 'bgen' and all_bgen_phased(files))
+    total = None
+    for path, imputed_path, chromosome in zip(files, imputed, chromosomes):
+        current_pedigree = pedigree if pedigree is not None else read.build_ped_from_par_gts(imputed_path)[0]
+        scores = compute_robust_scores(
+            weights, current_pedigree, **{kind + 'file': path}, ids=ids,
+            parent_origin=parent_origin,
+            parent_origin_map=getattr(args, 'parent_origin_map', None),
+            chromosome=chromosome, batch_size=args.batch_size, num_threads=threads, phased=phased,
+        )
+        if scores is not None:
+            total = scores if total is None else add_robust_scores(total, scores)
+    if total is None:
+        raise ValueError('No weighted SNPs with matching alleles in the genotype inputs')
+    return total, phased
+
+
+def _main(args, weights, *, ids=None, robust=False):
     """"Calling this function with args is equivalent to running this script from commandline with the same arguments.
     Args:
         args: list
@@ -145,7 +225,10 @@ def _main(args, weights, *, ids=None):
     print('Number of threads: '+str(num_threads))
     if args.compute_controls and (args.imp is None or args.phenofile is not None):
         raise ValueError('Use --compute_controls with imputed genotypes and analyse the resulting PGS files separately')
-    if args.weights is not None:
+    if robust and args.weights is not None:
+        pg, phased = _compute_robust(args, weights, ids, num_threads)
+        pg.write(args.out + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA')
+    elif args.weights is not None:
         if args.bed is None and args.bgen is None:
             raise ValueError('Weights provided but no observed genotypes provided')
         if args.bed is not None and args.bgen is not None:
@@ -236,13 +319,24 @@ def _main(args, weights, *, ids=None):
             raise ValueError('Pre-computed PGS provided but no phenotype provided')
         print('Reading PGS from '+args.pgs)
         pg = pgs.read_pgs(args.pgs)
+        from snipar.pgs_family_scores import DIPLOID_SCORE_COLUMNS, HAPLOTYPE_SCORE_COLUMNS
+
+        family_scores = pg.par_status is not None and set(DIPLOID_SCORE_COLUMNS).issubset(pg.sid_dict)
+        robust = robust or (family_scores and not _explicit_generation_model(args))
+        if robust:
+            if not family_scores:
+                raise ValueError('Robust PGS requires parental IDs and the proband, sibship, paternal and maternal scores')
+            haplotypes = set(HAPLOTYPE_SCORE_COLUMNS).intersection(pg.sid_dict)
+            if len(haplotypes) == 1:
+                raise ValueError('Provide both transmitted-haplotype score columns or omit both for unphased PGS')
+            phased = bool(haplotypes)
         if ids is not None:
             pg.filter_ids(pg.ids[np.isin(pg.ids, ids)])
     else:
         raise ValueError('Weights or PGS must be provided')
 
     if args.phenofile is not None:
-        if not args.parsum and 'parental' in pg.sid and 'paternal' not in pg.sid:
+        if not robust and not args.parsum and 'parental' in pg.sid and 'paternal' not in pg.sid:
             print('Using the parental sum because separate paternal and maternal scores are unavailable')
             args.parsum = True
         print('Fitting PGS for '+str(args.phenofile))
@@ -274,11 +368,17 @@ def _main(args, weights, *, ids=None):
             y.scale()
         if args.scale_pgs:
             pg.scale()
+        if robust:
+            from snipar.pgs_robust import fit_robust_pgs
+
+            return fit_robust_pgs(y, pg, ibdrel_path=args.grm, covariates=covariates,
+                                  sparse_thresh=args.sparse_thresh, outprefix=args.out, phased=phased)
         ## Estimate models, then write one table for this complete invocation.
         model_estimates = {}
         ratio = None
         adjusted = None
-        paired_models = '1' in args.gen_models and '2' in args.gen_models
+        gen_models = ('1', '2') if args.gen_models is None else args.gen_models
+        paired_models = '1' in gen_models and '2' in gen_models
         if paired_models:
             print('Estimating paired 1- and 2-generation models and direct/population ratio')
             population_fit, direct_fit, ratio = pgs.fit_pgs_model_pair(
@@ -288,11 +388,11 @@ def _main(args, weights, *, ids=None):
             alpha_1 = population_fit['alpha'], population_fit['cols']
             alpha_2 = direct_fit['alpha'], direct_fit['cols']
             model_estimates.update({1: alpha_1, 2: alpha_2})
-        elif '1' in args.gen_models:
+        elif '1' in gen_models:
             print('Estimating population effect (1 generation model)')
             alpha_1 = pgs.fit_pgs_model(y, pg, 1, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
             model_estimates[1] = alpha_1
-        if '2' in args.gen_models:
+        if '2' in gen_models:
             if not paired_models:
                 print('Estimating direct effect and parental NTCs (2 generation model)')
                 alpha_2 = pgs.fit_pgs_model(y, pg, 2, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
@@ -306,7 +406,7 @@ def _main(args, weights, *, ids=None):
                     rk, rk_se = pgs.h2f_parse(args.rk)
                     adj_estimates, adj_ses = pgs.am_adj_2gen(alpha_2[0], alpha_2[1], h2f, h2f_se, rk=rk, rk_se=rk_se, y_std=np.std(y.gts[:,0]), pg_std=np.std(pg.gts[:,np.where(pg.sid=='proband')[0][0]]))
                 adjusted = adj_estimates, adj_ses
-        if '3' in args.gen_models:
+        if '3' in gen_models:
             print('Estimating direct effect and parental IGEs and grandparental coefficients (3 generation model)')
             alpha_3 = pgs.fit_pgs_model(y, pg, 3, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
             model_estimates[3] = alpha_3

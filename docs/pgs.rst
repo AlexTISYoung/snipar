@@ -4,10 +4,11 @@ Polygenic score analysis
 ========================
 
 ``pgs.py`` computes scores for individuals and their relatives, then fits
-linear mixed models for a quantitative phenotype. By default it fits both a
-one-generation model and a two-generation model on the same complete cases,
-and estimates the ratio of the direct to population PGS coefficient, including
-its sampling standard error.
+linear mixed models for a quantitative phenotype. With observed genotypes
+alone, the default is robust family analysis, using the designs available
+for phased or unphased data. With imputed parental genotypes, it fits a
+one-generation and a two-generation model on the same complete cases and
+reports the direct/population PGS coefficient ratio and its standard error.
 
 For a binary phenotype coded 0/1, use the :doc:`pgs_binary` workflow with
 ``pgs.R``. It reuses scores computed by ``pgs.py`` and fits logistic mixed
@@ -45,15 +46,15 @@ The example specifies the corresponding column names from the bundled weights
 file. Each weight is defined with respect to ``A1``. For a delimiter other
 than whitespace, set ``--sep``.
 
-If parental genotypes are observed and no imputation files are supplied,
-provide a :ref:`pedigree <pedigree>` instead:
+For analysis with observed genotypes alone, provide a
+:ref:`pedigree <pedigree>`:
 
     ``pgs.py scores --bed combined_chr_@ --weights weights.txt --pedigree pedigree.txt``
 
-In this mode, scores are computed only for individuals with both parents
-genotyped. ``--batch_size`` controls the number of variants read at a time
-(at most 10,000 by default). SNIPar can reduce this batch size to fit available
-memory. ``--threads`` defaults to 1.
+This command uses the unphased robust designs described below.
+``--batch_size`` controls the number of variants read at a time (at most
+10,000 by default). SNIPar can reduce this batch size to fit available memory.
+``--threads`` defaults to 1.
 
 The result is ``scores.pgs.txt``. To analyse it:
 
@@ -115,11 +116,95 @@ values include ``nan``, ``NA``, and ``N/A``.
 ``.pgs.control_sibling.txt`` files for control families. Compute these scores
 first, then analyse the required score file with a separate ``--pgs`` command.
 
+Robust direct-effect estimation
+--------------------------------
+
+For phased genotypes without ``--imp``, the default uses the four family
+designs of the `robust GWAS estimator
+<https://doi.org/10.1038/s41588-025-02118-0>`_. For unphased genotypes,
+it uses the two designs described below. ``--robust`` also selects the
+robust analysis explicitly. In its score table, ``paternal`` and ``maternal``
+are the full diploid scores of the observed parents. ``sibship`` is the
+mean PGS of the genotyped sibship, including the proband. Genotyped siblings
+can contribute even if they are outside ``--keep`` or have no phenotype.
+Unavailable scores are written as ``NA``.
+
+Phased score tables also include ``paternal_haplotype`` and
+``maternal_haplotype`` for the alleles transmitted to the proband. For
+phased BGEN or VCF, duoHMM infers parental origin from the observed parent
+and child across the chromosome. The optional ``--parent-origin-map``
+takes a genetic map with ``pposition`` in bp and ``gposition`` in cM. Scores
+use the same weights and allele frame for diploid and transmitted haplotype
+genotypes. Haplotype scores sum centered allele contributions from called
+and resolved markers. Add ``--parent-origin`` to use paternal-first,
+maternal-second haplotypes exported by ``family.py`` alongside any of
+the observed genotype formats. Use ``@`` in the origin file path for
+per-chromosome files.
+
+.. code-block:: sh
+
+   pgs.py scores --vcf chr_@.vcf.gz --chr_range 1-22 \
+       --pedigree pedigree.txt --weights weights.txt
+   pgs.py analysis --pgs scores.pgs.txt --phenofile phenotype.txt \
+       --grm relationships.seg
+
+To use previously labelled haplotypes, add
+``--parent-origin origin_@.bgen`` to the scoring command. The phenotype
+and GRM can also be supplied during scoring to run both steps together.
+When reading a robust score table, ``--pgs`` selects the original designs
+from its columns. Phased tables contain both haplotype score columns.
+
+.. list-table:: Robust family designs
+   :header-rows: 1
+
+   * - Genotyped relatives
+     - Direct-effect predictor
+     - Controls
+   * - Siblings, neither parent
+     - ``proband``
+     - ``sibship``
+   * - Both parents
+     - ``proband``
+     - ``paternal`` and ``maternal``
+   * - Father only
+     - ``paternal_haplotype``
+     - ``paternal``
+   * - Mother only
+     - ``maternal_haplotype``
+     - ``maternal``
+
+The unphased score table contains the four diploid columns ``proband``,
+``sibship``, ``paternal``, and ``maternal``. The sibling design uses
+offspring with a genotyped sibling and fewer than two genotyped parents.
+The trio design uses offspring with both parents genotyped. With a mixture
+of phased and unphased chromosome files, use these two designs or supply
+parent-of-origin labels to use the four phased designs.
+
+Each design has its own intercept and covariate coefficients. The model
+estimates common variance components and fits each eligible design by
+generalized least squares. It uses the resulting cross-design sampling
+covariance in a fixed-effect meta-analysis. With ``--grm``, this covariance
+includes relatedness between individuals in different designs. If supplied,
+``--scale_pgs`` applies the same proband-based scale to every score column.
+
+``OUT.effects.txt`` reports the combined ``robust.direct`` estimate, its
+standard error, and the fitted coefficients for each design. The trio
+regression supplies ``robust.paternal_ntc`` and ``robust.maternal_ntc``
+and their standard errors in both workflows. These entries are ``NA``
+when the trio regression cannot be fitted.
+``OUT.robust.designs.txt`` records each design's sample size, fit status,
+and meta-analysis weight. ``OUT.robust.vcov.txt`` contains the sampling
+covariance matrix for the included direct-effect coefficients. Designs
+with too few complete observations or a collinear model are reported in
+the status table.
+
 Choose models and samples
 -------------------------
 
 ``--gen_models`` selects models by number, for example ``--gen_models 2`` or
-``--gen_models 1-3``. The default is ``1-2``.
+``--gen_models 1-3``. It explicitly selects the generation models for
+observed-only inputs and robust score files. The default with ``--imp``
+or a conventional precomputed score table is ``1-2``.
 
 .. list-table:: Regression models
    :header-rows: 1

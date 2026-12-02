@@ -423,7 +423,7 @@ class pgarray(gtarray):
         self.gts = self.gts / sf
         return sf
 
-    def write(self, filename, scale=False, *, return_array=True):
+    def write(self, filename, scale=False, *, return_array=True, missing='nan'):
         if scale:
             self.scale()
         if self.fams is None:
@@ -444,6 +444,9 @@ class pgarray(gtarray):
                 parents[self.par_status[rows] != 0] = 'NA'
                 metadata.extend(parents.T)
             values = ma.asarray(self.gts[rows], dtype=float).filled(np.nan)
+            if missing != 'nan':
+                values = values.astype(str)
+                values[values == 'nan'] = missing
             return np.column_stack((*metadata, values))
 
         print('Writing PGS to ' + str(filename))
