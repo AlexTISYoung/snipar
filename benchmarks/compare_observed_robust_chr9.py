@@ -170,7 +170,7 @@ def compare(source, output, target_count, seed):
                 digest.update(chunk)
             checksums[name] = digest.hexdigest()
     report = dict(input_sha256=checksums, manifest=json.loads((source / 'manifest.json').read_text()), phenotype_seed=seed,
-                  phenotype_model='0.2*child_first_allele_dosage + 0.25*centered_typed_parent_dosage '
+                  phenotype_model='0.2*centered_child_first_allele_dosage + 0.25*centered_typed_parent_dosage '
                                   '(zero if untyped) + independent shared family N(0,0.3) + residual N(0,0.7)',
                   causal_snp=variants[causal], causal_alleles=alleles, causal_af=float(af[ix]),
                   n_people=len(y), n_sibships=len(labels), panel=len(targets),

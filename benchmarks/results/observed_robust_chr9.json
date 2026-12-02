@@ -45,7 +45,7 @@
     }
   },
   "phenotype_seed": 473902,
-  "phenotype_model": "0.2*child_first_allele_dosage + 0.25*centered_typed_parent_dosage (zero if untyped) + independent shared family N(0,0.3) + residual N(0,0.7)",
+  "phenotype_model": "0.2*centered_child_first_allele_dosage + 0.25*centered_typed_parent_dosage (zero if untyped) + independent shared family N(0,0.3) + residual N(0,0.7)",
   "causal_snp": "rs150986694",
   "causal_alleles": [
     "T",
