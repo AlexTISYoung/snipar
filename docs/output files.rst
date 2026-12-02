@@ -362,6 +362,11 @@ For a model with proband, maternal and paternal genotypes the columns include
 
 Parental-effect columns are present when the GWAS model estimates them.
 Sibling-difference and robust GWAS report the direct effect only.
+In an observed-only phased robust GWAS, ``direct_Beta`` and ``direct_SE``
+combine the informative trio, sibling and single-parent duo regressions at
+that SNP. ``direct_N`` is an effective sample size derived from the standard
+error. The chromosome log gives the number of offspring assigned to each
+design before marker-specific missingness and transmission checks.
 
     'paternal_N'
         The effective sample size for estimation of the paternal non-transmitted coefficient (NTC)

@@ -1,0 +1,215 @@
+"""Check observed-only robust SNP effects against known transmissions and dense GLS."""
+
+from types import SimpleNamespace
+
+import h5py
+import numpy as np
+import pytest
+
+from snipar.scripts import gwas
+from snipar.vcf import convert_vcf
+
+
+GROUPS = ('trio', 'siblings', 'paternal_duo', 'maternal_duo')
+MARKER = 17
+
+
+def write_table(path, header, rows):
+    with path.open('w') as stream:
+        print(header, file=stream)
+        for row in rows:
+            print(*row, file=stream)
+    return path
+
+
+@pytest.fixture(scope='module')
+def cohort(tmp_path_factory):
+    root = tmp_path_factory.mktemp('observed_gwas')
+    rng = np.random.default_rng(3707)
+    calls, rows, ped = {}, [], []
+    nmarkers = 36
+    for group in GROUPS:
+        for i in range(20):
+            fid = f'{group}{i}'
+            father, mother = fid + 'F', fid + 'M'
+            parents = rng.binomial(1, .45, (2, 2, nmarkers))
+            # Flanking opposite-homozygote markers label the two child haplotypes.
+            anchors = rng.integers(2, size=nmarkers // 4)
+            parents[0, :, ::4], parents[1, :, ::4] = anchors, 1 - anchors
+            if group in ('trio', 'paternal_duo') or (group == 'siblings' and i % 3 == 0):
+                calls[father] = parents[0]
+            if group in ('trio', 'maternal_duo') or (group == 'siblings' and i % 3 == 1):
+                calls[mother] = parents[1]
+            nchildren = 2 + (i % 2) if group in ('siblings', 'trio') else 1
+            children = parents[np.arange(2), rng.integers(2, size=(nchildren, 2))]
+            sibmean = children[:, :, MARKER].sum(axis=1).mean()
+            for j, child in enumerate(children):
+                iid = f'{fid}.{j}'
+                # Family identity follows the shared parents even when a typed
+                # sibling was recorded under a different household identifier.
+                pedigree_fid = fid + '.household2' if j and i % 5 == 0 else fid
+                paternal_id = '0' if group == 'maternal_duo' and i % 2 == 0 else father
+                maternal_id = '0' if group == 'paternal_duo' and i % 2 == 0 else mother
+                ped.append((pedigree_fid, iid, paternal_id, maternal_id))
+                calls[iid] = child[::-1] if rng.integers(2) else child
+                # All siblings are typed. In some families only one is phenotyped.
+                if j and i % 2 == 0:
+                    continue
+                dosage = child[:, MARKER].sum()
+                parent_dosages = parents[:, :, MARKER].sum(axis=1)
+                if group == 'trio':
+                    predictors = [dosage, *parent_dosages]
+                elif group == 'siblings':
+                    predictors = [dosage, sibmean]
+                else:
+                    k = int(group == 'maternal_duo')
+                    predictors = [child[k, MARKER], parent_dosages[k]]
+                covar = rng.normal()
+                y = .35 * dosage + .25 * parent_dosages[0] + .3 * covar + rng.normal()
+                rows.append((group, fid, iid, y, covar, predictors))
+    for group in ('paternal_duo', 'maternal_duo'):
+        for failure in ('ambiguous_heterozygote', 'ambiguous_homozygote', 'nonmendelian'):
+            fid = f'{group}_{failure}'
+            iid, parent = fid + '.child', fid + '.parent'
+            father, mother = (parent, '0') if group == 'paternal_duo' else ('0', parent)
+            # No flanking marker identifies the child's parental copy. Retaining
+            # only a homozygous child here would select on the focal genotype.
+            calls[parent] = np.zeros((2, nmarkers), dtype=int)
+            calls[parent][:, MARKER] = (0, 1)
+            calls[iid] = calls[parent].copy()
+            if failure == 'ambiguous_homozygote':
+                calls[iid][:, MARKER] = 0
+            elif failure == 'nonmendelian':
+                calls[parent][:, MARKER] = 0
+                calls[iid][:, MARKER] = 1
+            ped.append((fid, iid, father, mother))
+            rows.append((group, fid, iid, 100., 1., None))
+    # An extreme singleton would change the answer immediately if admitted.
+    calls['singleton'] = rng.integers(2, size=(2, nmarkers))
+    ped.append(('single', 'singleton', '0', '0'))
+    path = root / 'phased.vcf'
+    with path.open('w') as stream:
+        print('##fileformat=VCFv4.2', file=stream)
+        print('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">', file=stream)
+        print('#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT', *calls, sep='\t', file=stream)
+        for m in range(nmarkers):
+            genotypes = [f'{g[0, m]}|{g[1, m]}' for g in calls.values()]
+            print(1, 1000 + m * 10, f'm{m}', 'A', 'G', '.', 'PASS', '.', 'GT', *genotypes,
+                  sep='\t', file=stream)
+    bgen = convert_vcf(path, root / 'bgen', output='phased').bgen
+    pedigree = write_table(root / 'pedigree', 'FID IID FATHER_ID MOTHER_ID', ped)
+    phen = write_table(root / 'phen', 'FID IID y', [
+        ('single', 'singleton', 1e5), *((fid, iid, y) for _, fid, iid, y, _, _ in reversed(rows))])
+    covar = write_table(root / 'covar', 'FID IID x', [
+        ('single', 'singleton', 0), *((fid, iid, x) for _, fid, iid, _, x, _ in rows)])
+    # Add related people spanning designs to exercise correlated-effect meta-analysis.
+    ids = [[r[2] for r in rows if r[0] == group and r[2].endswith('.0')] for group in GROUPS]
+    edges = [(a, b, .4) for left, right in [(0, 1), (2, 3)] for a, b in zip(ids[left], ids[right])]
+    grm = write_table(root / 'related.seg', 'ID1 ID2 PropIBD', edges)
+    return SimpleNamespace(vcf=path, bgen=bgen, ped=pedigree, phen=phen, covar=covar, grm=grm,
+                           edges=edges, rows=rows)
+
+
+def dense_oracle(cohort, designs, use_grm=False):
+    rows = [r for r in cohort.rows if r[0] in designs and r[5] is not None]
+    family = np.array([r[1] for r in rows])
+    covariance = .4 * np.equal.outer(family, family) + .6 * np.eye(len(rows))
+    if use_grm:
+        kinship = np.eye(len(rows))
+        order = {r[2]: i for i, r in enumerate(rows)}
+        for a, b, value in cohort.edges:
+            kinship[order[a], order[b]] = kinship[order[b], order[a]] = value
+        covariance += .7 * kinship
+    effects, weights = [], []
+    for design in designs:
+        ix = np.array([i for i, row in enumerate(rows) if row[0] == design])
+        x = np.array([[1, rows[i][4], *rows[i][5]] for i in ix])
+        y = np.array([rows[i][3] for i in ix])
+        precision_x = np.linalg.solve(covariance[np.ix_(ix, ix)], x)
+        influence = np.linalg.solve(x.T @ precision_x, precision_x.T)[2]
+        row = np.zeros(len(rows))
+        row[ix] = influence
+        weights.append(row)
+        effects.append(influence @ y)
+    weights = np.stack(weights)
+    effect_covariance = weights @ covariance @ weights.T
+    precision = np.linalg.solve(effect_covariance, np.ones(len(designs)))
+    return np.dot(precision, effects) / precision.sum(), 1 / precision.sum()
+
+
+def run_gwas(cohort, output, flag, source, extra=(), use_grm=False):
+    variance = ['--grm', str(cohort.grm), '--vc_list', '.7', '.4', '.6'] if use_grm else [
+        '--vc_list', '.4', '.6']
+    args = [str(cohort.phen), flag, str(source), '--pedigree', str(cohort.ped),
+            '--covar', str(cohort.covar), '--robust', *variance, '--threads', '1', '--out', str(output), *extra]
+    gwas.main(gwas.parser.parse_args(args))
+    with h5py.File(str(output) + '.sumstats.hdf5') as result:
+        bim = result['bim'].asstr()[:]
+        index, = np.flatnonzero(bim[:, 1] == f'm{MARKER}')
+        sign = {'A': -1, 'G': 1}[bim[index, 3]]
+        estimate, variance = result['estimate'][:, 0], result['estimate_covariance'][:, 0, 0]
+        np.testing.assert_allclose(result['estimate_ses'][:, 0] ** 2, variance, rtol=3e-7, equal_nan=True)
+        return (sign * estimate[index], variance[index]), (estimate, variance)
+
+
+@pytest.mark.parametrize('design', GROUPS)
+def test_each_design_matches_known_transmission_gls(cohort, tmp_path, design):
+    keep = tmp_path / 'keep'
+    keep.write_text(''.join(r[2] + '\n' for r in cohort.rows if r[0] == design))
+    observed, _ = run_gwas(cohort, tmp_path / 'out', '--bgen', cohort.bgen,
+                           ['--keep', str(keep), '--batch_size', '7'])
+    np.testing.assert_allclose(observed, dense_oracle(cohort, [design]), rtol=3e-6, atol=1e-7)
+
+
+def test_observed_robust_null_and_association_are_invariant_to_covariate_units(cohort, tmp_path):
+    outputs = []
+    for name, scale, shift in [('original', 1., 0.), ('scaled', 1.e9, 5.e12)]:
+        covar = tmp_path / (name + '.covar')
+        covar.write_text('FID IID x\n' + ''.join(
+            f'{row[1]} {row[2]} {scale * row[4] + shift:.17g}\n' for row in cohort.rows))
+        prefix = str(tmp_path / name)
+        args = [str(cohort.phen), '--bgen', str(cohort.bgen), '--pedigree', str(cohort.ped),
+                '--covar', str(covar), '--robust', '--threads', '1', '--out', prefix,
+                '--vc_out', prefix + '.vc']
+        gwas.main(gwas.parser.parse_args(args))
+        with h5py.File(prefix + '.sumstats.hdf5') as result:
+            outputs.append((np.loadtxt(prefix + '.vc'), result['estimate'][:], result['estimate_ses'][:]))
+    for actual, expected in zip(*outputs):
+        np.testing.assert_allclose(actual, expected, rtol=2e-6, atol=1e-8, equal_nan=True)
+
+
+@pytest.mark.parametrize('use_grm', [False, True])
+def test_mixed_design_meta_and_source_agreement(cohort, tmp_path, use_grm):
+    expected = dense_oracle(cohort, GROUPS, use_grm)
+    sources = [('--bgen', cohort.bgen, '7', '1'), ('--vcf', cohort.vcf, '13', '2')]
+    outputs = []
+    for flag, source, batch, cpus in sources:
+        observed, tables = run_gwas(cohort, tmp_path / flag[2:], flag, source,
+                                    ['--batch_size', batch, '--cpus', cpus], use_grm=use_grm)
+        np.testing.assert_allclose(observed, expected, rtol=3e-6, atol=1e-7)
+        outputs.append(tables)
+    np.testing.assert_allclose(*outputs, equal_nan=True)
+
+
+def test_unphased_inputs_need_imputation(cohort, tmp_path):
+    vcf = tmp_path / 'unphased.vcf'
+    vcf.write_text(cohort.vcf.read_text().replace('|', '/'))
+    bed = convert_vcf(vcf, tmp_path / 'bed').bed
+    for flag, source in [('--bed', bed), ('--vcf', vcf)]:
+        with pytest.raises(ValueError, match=r'(?i)phas|imput'):
+            run_gwas(cohort, tmp_path / 'result', flag, source)
+
+
+def test_unphased_bgen_needs_imputation(cohort, tmp_path):
+    bgen = pytest.importorskip('bgen')
+    from snipar.utilities import open_bgen
+
+    with open_bgen(cohort.bgen + '.bgen') as original:
+        ids = list(original.samples)
+    prefix = tmp_path / 'unphased'
+    with bgen.BgenWriter(prefix.with_suffix('.bgen'), len(ids), ids, compression='zlib', layout=2) as writer:
+        probabilities = np.tile([[0., 1., 0.]], (len(ids), 1))
+        writer.add_variant('v1', 'v1', '1', 100, ['A', 'G'], probabilities,
+                           ploidy=2, phased=False, bit_depth=8)
+    with pytest.raises(ValueError, match=r'(?i)requires phased'):
+        run_gwas(cohort, tmp_path / 'result', '--bgen', prefix)

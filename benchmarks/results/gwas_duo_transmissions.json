@@ -1,0 +1,63 @@
+{
+  "cohort": "IGSR 30x expanded 3,202-sample panel, chr22 GRCh38. EUR offspring with two sequenced EUR parents; first complete trio per pedigree, one parent withheld, alternating paternal and maternal by family. There were 43 visible fathers and 43 visible mothers.",
+  "variants": "Biallelic single-nucleotide variants between 17 and 25 Mb with complete calls in all selected trios and MAF at least 0.01 in the 172 visible samples.",
+  "input_sources": "Exact public URLs and download commands for chr22 VCF, IGSR pedigree and SHAPEIT GRCh38 map are in benchmarks/EUR_1000G.rst.",
+  "beagle": {
+    "version": "5.5, 27Feb25.75f",
+    "nthreads": 4,
+    "seed": 20261127,
+    "impute": false,
+    "reference_samples": 0,
+    "visible_samples": 172,
+    "wall_seconds": 48,
+    "phasing_seconds": 46,
+    "input": "Child and visible parent only, rewritten as unphased genotypes; no pedigree supplied. The other parent is withheld before statistical phasing."
+  },
+  "snipar": {
+    "hmm": "Four-state duoHMM, focal emission omitted, conservative switch probability 0.001 for both participants at focal marker. Nonfocal mismatch and switch probabilities 0.001. SHAPEIT GRCh38 chr22 map. Minimum child origin posterior 0.99, haplotype genotype probability strictly greater than 0.99.",
+    "backend": "Mac arm64, macOS 26.6.2, 12 logical CPUs, 16 GiB RAM; Python 3.12.16, NumPy 2.5.5, Numba 0.68.1.",
+    "vcf_quality": "All input records were observed GT calls. Beagle impute=false declares DR2 but leaves INFO empty at these observed sites, so this fixture disables the site-quality filter.",
+    "timing_scope": "One VCF-to-BGEN conversion. Three transmission preparations on the same open reader with warm filesystem/compiled-kernel caches. Preparation includes HMM inference and indexed temporary output; excludes validation reads and phenotype regression."
+  },
+  "reproduce": [
+    "python benchmarks/benchmark_parent_origin.py prepare-duos chr22.vcf.gz pedigree_population.txt chr22.map.gz empirical --start 17000000 --end 25000000",
+    "python benchmarks/benchmark_parent_origin.py phase empirical chr22.map.gz empirical --beagle-jar beagle.27Feb25.75f.jar --threads 4",
+    "python benchmarks/benchmark_parent_origin.py gwas-transmissions empirical empirical/beagle.vcf.gz results --threads 4 --repeat 3"
+  ],
+  "executed_command": "PYTHONPATH=. python benchmarks/benchmark_parent_origin.py gwas-transmissions empirical empirical/beagle.vcf.gz results --threads 4 --repeat 3",
+  "fixture_sha256": {
+    "phase_vcf": "1cc4d1a9c5934c7e046a992b74bbd889e3d0f0ceae2f0bb5077c537405c9d5fc",
+    "pedigree": "e7d433d518c8046d91ea351a898cad42039beae8b1ab04f6303b107c62c6122c",
+    "parent_truth_bed": "827d8862d7fb365e6826f09134c1503fa25ee2a75b42d270e3b6969bae5ff949",
+    "genetic_map": "232a66325bd094e1dfd06c938042f327cbd4d3c9fa5c68444ae97bc110d5002f"
+  },
+  "scoring": "Truth for a heterozygous child with heterozygous typed parent is the opposite allele to the allele in the homozygous withheld parent. A homozygous child with heterozygous typed parent and Mendelian-consistent withheld parent identifies its own transmitted allele, so that stratum measures coverage.",
+  "observed": {
+    "trios": 86,
+    "variants": 28188,
+    "threads": 4,
+    "grch38_bp_range": [
+      17000037,
+      24999405
+    ],
+    "vcf_conversion_seconds": 0.4779992090770975,
+    "prepare_seconds": [
+      1.5617836660239846,
+      1.4464367079781368,
+      1.2784280420746654
+    ],
+    "packed_bytes": 845640,
+    "counts": {
+      "known_parent_het_child_hom": {
+        "eligible": 282982,
+        "called": 274134,
+        "correct": 274134
+      },
+      "both_heterozygous_withheld_homozygous": {
+        "eligible": 175533,
+        "called": 172821,
+        "correct": 168311
+      }
+    }
+  }
+}

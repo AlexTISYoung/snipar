@@ -17,7 +17,7 @@ from numba import config, get_num_threads, set_num_threads, threading_layer
 
 from snipar.gtarray import gtarray
 from snipar.read.family import (
-    IdIndex, _sample_plan, _assemble, _assemble_parallel, _read_imputed, imputed_matrix_shape, read_imputed_matrix,
+    IdIndex, observed_robust_plan, _sample_plan, _assemble, _assemble_parallel, _read_imputed, imputed_matrix_shape, read_imputed_matrix,
 )
 from snipar.read.variants import MatchedVariants, NoMatchingVariantsError, bgen_variant_ids
 from snipar.read.variants import match_variants as align_imputed_variants
@@ -106,7 +106,7 @@ def get_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par_gts
 def prepare_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par_gts_f=None,
                        ids=None, parsum=False, sib=False, sib_diff=False, compute_controls=False,
                        include_unrel=False, robust=False, trios_sibs=False, verbose=False,
-                       num_threads=None, sample_plans=None, *, _split_pedigree=True):
+                       num_threads=None, sample_plans=None, *, observed_robust=False, _split_pedigree=True):
     """Open a chromosome and reuse its sample and variant alignments across reads.
 
     Call ``match_variants`` once and pass slices of its result to ``read``.
@@ -115,6 +115,8 @@ def prepare_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par
     """
     if (bedfile is None) == (bgenfile is None):
         raise ValueError('Must provide exactly one BED or BGEN file')
+    if observed_robust and (bedfile is not None or par_gts_f is not None or compute_controls):
+        raise ValueError('Observed robust GWAS requires phased BGEN or phased VCF genotypes')
     if num_threads is not None and num_threads < 1:
         raise ValueError('Genotype reader threads must be positive')
     if sum((sib, sib_diff, trios_sibs)) > 1:
@@ -137,6 +139,8 @@ def prepare_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par
         plan_args = (ped, imp_fams, ids, compute_controls, _split_pedigree)
         plan_options = dict(parsum=parsum, sib=sib, sib_diff=sib_diff, include_unrel=include_unrel,
                             trios_sibs=trios_sibs, verbose=verbose)
+        if observed_robust:
+            plan_options['observed_robust'] = True
         yield _PreparedFamilyReader(observed, source, sample_plans, plan_args, plan_options,
                                     filename, robust, num_threads)
 
@@ -184,6 +188,8 @@ class _PreparedFamilyReader:
                     pedigrees.append(ped[group])
         observed_ids = (bed._read_iids(self._bedfile, self._observed) if self._is_bed
                         else np.asarray(self._observed.samples, dtype=str))
+        if self._plan_options.get('observed_robust'):
+            return (observed_robust_plan(pedigrees[0], observed_ids, ids),), pedigrees
         lookup = IdIndex(observed_ids)
         plans = tuple(_sample_plan(group, observed_ids, lookup, imp_fams, ids, **self._plan_options)
                       for group in pedigrees)
@@ -297,7 +303,8 @@ class _PreparedFamilyReader:
             observed = self._observed.read((samples, variants.observed), dtype=np.int8, order=order)
         else:
             observed = bgen._first_allele_dosage(self._observed, samples, variants.observed,
-                                                num_threads=self._num_threads, order=order)
+                                                num_threads=self._num_threads, order=order,
+                                                phased_only=plan.robust_design is not None)
         imputed = np.empty((0, n_variants), np.float32)
         if plan.imputed.size:
             if self._imputed_gts is None or np.any(variants.imputed < 0):
@@ -308,7 +315,8 @@ class _PreparedFamilyReader:
         output = np.empty((len(plan.ids), plan.n_components, n_variants), np.float32, order=order)
         params = (output, observed, imputed, plan.genotype_rows, plan.parent_status, plan.sibling_members,
                   plan.member_offsets, plan.sibling_targets, plan.target_offsets, plan.parsum and not plan.trios_sibs,
-                  plan.sib, plan.sib_diff, plan.trios_sibs, variants.flipped, self._robust, counts, num_al)
+                  plan.sib, plan.sib_diff, plan.trios_sibs, variants.flipped, self._robust, counts, num_al,
+                  plan.robust_design is not None)
         parallel = self._num_threads is not None and self._num_threads > 1 and output.size >= 1_000_000
         if parallel:
             previous = get_num_threads()
@@ -326,7 +334,7 @@ class _PreparedFamilyReader:
                          alleles=variants.alleles, fams=plan.fams, ped=pedigree,
                          par_status=None if plan.sib_diff else plan.parent_status,
                          num_obs_par_al=counts.astype(np.float16) if self._robust else None)
-        if plan.trios_sibs:
+        if plan.trios_sibs and plan.robust_design is None:
             result.complete_trios_inds = np.arange(plan.trio_count)
             result.sibs_inds = np.arange(plan.trio_count, len(plan.ids))
         return result
@@ -476,6 +484,14 @@ def get_ids_with_sibs(gts_f: str,
 
     print(f'Using {len(ids)} samples for the sib-difference estimator')
     return ids, fam_labels, gt_indices
+
+def get_ids_with_observed_robust(gts_f, ped, ids=None):
+    """Return the ordered phenotype cohort for observed-only robust GWAS."""
+    observed = _observed_ids(gts_f)
+    ped = ped[~np.char.startswith(ped[:, 0], '_')]
+    selected, families = observed_robust_plan(ped, observed, ids, select_only=True)
+    return selected, _fill_unrelated_labels(families)
+
 
 def get_ids_with_trios_sibs(gts_f: str,
                             ped: np.ndarray, 

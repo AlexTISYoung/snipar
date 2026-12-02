@@ -262,7 +262,8 @@ def test_gls_skips_roundoff_scale_collinearity_within_a_batch():
     np.testing.assert_allclose(covariance[0], np.linalg.inv(stable), rtol=1e-14)
 
 
-def test_gwas_quality_filters_match_input_subset(family_inputs, tmp_path):
+@pytest.mark.parametrize('observed_robust', [False, True])
+def test_gwas_quality_filters_match_input_subset(family_inputs, tmp_path, observed_robust):
     root, vcf, _ = family_inputs
     annotated = tmp_path / 'annotated.vcf.gz'
     scores = tmp_path / 'quality.tsv'
@@ -282,18 +283,25 @@ def test_gwas_quality_filters_match_input_subset(family_inputs, tmp_path):
             fields[7] = f'R2={score}'
             target.write('\t'.join(fields))
 
-    bed = convert_vcf(vcf, tmp_path / 'bed', variant_ids=selected).bed
     bgen = convert_vcf(vcf, tmp_path / 'bgen', output='phased').bgen
-    common = [str(root / 'phenotype.txt'), '--imp', str(root / 'parents'), '--vc_list', '.4', '.6',
+    if observed_robust:
+        subset = convert_vcf(vcf, tmp_path / 'subset', output='phased', variant_ids=selected)
+        reference = ['--bgen', subset.bgen]
+        analysis = ['--robust', '--pedigree', str(root / 'pedigree.txt')]
+    else:
+        subset = convert_vcf(vcf, tmp_path / 'subset', variant_ids=selected)
+        reference = ['--bed', subset.bed]
+        analysis = ['--imp', str(root / 'parents')]
+    common = [str(root / 'phenotype.txt'), *analysis, '--vc_list', '.4', '.6',
               '--threads', '1', '--cpus', '2', '--batch_size', '8']
     for name, options in {
-        'bed': ['--bed', bed],
+        'reference': reference,
         'vcf': ['--vcf', str(annotated)],
         'bgen': ['--bgen', bgen, '--bgen-quality', str(scores)],
     }.items():
         gwas.main(gwas.parser.parse_args([*common, *options, '--out', str(tmp_path / name)]))
 
-    with h5py.File(tmp_path / 'bed.sumstats.hdf5') as expected:
+    with h5py.File(tmp_path / 'reference.sumstats.hdf5') as expected:
         assert set(expected['bim'].asstr()[:, 1]) == selected
         for name in ('vcf', 'bgen'):
             with h5py.File(tmp_path / f'{name}.sumstats.hdf5') as actual:

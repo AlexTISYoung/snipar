@@ -183,6 +183,28 @@ counts of observed parental alleles. Inspect the ``direct_Beta`` and
    gwas.py phenotype.txt --bed chr_@_mixed --imp chr_@_mixed --grm last_gen_rel.seg --robust \
        --chr_range 1 --cpus 1 --out chr_@_robust
 
+Checking a phased robust GWAS against simulated effects
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The bundled simulated chromosome has phased genotypes, a quantitative
+phenotype and known SNP effects. From a fresh directory, run the following
+commands to compare the observed-only robust estimate with the true DGE.
+
+.. code-block:: sh
+
+   snipar_example_data.py --dest phased_example
+   cd phased_example
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+       --parent-origin-map genetic_map.txt --out observed_@
+   python estimate_sim_effects.py observed_1.sumstats.hdf5 phenotype.effects.txt
+
+The final command reports the slope of estimated DGE on true DGE minus
+one, with its standard error. This panel includes father-only and
+mother-only duos, trios, and siblings with zero or one typed parent. To
+measure what the duos add, rerun GWAS on the same files with a new output
+prefix, omitting both ``--robust`` and ``--parent-origin-map``. Compare
+``direct_SE`` for shared SNPs. The second fit uses only trios and siblings.
+
 Increasing power for family-GWAS by including singletons
 --------------------------------------------------------
 

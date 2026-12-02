@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import log_ndtr
 import snipar.read as read
+from snipar.read.family import TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
 from snipar.read.variants import MatchedVariants
 import snipar.slmm as slmm
 from snipar.gtarray import impute_missing, impute_unrel_par_gts
@@ -229,7 +230,7 @@ def _readers(stack, options, plans, sibling_plans):
 
 
 def _start_process_worker(options, plans, sibling_plans, y, components, sigmas, covar,
-                          family_labels, add_jitter, threads, processor, model_ids, variants):
+                          family_labels, add_jitter, threads, processor, model_ids, variants, transmissions=None):
     from numba import config, set_num_threads
 
     set_num_threads(min(threads, config.NUMBA_NUM_THREADS))
@@ -246,13 +247,51 @@ def _start_process_worker(options, plans, sibling_plans, y, components, sigmas, 
     Finalize(None, stack.close, exitpriority=1)
     _var_dict.clear()
     _var_dict.update(model=model, reader=reader, sibling_reader=sibling, batch_processor=processor,
-                     model_ids=model_ids.view(), variants=MatchedVariants(*(a.view() for a in variants)))
+                     model_ids=model_ids.view(), transmissions=transmissions, variants=MatchedVariants(*(a.view() for a in variants)))
 
 
 _var_dict = {}
 
 def _run_worker_batch(batch):
     return _var_dict['batch_processor'](_var_dict['variants'].subset(batch))
+
+
+def _observed_robust_batch(G, variants, worker, min_maf, max_missing):
+    plan = worker['reader'].sample_plans[0]
+    if not np.array_equal(G.ids, plan.ids):
+        raise ValueError('Observed robust genotype plan must match the ordered phenotype cohort')
+    design = plan.robust_design
+    dosage = G.gts.data
+    missing = np.zeros(G.shape[-1], dtype=np.intp)
+    # Count missing required dosage observations. A single unresolved phase
+    # label excludes only its own duo at that SNP, independently of this QC.
+    for group in range(len(ROBUST_DESIGNS)):
+        rows = np.flatnonzero(design == group)
+        if not rows.size:
+            continue
+        complete = np.isfinite(dosage[rows, 0, :])
+        needed = (1, 2) if group == TRIO else ((2,) if group == MATERNAL_DUO else (1,))
+        for column in needed:
+            complete &= np.isfinite(dosage[rows, column, :])
+        missing += len(rows) - complete.sum(axis=0)
+    keep = ((G.freqs > min_maf) & (G.freqs < 1 - min_maf) &
+            (100 * missing <= max_missing * len(design)))
+    freqs, sid = G.freqs[keep], G.sid[keep]
+    if not sid.size:
+        return freqs, sid, None, None, None
+    if not keep.all():
+        dosage = dosage[..., keep]
+    duos = np.flatnonzero(design >= PATERNAL_DUO)
+    if len(duos):
+        maternal = np.flatnonzero(design == MATERNAL_DUO)
+        dosage[maternal, 1, :] = dosage[maternal, 2, :]
+        # The origin caller requires a confident hard call on each parental
+        # haplotype. Condition on that same diploid genotype in the duo fit.
+        dosage[duos, 1, :] = np.rint(dosage[duos, 1, :])
+        dosage[duos, 0, :] = worker['transmissions'].read(variants.observed[keep])
+    if 'robust_gls' not in worker:
+        worker['robust_gls'] = slmm.ObservedRobustGLS(worker['model'], design)
+    return freqs, sid, *worker['robust_gls'].fit(dosage)
 
 
 def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None, bgenfile=None, par_gts_f=None,
@@ -282,6 +321,8 @@ def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None
     if reader is None and not impute_unrel and np.any(G.fams == ''):
         raise ValueError('No family label from pedigree for some individuals')
     G.compute_freqs()
+    if reader is not None and robust and reader.sample_plans[0].robust_design is not None:
+        return _observed_robust_batch(G, matched_variants, worker, min_maf, max_missing)
     if impute_unrel and G.sid.size:
         G = impute_unrel_par_gts(G, sib=fit_sib, parsum=parsum, ped=ped)
     maf_pass = G.filter_maf(min_maf, verbose=verbose)
@@ -346,16 +387,19 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                        fit_sib=False, sib_diff=False, parsum=False, impute_unrel=False, max_missing=5, min_maf=0.01, 
                        no_hdf5_out=False, no_txt_out=False, cpus=1, debug=False, robust=False, trios_sibs=False, trios_only=False,
                        add_jitter=False, standard_gwas=False, batch_size=None, *,
-                       threads=1, family_labels=None, inference_model=None):
+                       threads=1, family_labels=None, inference_model=None, mapfile=None):
     if (bedfile is None) == (bgenfile is None):
         raise ValueError('Must supply exactly one BED or BGEN genotype file')
     if cpus < 1 or threads < 1:
         raise ValueError('cpus and threads must be positive')
     threads = min(threads, available_cpus())
     cpus = min(cpus, max(1, available_cpus() // threads))
+    observed_robust = robust and par_gts_f is None
+    if observed_robust and (bgenfile is None or fit_sib or sib_diff or trios_sibs or parsum or impute_unrel):
+        raise ValueError('Observed robust GWAS requires phased BGEN or VCF and its own family design')
     options = dict(bedfile=bedfile, bgenfile=bgenfile, par_gts_f=par_gts_f, parsum=parsum,
-                   sib=fit_sib, sib_diff=sib_diff, include_unrel=impute_unrel, robust=robust,
-                   trios_sibs=trios_sibs, num_threads=threads)
+                   sib=fit_sib, sib_diff=sib_diff, include_unrel=impute_unrel, robust=robust and not observed_robust,
+                   observed_robust=observed_robust, trios_sibs=trios_sibs, num_threads=threads)
     with ExitStack() as stack:
         stack.enter_context(limit_native_threads(threads))
         ids = None if y is None else y.ids
@@ -392,8 +436,25 @@ def process_chromosome(chrom_out, y, varcomp_lst,
             print('No observed parental genotypes found. Fitting the sum of parental genotypes.')
         parsum = reader.parsum
         options['parsum'] = parsum
-        sibling_reader = sibling_plans = None
-        if robust:
+        sibling_reader = sibling_plans = transmissions = None
+        if observed_robust:
+            plan = plans[0]
+            if not np.array_equal(plan.ids, ids):
+                raise ValueError('Observed robust genotype plan must match the ordered phenotype cohort')
+            sizes = np.bincount(plan.robust_design, minlength=len(ROBUST_DESIGNS))
+            print('Observed robust GWAS uses ' + ', '.join(
+                f'{count} {name} probands' for name, count in zip(ROBUST_DESIGNS, sizes)))
+            duos = np.flatnonzero(plan.robust_design >= PATERNAL_DUO)
+            if duos.size:
+                from snipar.imputation.duo_transmit import prepare_duo_transmissions
+
+                children = plan.observed[plan.genotype_rows[duos, 0]]
+                parent_column = np.where(plan.robust_design[duos] == PATERNAL_DUO, 1, 2)
+                parents = plan.observed[plan.genotype_rows[duos, parent_column]]
+                transmissions = stack.enter_context(prepare_duo_transmissions(
+                    bgenfile, children, parents, matched.observed,
+                    mapfile=mapfile, threads=threads, batch_size=batch_size))
+        elif robust:
             sibling_opts = dict(options, par_gts_f=None, sib_diff=True, robust=False)
             sibling_reader = stack.enter_context(read.prepare_gts_matrix(ped=ped, ids=ids, **sibling_opts))
             sibling_plans = sibling_reader.sample_plans
@@ -415,6 +476,8 @@ def process_chromosome(chrom_out, y, varcomp_lst,
         use_threads = structured and bedfile is not None and not robust and (not trios_sibs or trios_only)
         # Allow also for filtering/imputation copies and the dense RHS blocks of a sparse solve.
         per_variant = reader.bytes_per_variant + (10 if structured else 26) * reader.n_components * n
+        if observed_robust:
+            per_variant += 96 * n  # GLS scores, complete-case masks and cross-design coefficient weights.
         reader_fixed = reader.fixed_read_bytes
         if sibling_reader is not None:
             per_variant += sibling_reader.bytes_per_variant
@@ -472,7 +535,8 @@ def process_chromosome(chrom_out, y, varcomp_lst,
             if model is None:
                 model = _fit_model(response, varcomp_lst, sigmas, covar, family_labels, add_jitter)
             if workers == 1 or debug:
-                state = dict(model=model, reader=reader, sibling_reader=sibling_reader, model_ids=ids)
+                state = dict(model=model, reader=reader, sibling_reader=sibling_reader, model_ids=ids,
+                             transmissions=transmissions)
                 def task(batch):
                     return processor(matched.subset(batch), worker_state=state)
 
@@ -510,7 +574,7 @@ def process_chromosome(chrom_out, y, varcomp_lst,
             initializer_args = (options, _share_plans(plans), _share_plans(sibling_plans),
                                 _share_array(response), shared, sigmas, _share_array(covar),
                                 _share_array(labels), add_jitter, threads, processor, _share_array(ids),
-                                tuple(_share_array(array) for array in matched))
+                                tuple(_share_array(array) for array in matched), transmissions)
             with worker_environment(threads), ProcessPoolExecutor(
                 max_workers=workers, mp_context=get_context('spawn'), initializer=_start_process_worker,
                 initargs=initializer_args,

@@ -338,13 +338,34 @@ def _identified_information(information, unadjusted_variance, n):
     return valid[identified], covariance
 
 
-def _fit_gls_batch(gts, lu, precision_y, projection, return_weights=False):
+def _direct_contrast(information, raw_variances, n):
+    """Residualize the direct predictor against the identifiable nuisance span."""
+    # Scale before rank determination. An invariant parent dosage, for example,
+    # contributes nothing after the intercept but need not invalidate the DGE.
+    scale = np.sqrt(np.maximum(0., raw_variances))
+    scale[scale == 0] = 1.
+    standardized = information / scale[:, :, None] / scale[:, None, :]
+    spectrum, basis = np.linalg.eigh(standardized[:, 1:, 1:])
+    tolerance = max(n, 16) * np.finfo(float).eps
+    inverse = np.divide(1., spectrum, out=np.zeros_like(spectrum), where=spectrum > tolerance)
+    nuisance = (basis * inverse[:, None, :]) @ basis.transpose(0, 2, 1)
+    contrast = np.ones_like(scale)
+    contrast[:, 1:] = -np.einsum('lij,lj->li', nuisance, standardized[:, 1:, 0])
+    information_direct = np.einsum('li,li->l', standardized[:, 0, :], contrast)
+    valid = np.flatnonzero(information_direct > tolerance)
+    variance = 1. / (information_direct[valid] * scale[valid, 0] ** 2)
+    contrast = contrast[valid] * (scale[valid, :1] / scale[valid]) * variance[:, None]
+    return valid, variance, contrast
+
+
+def _fit_gls_batch(gts, lu, precision_y, projection, return_weights=False, direct_only=False):
     """Fit individual SNPs using shared covariance and isolate unidentifiable loci."""
     n, k, loci = gts.shape
-    alpha = np.full((loci, k), np.nan)
-    covariance = np.full((loci, k, k), np.nan)
+    columns = 1 if direct_only else k
+    alpha = np.full((loci, columns), np.nan)
+    covariance = np.full((loci, columns, columns), np.nan)
     weights = np.full((n, loci), np.nan) if return_weights else None
-    if n < k or not loci:
+    if (n < k and not direct_only) or not loci:
         return alpha, covariance, weights
     # Limit the work arrays for the multi-right-hand-side SuperLU solve.
     block_size = max(1, min(256, (32 * 1024 ** 2) // (8 * n * k)))
@@ -363,6 +384,13 @@ def _fit_gls_batch(gts, lu, precision_y, projection, return_weights=False):
         information = x @ precision_x
         information = (information + information.transpose(0, 2, 1)) * 0.5
         scores = x @ precision_y
+        if direct_only:
+            valid, variance, contrast = _direct_contrast(information, unadjusted_variance, n)
+            covariance[start + valid, 0, 0] = variance
+            alpha[start + valid, 0] = np.einsum('lk,lk->l', contrast, scores[valid])
+            if return_weights:
+                weights[:, start + valid] = np.einsum('lnk,lk->nl', precision_x[valid], contrast)
+            continue
         valid, vc = _identified_information(information, unadjusted_variance, n)
         covariance[start + valid] = vc
         alpha[start + valid] = (vc @ scores[valid, :, None])[..., 0]
@@ -401,6 +429,154 @@ def _combine_direct_effects(effects, covariance):
     if total <= 0 or not np.isfinite(total):
         return np.nan, np.nan
     return weights @ effects / total, 1 / total
+
+
+def center_scale_robust_covariates(covariates):
+    """Preserve the nuisance span with an intercept, independent of covariate units."""
+    # Subtract a measured value before taking the mean, so a large unit
+    # offset cannot swallow the small variation around it.
+    centered = np.asarray(covariates, dtype=float) - covariates[:1]
+    centered -= centered.mean(axis=0)
+    scale = np.max(np.abs(centered), axis=0)
+    np.divide(centered, scale, out=centered, where=scale > 0)
+    return centered
+
+
+def _robust_nuisance_basis(z, n):
+    """Return an intercept and independent covariate directions on the called rows."""
+    intercept = np.ones((n, 1))
+    if z is None:
+        return intercept
+    centered = center_scale_robust_covariates(z)
+    # Constant covariates, including an existing intercept, vanish on
+    # centering. Drop these before allocating a full QR workspace.
+    active = np.any(centered != 0., axis=0)
+    if not active.any():
+        return intercept
+    q, r, _ = qr(centered[:, active], mode='economic', pivoting=True)
+    diagonal = np.abs(np.diag(r))
+    rank = np.count_nonzero(diagonal > diagonal[0] * max(centered.shape) * np.finfo(float).eps)
+    return np.column_stack((intercept, q[:, :rank] * np.sqrt(n)))
+
+
+class _DiagonalFactor:
+    def __init__(self, precision):
+        self.precision = precision
+
+    def solve(self, rhs):
+        return (self.precision if rhs.ndim == 1 else self.precision[:, None]) * rhs
+
+
+class ObservedRobustGLS:
+    """Fit disjoint family designs and combine their identifiable direct effects per SNP."""
+
+    def __init__(self, model, design):
+        from snipar.read.family import TRIO, ROBUST_DESIGNS
+
+        self.model = model
+        self.groups = []
+        for group in range(len(ROBUST_DESIGNS)):
+            rows = np.flatnonzero(design == group)
+            if rows.size:
+                self.groups.append((rows, 3 if group == TRIO else 2))
+        self.factors = [None] * len(self.groups)
+        self.last_subset = [None] * len(self.groups)
+        self.diagonal = []
+        for rows, _ in self.groups:
+            diagonal = None
+            if model._family is None:
+                within = model.V[rows, :][:, rows]
+                within.eliminate_zeros()
+                if within.nnz == len(rows):
+                    diagonal = within.diagonal()
+            elif model._varcomps[0] == 0 or np.unique(model._family.codes[rows]).size == rows.size:
+                diagonal = np.full(len(rows), sum(model._varcomps) + model.jitter)
+            self.diagonal.append(1 / diagonal if diagonal is not None and np.all(diagonal > 0) else None)
+        self.cross = {}
+        for i, (left, _) in enumerate(self.groups):
+            for j in range(i):
+                right = self.groups[j][0]
+                if model._family is None:
+                    matrix = model.V[left, :][:, right]
+                    if matrix.nnz:
+                        self.cross[i, j] = matrix.tocsr()
+                elif model._varcomps[0] > 0:
+                    codes = model._family.codes
+                    shared = np.intersect1d(codes[left], codes[right])
+                    if shared.size:
+                        mapping = np.full(len(model._family.sizes), -1, dtype=np.intp)
+                        mapping[shared] = np.arange(shared.size)
+                        self.cross[i, j] = (mapping[codes[left]], mapping[codes[right]], len(shared))
+
+    def _factor(self, rows, diagonal):
+        factor = self.model._factor_for_rows(rows) if diagonal is None else _DiagonalFactor(diagonal)
+        z = _robust_nuisance_basis(self.model.Z[rows] if self.model.has_covar else None, len(rows))
+        return factor, *_precision_terms(factor, self.model.y[rows], z)
+
+    def fit(self, gts):
+        size = gts.shape[-1]
+        alpha, variance = np.full(size, np.nan), np.full(size, np.nan)
+        width = max(1, min(256, (32 << 20) // (24 * self.model.n)))
+        for start in range(0, size, width):
+            block = gts[..., start:start + width]
+            count = block.shape[-1]
+            effects = np.full((count, len(self.groups)), np.nan)
+            covariance = np.zeros((count, len(self.groups), len(self.groups)))
+            weights = []
+            for i, (rows, columns) in enumerate(self.groups):
+                use_weights = any(i in pair for pair in self.cross)
+                design = block[rows, :columns, :]
+                complete = np.isfinite(design).all(axis=1)
+                complete_loci = complete.all(axis=0)
+                group_weights = np.zeros((len(rows), count)) if use_weights else None
+                weights.append(group_weights)
+                if complete_loci.any():
+                    if self.factors[i] is None:
+                        self.factors[i] = self._factor(rows, self.diagonal[i])
+                    x = design if complete_loci.all() else design[..., complete_loci]
+                    a, v, w = _fit_gls_batch(x, *self.factors[i], return_weights=use_weights, direct_only=True)
+                    effects[complete_loci, i] = a[:, 0]
+                    covariance[complete_loci, i, i] = v[:, 0, 0]
+                    if use_weights:
+                        group_weights[:, complete_loci] = w
+                # At a partially called SNP, invert the covariance submatrix for
+                # the called observations. Subsetting the full precision would
+                # condition on the excluded phenotypes.
+                for locus in np.flatnonzero(~complete_loci):
+                    valid = np.flatnonzero(complete[:, locus])
+                    if not len(valid):
+                        continue
+                    # Flanking phase labels can exclude the same set of duos
+                    # across adjacent markers. Keep just the last subset factor.
+                    cached = self.last_subset[i]
+                    if cached is None or not np.array_equal(cached[0], valid):
+                        d = self.diagonal[i]
+                        cached = self.last_subset[i] = (valid, self._factor(rows[valid], None if d is None else d[valid]))
+                    a, v, w = _fit_gls_batch(design[valid, :, locus:locus + 1], *cached[1],
+                                             return_weights=use_weights, direct_only=True)
+                    effects[locus, i] = a[0, 0]
+                    covariance[locus, i, i] = v[0, 0, 0]
+                    if use_weights:
+                        group_weights[valid, locus] = w[:, 0]
+            for (i, j), cross in self.cross.items():
+                if self.model._family is None:
+                    cov = np.einsum('ij,ij->j', weights[i], cross @ weights[j])
+                else:
+                    left, right, shared = cross
+                    a = _group_columns(weights[i], left, shared)
+                    b = _group_columns(weights[j], right, shared)
+                    cov = self.model._varcomps[0] * np.einsum('ij,ij->j', a, b)
+                covariance[:, i, j] = covariance[:, j, i] = cov
+            for locus in range(count):
+                active = np.flatnonzero(np.isfinite(effects[locus]))
+                if active.size == 1:
+                    i = active[0]
+                    alpha[start + locus] = effects[locus, i]
+                    variance[start + locus] = covariance[locus, i, i]
+                elif active.size:
+                    alpha[start + locus], variance[start + locus] = _combine_direct_effects(
+                        effects[locus, active], covariance[locus][np.ix_(active, active)])
+        return alpha[:, None], variance[:, None, None], np.sqrt(variance[:, None])
 
 
 class LinearMixedModel:

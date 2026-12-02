@@ -459,3 +459,22 @@ def test_legacy_rebuilds_unreadable_metadata_with_current_mtime(tmp_path):
         assert reader.rsids[0] == '1_rs0'
         assert reader.read(([0], [0])).shape == (1, 1, 4)
     assert index.stat().st_size > 1000
+
+
+@pytest.mark.parametrize('backend', ['default', 'native'])
+def test_observed_robust_dosages_validate_phase_without_duos(tmp_path, backend):
+    from snipar.read.bgen import _first_allele_dosage
+    from snipar.utilities import open_bgen
+
+    path = tmp_path / 'mixed.bgen'
+    phased = (1, [2, 2], [255, 0, 0, 255])
+    _write_bgen(path, ['s1', 's2'], [phased, phased, (0, [2, 2], [0, 255, 0, 255]), phased])
+    if backend == 'native':
+        pytest.importorskip('bgen')
+        from snipar.bgen_io import BgenFile
+        reader = BgenFile(path)
+    else:
+        reader = open_bgen(path)
+    with reader:
+        with pytest.raises(ValueError, match='consistently phased'):
+            _first_allele_dosage(reader, np.arange(2), np.arange(4), phased_only=True)

@@ -1,0 +1,129 @@
+{
+  "input_sha256": {
+    "observed_9.bgen": "60e520a9ebe78c517f17ff7dc81d937ba533492c08867f42fd2653f6a055666d",
+    "allele_9.hdf5": "7332166ccbf4348058af09f61903bb71c8dc173232e666f4e3370e56e806b5ed",
+    "pedigree.txt": "9cbb3f28e4e0a91cbe14007de526957ef83d787d666ac0c4a540a30f84d714f6",
+    "map.txt": "cfb2fe8bea46b0b63a8766c1b2a29568548360f9f0dee0c990e4f95a44a804b0"
+  },
+  "manifest": {
+    "seed": 20261202,
+    "families": 2048,
+    "siblings_per_family": 2,
+    "both_parents_missing": 1024,
+    "typed_fathers": 512,
+    "typed_mothers": 512,
+    "observed_people": 5120,
+    "markers": 24000,
+    "chromosome": 9,
+    "eligible_subsampled_markers": 65668,
+    "reference_samples": 503,
+    "population_family_counts": {
+      "CEU": 391,
+      "FIN": 429,
+      "GBR": 387,
+      "IBS": 394,
+      "TSI": 447
+    },
+    "bp": [
+      40910,
+      141122709
+    ],
+    "cm": [
+      0.0,
+      166.37280862526774
+    ],
+    "parental_meiosis_events": 13638,
+    "offspring_meiosis_events": 13881,
+    "phase_switches": 8471,
+    "switches_per_cm": 0.01,
+    "genotype_allele_error": 0.0005,
+    "simulated_miscopied_alleles": 122264,
+    "source_sha256": {
+      "vcf": "d40bfb56fb15589842ed3e53805ff51c4e3bccaa3814a730f5c778e16a433d17",
+      "panel": "b4023dc6ee2d62ee89c8d4d347db4d348e65518d66d346574cdae7a4bbd76858",
+      "map": "207c69e39d16e3f499c6c582ccd9a71689810ed50204c8f5d10cad8022c7cc85"
+    }
+  },
+  "phenotype_seed": 473902,
+  "phenotype_model": "0.2*child_first_allele_dosage + 0.25*centered_typed_parent_dosage (zero if untyped) + independent shared family N(0,0.3) + residual N(0,0.7)",
+  "causal_snp": "rs150986694",
+  "causal_alleles": [
+    "T",
+    "C"
+  ],
+  "causal_af": 0.7471923828125,
+  "n_people": 4096,
+  "n_sibships": 2048,
+  "panel": 24000,
+  "causal_conditional_expected_estimate": {
+    "observed": 0.20000000298023224,
+    "imputed": 0.20016436278820038
+  },
+  "both_finite": 24000,
+  "observed_finite": 24000,
+  "imputed_finite": 24000,
+  "n_allele_flips": 0,
+  "correlation": 0.7795035665819724,
+  "mean_se": {
+    "se_obs": 0.050046157091856,
+    "se_imp": 0.045619361102581024
+  },
+  "median_relative_information_observed": 0.8301429748535156,
+  "causal_result": {
+    "beta_obs": 0.10911485552787781,
+    "se_obs": 0.04212360456585884,
+    "beta_imp": 0.1281515508890152,
+    "se_imp": 0.038368355482816696
+  },
+  "elapsed_wall_s": {
+    "observed": 7.068627457949333,
+    "imputed": 24.179337291046977
+  },
+  "cpus": 1,
+  "threads": 1,
+  "phenotype_vc": [
+    0.3,
+    0.7
+  ],
+  "precomputed_imputation": "allele_9.hdf5",
+  "bgen_source": "observed_9.bgen",
+  "imputation_origin": "whole chromosome 9 historical storage benchmark; benchmarks/prepare_storage_chromosome.py and benchmarks/results/parental_imputation_storage.json",
+  "recorded_prior_times_seconds": {
+    "phased_ibd_four_threads": 38.25,
+    "imputation_allele_encoding_four_threads_median_of_three": 34.71
+  },
+  "timing_basis": "single CLI invocation including import, reading and output per route; reused Numba caches; excludes prior whole-chromosome imputation",
+  "python": "3.12.16 (main, Oct 26 2026, 11:31:43) [Clang 21.1.8 ]",
+  "machine": "arm64",
+  "os": "macOS-26.6.2-arm64-arm-64bit",
+  "one_typed_parent_recovery": {
+    "n_sibships": 1024,
+    "overall_median_fraction_complete": 0.5,
+    "overall_min_fraction_complete": 0.47265625,
+    "overall_max_fraction_complete": 0.53125,
+    "grouping": "Observed parental allele count equals 4 in the archived hard-state imputation. Bottom and top quartiles of this fraction computed separately within each MAF bin, including threshold ties, then pooled; SE ratio uses all 2048 sibships.",
+    "maf_bins": [
+      0,
+      0.05,
+      0.1,
+      0.2,
+      0.3,
+      0.4,
+      0.501
+    ],
+    "tails": {
+      "low": {
+        "snps": 6592,
+        "median_fraction_complete": 0.4892578125,
+        "median_observed_to_imputed_se": 1.1002459461435286,
+        "mean_marker_maf": 0.23512402877066899
+      },
+      "high": {
+        "snps": 6209,
+        "median_fraction_complete": 0.5146484375,
+        "median_observed_to_imputed_se": 1.0937222965890494,
+        "mean_marker_maf": 0.2332594633294411
+      }
+    }
+  }
+}

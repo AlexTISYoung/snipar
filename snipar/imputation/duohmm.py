@@ -46,6 +46,15 @@ def _called(allele):
 
 
 @njit(cache=True, inline="always")
+def _transition_weights(crossover, parent_switch, child_switch, transitions):
+    parent_change = crossover + parent_switch - 2 * crossover * parent_switch
+    transitions[0] = (1 - parent_change) * (1 - child_switch)
+    transitions[1] = (1 - parent_change) * child_switch
+    transitions[2] = parent_change * (1 - child_switch)
+    transitions[3] = parent_change * child_switch
+
+
+@njit(cache=True, inline="always")
 def _marker_weights(parent, child, marker, crossover, transitions, emissions):
     parent_switch = 0.0
     child_switch = 0.0
@@ -53,11 +62,7 @@ def _marker_weights(parent, child, marker, crossover, transitions, emissions):
         parent_switch = _SWITCH_PROBABILITY
     if _called(child[marker, 0]) and _called(child[marker, 1]) and child[marker, 0] != child[marker, 1]:
         child_switch = _SWITCH_PROBABILITY
-    parent_change = crossover + parent_switch - 2 * crossover * parent_switch
-    transitions[0] = (1 - parent_change) * (1 - child_switch)
-    transitions[1] = (1 - parent_change) * child_switch
-    transitions[2] = parent_change * (1 - child_switch)
-    transitions[3] = parent_change * child_switch
+    _transition_weights(crossover, parent_switch, child_switch, transitions)
 
     # With an unobserved allele, the likelihood for the inherited copy
     # averages over a uniform background. Missing calls are never treated
@@ -131,15 +136,38 @@ def _call_labels(parent, child, marker, minimum, alpha, beta):
     return child_haplotype, -1
 
 
+@njit(cache=True, inline="always")
+def _flanking_child_label(alpha_left, beta, crossover, transitions, minimum):
+    # Predict into the masked marker as if both genotypes could switch. This
+    # keeps the confidence decision independent of focal genotype, including
+    # its zygosity, while allowing a phase switch in either participant.
+    _transition_weights(crossover, _SWITCH_PROBABILITY, _SWITCH_PROBABILITY, transitions)
+    w0 = (_mix_states(alpha_left, transitions, 0) * beta[0]
+          + _mix_states(alpha_left, transitions, 2) * beta[2])
+    w1 = (_mix_states(alpha_left, transitions, 1) * beta[1]
+          + _mix_states(alpha_left, transitions, 3) * beta[3])
+    if w0 >= minimum * (w0 + w1):
+        return 0
+    if w1 >= minimum * (w0 + w1):
+        return 1
+    return -1
+
+
 @njit(cache=True)
-def _backward(parent, child, recombination, history, initial, final, child_origin, parent_copy, minimum):
+def _backward(parent, child, recombination, history, left_alpha, initial, final, child_origin,
+              parent_copy, minimum, flanking_only):
     final[:] = initial
     transitions = np.empty(4)
     emissions = np.empty(4)
     updated = np.empty(4)
     for marker in range(recombination.size - 1, -1, -1):
-        child_origin[marker], parent_copy[marker] = _call_labels(parent, child, marker, minimum,
-                                                               history[marker], final)
+        if flanking_only:
+            previous = history[marker - 1] if marker else left_alpha
+            child_origin[marker] = _flanking_child_label(previous, final, recombination[marker],
+                                                         transitions, minimum)
+        else:
+            child_origin[marker], parent_copy[marker] = _call_labels(parent, child, marker, minimum,
+                                                                     history[marker], final)
         _marker_weights(parent, child, marker, recombination[marker], transitions, emissions)
         for state in range(4):
             emissions[state] *= final[state]
@@ -158,9 +186,9 @@ def _advance_pairs(phased, pairs, recombination, previous_alpha):
 
 
 @njit(cache=True, parallel=True)
-def _call_pairs(phased, pairs, recombination, previous_alpha, next_beta, minimum, workers):
+def _call_pairs(phased, pairs, recombination, previous_alpha, next_beta, minimum, workers, flanking_only):
     child_origin = np.empty((len(pairs), recombination.size), dtype=np.int8)
-    parent_copy = np.empty_like(child_origin)
+    parent_copy = np.empty((len(pairs), 0 if flanking_only else recombination.size), dtype=np.int8)
     previous_beta = np.empty_like(next_beta)
     for worker in prange(workers):
         history = np.empty((recombination.size, 4))
@@ -168,8 +196,8 @@ def _call_pairs(phased, pairs, recombination, previous_alpha, next_beta, minimum
         for i in range(worker, len(pairs), workers):
             parent, child = pairs[i]
             _forward(phased[parent], phased[child], recombination, previous_alpha[i], final_alpha, history)
-            _backward(phased[parent], phased[child], recombination, history, next_beta[i], previous_beta[i],
-                      child_origin[i], parent_copy[i], minimum)
+            _backward(phased[parent], phased[child], recombination, history, previous_alpha[i],
+                      next_beta[i], previous_beta[i], child_origin[i], parent_copy[i], minimum, flanking_only)
     return child_origin, parent_copy, previous_beta
 
 
@@ -219,7 +247,7 @@ def advance_parental_origin(phased, pairs, recombination, previous_alpha=None, *
 
 
 def call_parental_origin(phased, pairs, recombination, previous_alpha=None, next_beta=None, *,
-                         threads=1, minimum_posterior=0.99):
+                         threads=1, minimum_posterior=0.99, flanking_only=False):
     """Return child origins, parent copies and the left backward checkpoint.
 
     Both label matrices are int8 of shape (pairs, markers), with 0 or 1 for
@@ -227,6 +255,11 @@ def call_parental_origin(phased, pairs, recombination, previous_alpha=None, next
     holds the likelihood of future markers given the state at this block's
     last marker. Use ``None`` at the chromosome end and pass the returned
     checkpoint when decoding the adjacent block to the left.
+
+    With ``flanking_only=True``, call the child haplotype label using only the
+    other markers, allowing switches in both individuals at the masked marker.
+    In this mode parental copy labels have zero columns and the caller must
+    check the focal genotype for missing alleles and Mendelian inconsistencies.
     """
     phased, pairs, recombination, workers = _block_inputs(phased, pairs, recombination, threads)
     if not 0.5 < minimum_posterior <= 1:
@@ -236,7 +269,8 @@ def call_parental_origin(phased, pairs, recombination, previous_alpha=None, next
     old_threads = get_num_threads()
     set_num_threads(workers)
     try:
-        return _call_pairs(phased, pairs, recombination, previous_alpha, next_beta, minimum_posterior, workers)
+        return _call_pairs(phased, pairs, recombination, previous_alpha, next_beta, minimum_posterior,
+                           workers, flanking_only)
     finally:
         set_num_threads(old_threads)
 

@@ -3,18 +3,14 @@
 import gzip
 from pathlib import Path
 from struct import unpack
-from tempfile import TemporaryFile
 from types import SimpleNamespace
 
 import numpy as np
 from numba import njit
 
 from snipar.ibd_prephase import read_phased_calls
-from snipar.imputation.duohmm import (
-    advance_parental_origin, call_parental_origin, recombination_probabilities,
-)
+from snipar.imputation.duo_transmit import chromosome_names, iter_origin_blocks
 from snipar.imputation.origin_export import _HEADER_DATA
-from snipar.map import get_map_positions
 from snipar.read.family import IdIndex
 from snipar.read.variants import bgen_variant_ids
 from snipar.resources import plan_batches
@@ -43,11 +39,6 @@ def validate_paternal_maternal_input(path):
                     and file.read(len(_HEADER_DATA)) == _HEADER_DATA):
                 return
     raise ValueError(f'{path} must declare paternal|maternal haplotypes as exported by family.py')
-
-
-def _chromosomes(names):
-    return np.array([name.lower().removeprefix('chr').removesuffix('.0')
-                     for name in np.asarray(names, dtype=str)])
 
 
 @njit(cache=True)
@@ -92,59 +83,14 @@ def _score_inferred(source, children, parents, markers, weights, means, mapfile,
     child_duos = np.full(parents.shape, -1, dtype=np.intp)
     child_duos[parent_children, roles] = np.arange(len(duos))
 
-    reader = source.reader
-    phase_source = SimpleNamespace(reader=reader, threads=threads)
-    chrom = _chromosomes(reader.chromosomes)
-    positions = np.asarray(reader.positions, dtype=np.int64)
-    if hasattr(reader, 'nalleles'):
-        biallelic = np.asarray(reader.nalleles) == 2
-    else:
-        biallelic = np.char.count(reader.allele_ids, ',') == 1
-    weighted = np.full(len(positions), -1, dtype=np.intp)
-    weighted[markers] = np.arange(len(markers))
-    fixed_bytes = source.fixed_bytes + 128 * len(duos)
-    per_marker = 20 * len(samples) + 2 * len(duos) + 32 * min(len(duos), threads)
-
-    for chromosome in np.unique(chrom[markers]):
-        ordered = np.flatnonzero((chrom == chromosome) & biallelic)
-        ordered = ordered[np.argsort(positions[ordered], kind='stable')]
-        if not len(ordered):
-            continue
-        score_rows = weighted[ordered]
-        pos = positions[ordered]
-        genetic = None
-        if mapfile is not None:
-            path = str(mapfile).replace('@', chromosome)
-            genetic = get_map_positions(path, SimpleNamespace(pos=pos), min_map_prop=None, extrapolate=True)
-        recombination = recombination_probabilities(pos, genetic)
-        _, width = plan_batches(len(ordered), per_marker, batch_size=batch_size, fixed_bytes=fixed_bytes)
-        starts = range(0, len(ordered), width)
-        state_bytes = len(duos) * 4 * np.dtype(np.float64).itemsize
-        with TemporaryFile() as checkpoint:
-            alpha = None
-            for first in starts[:-1]:
-                block = slice(first, first + width)
-                haplotypes = read_phased_calls(phase_source, samples, ordered[block])
-                alpha = advance_parental_origin(haplotypes, duos, recombination[block], alpha, threads=threads)
-                checkpoint.write(alpha.tobytes())
-                del haplotypes
-
-            beta = None
-            for first in reversed(starts):
-                block = slice(first, min(first + width, len(ordered)))
-                alpha = None
-                if first:
-                    checkpoint.seek((first // width - 1) * state_bytes)
-                    alpha = np.frombuffer(checkpoint.read(state_bytes), dtype=np.float64).reshape(-1, 4)
-                haplotypes = read_phased_calls(phase_source, samples, ordered[block])
-                labels, copies, beta = call_parental_origin(haplotypes, duos, recombination[block], alpha, beta,
-                                                            threads=threads)
-                del copies
-                columns = np.flatnonzero(score_rows[block] >= 0)[::-1]
-                score = score_rows[first + columns]
-                _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, columns,
-                                     weights[score], means[score], result, called)
-                del haplotypes, labels
+    for haplotypes, labels, columns, score in iter_origin_blocks(
+            source.reader, samples, duos, markers, mapfile=mapfile, batch_size=batch_size, threads=threads):
+        # Accumulate from right to left as in the backward pass, preserving
+        # floating point addition order across different batch sizes.
+        columns, score = columns[::-1], score[::-1]
+        _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, columns,
+                             weights[score], means[score], result, called)
+        del haplotypes, labels
 
 
 def _alleles(reader, markers):
@@ -165,13 +111,13 @@ def _label_variants(source, markers, labeled):
         # family.py uses rsID when available, even if scoring selected SNPID.
         alias = reader.rsids[markers]
     label_ids, _ = bgen_variant_ids(labeled)
-    chromosomes = _chromosomes(chrom)
+    chromosomes = chromosome_names(chrom)
     keys = list(zip(chromosomes, pos, source.sid[markers]))
     aliases = [None if value in ('', '.') else (chrom, coord, value)
                for chrom, coord, value in zip(chromosomes, pos, alias)]
     requested = set(keys) | (set(aliases) - {None})
     by_key = {}
-    for i, key in enumerate(zip(_chromosomes(labeled.chromosomes), labeled.positions, label_ids)):
+    for i, key in enumerate(zip(chromosome_names(labeled.chromosomes), labeled.positions, label_ids)):
         if key in requested:
             if key in by_key:
                 raise ValueError(f'Duplicate variant {key[2]!r} in parent-of-origin genotypes')

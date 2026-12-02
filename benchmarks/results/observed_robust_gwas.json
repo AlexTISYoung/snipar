@@ -1,0 +1,251 @@
+{
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "python": "3.12.16",
+  "threads": 2,
+  "workers": 1,
+  "repeats": 3,
+  "family_seed": 1202,
+  "genotyped": 8014,
+  "phenotyped": 6000,
+  "subjects": {
+    "zero_parent_sibs": 2000,
+    "one_parent_sibs": 1036,
+    "isolated_duos": 482,
+    "trios": 1496,
+    "background": 3978
+  },
+  "timings": {
+    "family": {
+      "wall_s": [
+        5.645735666970722,
+        5.983961208956316,
+        5.636710249935277
+      ],
+      "median_s": 5.645735666970722,
+      "median_peak_mib": 501.71875
+    },
+    "observed": {
+      "wall_s": [
+        2.4285327919060364,
+        2.5281623330665752,
+        2.4040182920871302
+      ],
+      "median_s": 2.4285327919060364,
+      "median_peak_mib": 400.390625
+    },
+    "imputed": {
+      "wall_s": [
+        2.5478034999687225,
+        2.705382958985865,
+        2.617762208916247
+      ],
+      "median_s": 2.617762208916247,
+      "median_peak_mib": 368.96875
+    },
+    "observed_vcf": {
+      "wall_s": [
+        2.891710333991796,
+        2.7562280000420287,
+        2.7022964999778196
+      ],
+      "median_s": 2.7562280000420287,
+      "median_peak_mib": 389.34375
+    },
+    "observed_king": {
+      "wall_s": [
+        2.499634874984622,
+        2.4517577909864485,
+        2.4040434169583023
+      ],
+      "median_s": 2.4517577909864485,
+      "median_peak_mib": 399.484375
+    }
+  },
+  "analyses": {
+    "all": {
+      "observed": {
+        "eligible": 5014,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0209533885374962,
+        "slope_se": 0.03936963901589923,
+        "mean_error": -0.0001103224093021822,
+        "rmse": 0.02471711641633481,
+        "mean_se": 0.023166957668960094,
+        "coverage_95": 0.926
+      },
+      "imputed": {
+        "eligible": 5014,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0713905473105343,
+        "slope_se": 0.03785485096737063,
+        "mean_error": -0.0005269335801431339,
+        "rmse": 0.02381062624909136,
+        "mean_se": 0.02284975333698094,
+        "coverage_95": 0.942
+      },
+      "observed_vcf": {
+        "eligible": 5014,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0209533885374962,
+        "slope_se": 0.03936963901589923,
+        "mean_error": -0.0001103224093021822,
+        "rmse": 0.02471711641633481,
+        "mean_se": 0.023166957668960094,
+        "coverage_95": 0.926
+      },
+      "observed_king": {
+        "eligible": 5014,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0209533885374962,
+        "slope_se": 0.03936963901589923,
+        "mean_error": -0.0001103224093021822,
+        "rmse": 0.02471711641633481,
+        "mean_se": 0.023166957668960094,
+        "coverage_95": 0.926
+      }
+    },
+    "zero_parent_sibs": {
+      "observed": {
+        "eligible": 2000,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 0.9911057028763723,
+        "slope_se": 0.05958871839031895,
+        "mean_error": 0.0007399056172380256,
+        "rmse": 0.037413148613628204,
+        "mean_se": 0.03501890733838081,
+        "coverage_95": 0.939
+      },
+      "imputed": {
+        "eligible": 2000,
+        "finite": 0,
+        "unavailable": 1000
+      }
+    },
+    "one_parent_sibs": {
+      "observed": {
+        "eligible": 1036,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0986693241831258,
+        "slope_se": 0.08966728320657197,
+        "mean_error": -0.0018004518845891767,
+        "rmse": 0.056349430979418684,
+        "mean_se": 0.051350424006581304,
+        "coverage_95": 0.918
+      },
+      "imputed": {
+        "eligible": 1036,
+        "finite": 0,
+        "unavailable": 1000,
+        "error": "No individuals with phenotype observations and genotype observations for this family design"
+      }
+    },
+    "isolated_duos": {
+      "observed": {
+        "eligible": 482,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.234355421603133,
+        "slope_se": 0.2036102327055968,
+        "mean_error": 0.004350461472497944,
+        "rmse": 0.1279703004428466,
+        "mean_se": 0.12635509432852268,
+        "coverage_95": 0.949
+      },
+      "imputed": {
+        "eligible": 482,
+        "finite": 0,
+        "unavailable": 1000,
+        "error": "No individuals with phenotype observations and genotype observations for this family design"
+      }
+    },
+    "trios": {
+      "observed": {
+        "eligible": 1496,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 0.9896759088728588,
+        "slope_se": 0.06804058080117847,
+        "mean_error": -0.000535164269448626,
+        "rmse": 0.0427147167329833,
+        "mean_se": 0.040159251753240824,
+        "coverage_95": 0.931
+      },
+      "imputed": {
+        "eligible": 1496,
+        "finite": 0,
+        "unavailable": 1000,
+        "error": "No individuals with phenotype observations and genotype observations for this family design"
+      }
+    },
+    "background": {
+      "observed": {
+        "eligible": 3978,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 0.9989424229759407,
+        "slope_se": 0.04411887458881427,
+        "mean_error": 0.0003610476131079738,
+        "rmse": 0.027696945335407855,
+        "mean_se": 0.025912759598344565,
+        "coverage_95": 0.934
+      },
+      "imputed": {
+        "eligible": 3978,
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.0465689045503133,
+        "slope_se": 0.04306738490040762,
+        "mean_error": -0.0001524067444725119,
+        "rmse": 0.027050797134797633,
+        "mean_se": 0.02540271323733032,
+        "coverage_95": 0.931
+      }
+    }
+  },
+  "comparisons": {
+    "all": {
+      "common": 1000,
+      "correlation": 0.9422452825303148
+    },
+    "zero_parent_sibs": {
+      "common": 0,
+      "correlation": null
+    },
+    "one_parent_sibs": {
+      "common": 0,
+      "correlation": null
+    },
+    "isolated_duos": {
+      "common": 0,
+      "correlation": null
+    },
+    "trios": {
+      "common": 0,
+      "correlation": null
+    },
+    "background": {
+      "common": 1000,
+      "correlation": 0.9681333405923526
+    },
+    "observed_vcf": {
+      "max_abs_beta_se_diff": [
+        0.0,
+        0.0
+      ]
+    },
+    "observed_king": {
+      "max_abs_beta_se_diff": [
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "imputed_pipeline_median_s": 8.254472458851524
+}

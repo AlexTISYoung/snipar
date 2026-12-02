@@ -37,15 +37,18 @@ def get_snps(gts_f, snp_ids=None, match=False):
             np.asarray(gts_f.positions)[obs_sid_index], alleles, obs_sid_index)
 
 
-def _first_allele_dosage(reader, samples, variants, *, num_threads=None, order=None):
+def _first_allele_dosage(reader, samples, variants, *, num_threads=None, order=None, phased_only=False):
     if hasattr(reader, 'read_dosage'):
-        return reader.read_dosage(samples, variants, order=order or 'F')
+        options = {'phased_only': True} if phased_only else {}
+        return reader.read_dosage(samples, variants, order=order or 'F', **options)
     if hasattr(reader, '_vaddr'):
         samples, n_samples = _read_index(samples, len(reader.samples))
         variants, n_variants = _read_index(variants, len(reader._vaddr))
         result = np.empty((n_samples, n_variants), dtype=np.float32, order=order or 'F')
 
         def store(index, probabilities, phased, missing, selected):
+            if phased_only and not phased:
+                raise ValueError('Observed robust GWAS requires consistently phased BGEN or VCF genotypes')
             target = result[:, index]
             p_first = probabilities[selected, 0]
             if phased:
@@ -59,6 +62,8 @@ def _first_allele_dosage(reader, samples, variants, *, num_threads=None, order=N
         _legacy_diploid(reader, samples, n_samples, variants, num_threads or 1, store)
         return result
     kwargs = {} if num_threads is None else {'num_threads': num_threads}
+    if phased_only and not np.all(np.asarray(reader.phased)[variants]):
+        raise ValueError('Observed robust GWAS requires consistently phased BGEN or VCF genotypes')
     probabilities = reader.read((samples, variants), np.float32, **kwargs)
     result = np.empty(probabilities.shape[:2], dtype=np.float32, order=order or 'F')
     if probabilities.shape[2] == 4:

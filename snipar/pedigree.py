@@ -5,11 +5,17 @@ import pandas as pd
 import logging
 from snipar.utilities import make_id_dict
 
-def get_sibpairs_from_ped(ped, *, return_pairs=True):
+def get_sibpairs_from_ped(ped, *, return_pairs=True, retain_incomplete=False):
     """Normalize family IDs by their observed parent pair, optionally enumerating siblings."""
     ped = np.asarray(ped, dtype=str)
-    valid = (ped[:, 2] != '0') & (ped[:, 3] != '0') & ~np.char.startswith(ped[:, 0], '_')
-    ped = ped[valid]
+    if retain_incomplete:
+        # An unnamed parent cannot establish that two offspring are full siblings.
+        # Keep these records for observed parent–offspring and founder genotypes.
+        ped = ped[~np.char.startswith(ped[:, 0], '_')]
+        incomplete = np.isin(ped[:, 2:4], ('0', 'NA', 'N/A', '.', '')).any(axis=1)
+    else:
+        valid = (ped[:, 2] != '0') & (ped[:, 3] != '0') & ~np.char.startswith(ped[:, 0], '_')
+        ped = ped[valid]
     if not len(ped):
         return None, ped
     # Stable ties retain pedigree order within each sorted parent pair.
@@ -18,6 +24,8 @@ def get_sibpairs_from_ped(ped, *, return_pairs=True):
     new_family = np.empty(len(ped), dtype=bool)
     new_family[0] = True
     new_family[1:] = np.any(pairs_of_parents[1:] != pairs_of_parents[:-1], axis=1)
+    if retain_incomplete:
+        new_family[incomplete[order]] = True
     labels = np.cumsum(new_family) - 1
     width = len(str(labels[-1]))
     if width > ped.dtype.itemsize // 4:

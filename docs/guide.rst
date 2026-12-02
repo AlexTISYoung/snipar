@@ -76,8 +76,8 @@ Workflow
    :width: 100%
 
    SNIPar family analysis workflow. Follow the dashed arrow to analyze observed
-   families directly. For quantitative PGS this route uses the robust family
-   designs by default. The imputation route saves IBD segments and posterior
+   families directly. On this route, phased GWAS supports ``--robust``,
+   and quantitative PGS uses robust family designs by default. The imputation route saves IBD segments and posterior
    probabilities when siblings are available. On phased data with a genotyped
    parent, ``--parent-origin-out`` exports the child's ordered haplotypes for
    reuse with ``pgs.py --parent-origin``.
@@ -204,9 +204,7 @@ The phenotype specified in the :ref:`phenotype file <phenotype>`. (If multiple p
 the phenotype to analyse can be specified by its column name using the '--phen' argument and by its column index using the '--phen_index' argument, where '--phen_index 1' corresponds to the first phenotype.)
 
 If imputed parental genotypes are not provided, the default behaviour of the :ref:`gwas.py <gwas.py>` is to perform a meta-analysis of samples with genotyped siblings but without both parents genotyped —
-using the sib-difference estimator — and samples with both parents genotyped — using the trio design. This should achieve something close to optimal power for family-GWAS
-without imputed parental genotypes. However, improved power can be achieved by using designs that take advantage of
-imputed parental genotypes. 
+using the sib-difference estimator — and samples with both parents genotyped — using the trio design.
 
 When imputed parental genotypes are provided, the default behaviour of the :ref:`gwas.py <gwas.py>` the script performs a regression of an individual's phenotype onto their genotype,
 their (imputed/observed) father's genotype, and their (imputed/observed) mother's genotype. This estimates
@@ -230,15 +228,40 @@ of equivalent power to standard GWAS along with direct genetic effect estimates.
 
 Methods with imputed parental genotypes can be susceptible to population stratification when samples are strongly structured (Fst > 0.01)
 or when parents are admixed between similarly differentiated groups.
-To maximize power in these cases, one can use the '--robust' argument to use the robust estimator. 
-Pass the imputation prefix with ``--imp``. Phased input allows
-parent-of-origin information to identify transmitted parental alleles in
-one-parent families. The robust reader uses the hard-state parental estimate
-when present and the count of observed parental alleles. The ordinary
-posterior-weighted dosage and expected allele count have different meanings.
-See :ref:`imputation output <imputed_file>` and the :ref:`tutorial <tutorial>`.
-The default behaviour of the gwas.py script is also appropriate for strongly structured samples, but will
-generally have reduced power compared to the robust estimator. See `Guan et al. 2025 <https://www.nature.com/articles/s41588-025-02118-0>`_ for more details 
+The ``--robust`` estimator combines within-family estimates of the direct
+genetic effect. With phased VCF or BGEN and no ``--imp``, GWAS assigns each
+phenotyped offspring to the first applicable design.
+
+#. **Both parents genotyped.** Fit the offspring genotype conditional on the two parental genotypes.
+#. **A full sibling genotyped.** Fit the offspring genotype conditional on the mean genotype of the typed sibship, including the offspring. This includes sibships with one genotyped parent. An unphenotyped sibling or one outside ``--keep`` can supply a genotype.
+#. **Exactly one parent genotyped and no typed full sibling.** Fit the allele transmitted by the typed parent conditional on that parent's genotype. Fit father–offspring and mother–offspring duos separately.
+
+In a pedigree, give full siblings the same two parental IDs, including
+IDs for ungenotyped parents. An unnamed second parent still permits the
+duo design. Two records with an unknown parent and one matching parent
+do not by themselves establish full siblinghood.
+
+For duos, duoHMM uses flanking markers to identify the child's haplotype
+inherited from the genotyped parent. GWAS requires origin probability of at
+least 0.99 using flanking evidence, and drops missing or incompatible
+transmissions at that marker. Supply ``--parent-origin-map`` for genetic
+distances in cM. The fallback is 1 cM/Mb. The HMM can use flanking
+variants that later fail GWAS MAF or missingness filters. VCF site filters
+and a BGEN quality table apply before inference, so restricting the input
+to an isolated SNP removes the flanking evidence needed for duos. Each SNP's DGE
+combines the identifiable design estimates using their covariance matrix.
+For independent groups this gives inverse-variance weighting.
+With a sparse GRM, SNPs that exclude different people from a correlated
+group can require separate covariance factorizations. Runtime in that
+setting also depends on the pattern of missing data.
+The :ref:`tutorial <tutorial_observed_gwas>` works through a phased example.
+
+With ``--robust --imp``, the estimator uses the hard-state parental estimate
+and the discrete number of observed parental alleles. Sibling IBD can then
+recover both alleles of a missing parent at some SNPs in one-parent
+sibships, adding information beyond the sibling contrast. This route also
+supports unphased genotype input. See :ref:`imputation output <imputed_file>`
+and `Guan et al. (2025) <https://www.nature.com/articles/s41588-025-02118-0>`_.
 
 By default the :ref:`gwas.py <gwas.py>` script estimates a variance component model that models the phenotypic correlation
 between siblings after accounting for the covariates. Modelling correlations between siblings is important to ensure statistically efficient

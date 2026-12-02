@@ -8,7 +8,7 @@ import numpy as np
 from snipar.observed import allele_stats, open_observed
 from snipar.pgs import pgarray
 from snipar.read.bgen import bgen_is_phased
-from snipar.read.family import IdIndex
+from snipar.read.family import IdIndex, observed_family_rows
 from snipar.read.variants import observed_variant_indices
 from snipar.resources import plan_batches
 from snipar.utilities import open_bgen
@@ -17,7 +17,6 @@ from snipar.utilities import open_bgen
 DIPLOID_SCORE_COLUMNS = ('proband', 'sibship', 'paternal', 'maternal')
 HAPLOTYPE_SCORE_COLUMNS = ('paternal_haplotype', 'maternal_haplotype')
 ROBUST_SCORE_COLUMNS = DIPLOID_SCORE_COLUMNS + HAPLOTYPE_SCORE_COLUMNS
-_MISSING_PARENT_IDS = ('0', 'NA', 'N/A', '.', '')
 
 
 def all_bgen_phased(files):
@@ -39,47 +38,6 @@ def add_robust_scores(left, right):
         raise ValueError('The pedigrees for robust PGS must agree across chromosome files')
     combined.par_status = np.minimum(left.par_status[left_rows], right.par_status[right_rows])
     return combined
-
-
-def _family_rows(pedigree, observed_ids, ids, phased):
-    """Find probands, the genotyped members of their sibships and their parents."""
-    pedigree = np.asarray(pedigree, dtype=str)
-    if pedigree.ndim != 2 or pedigree.shape[1] < 4:
-        raise ValueError('Robust PGS requires family, individual, paternal and maternal IDs')
-    pedigree = pedigree[:, :4]
-    if np.unique(pedigree[:, 1]).size != len(pedigree):
-        raise ValueError('Pedigree individual IDs must be unique for robust PGS')
-    observed = IdIndex(observed_ids)
-    rows = observed.lookup(pedigree[:, 1])
-    present = rows >= 0
-    pedigree, rows = pedigree[present], rows[present]
-    parents = observed.lookup(pedigree[:, 2:4])
-    missing = np.isin(pedigree[:, 2:4], _MISSING_PARENT_IDS)
-    parents[missing] = -1
-
-    keys = pedigree[:, [0, 2, 3]]
-    keys[:, 1:][missing] = '0'
-    _, sibships, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
-    # An observed parent with unspecified parents can have the offspring's FID.
-    # Such pedigree records should not assign the two parents to a sibship.
-    lookup = IdIndex(pedigree[:, 1])
-    parent_records = lookup.lookup(pedigree[:, 2:4])
-    child, role = np.nonzero((parents >= 0) & (parent_records >= 0))
-    parents_in_pedigree = parent_records[child, role]
-    same_fid = pedigree[child, 0] == pedigree[parents_in_pedigree, 0]
-    unassigned_parents = np.unique(parents_in_pedigree[same_fid & missing[parents_in_pedigree].all(axis=1)])
-    np.add.at(counts, sibships[unassigned_parents], -1)
-    sibships[unassigned_parents] = -1
-    sibships[(sibships >= 0) & (counts[sibships] < 2)] = -1
-
-    n_observed = (parents >= 0).sum(axis=1)
-    selected = (n_observed >= (1 if phased else 2)) | (sibships >= 0)
-    if ids is not None:
-        selected &= np.isin(pedigree[:, 1], ids)
-    cohort = np.flatnonzero(selected)
-    sib_members = np.flatnonzero((sibships >= 0) & np.isin(sibships, sibships[cohort]))
-    return (pedigree[cohort], rows[cohort], parents[cohort], rows[sib_members],
-            sibships[sib_members], sibships[cohort])
 
 
 def _score_observed(source, rows, children, markers, weights, batch_size):
@@ -158,7 +116,7 @@ def compute_robust_scores(weights, pedigree, *, bedfile=None, bgenfile=None, ids
         if not len(match):
             return None
         markers = markers[match]
-        cohort, children, parents, sib_rows, sib_groups, groups = _family_rows(pedigree, source.ids, ids, phased)
+        cohort, children, parents, sib_rows, sib_groups, groups = observed_family_rows(pedigree, source.ids, ids, phased)
         if not len(children):
             raise ValueError('No genotyped individuals meet the family requirements for robust PGS')
         has_parent = parents >= 0

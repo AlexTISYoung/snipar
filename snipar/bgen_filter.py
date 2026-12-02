@@ -169,8 +169,8 @@ class _NativeBGENSubset(_BGENSubsetReader):
     def is_phased(self, variant):
         return self._reader.is_phased(self._indices[variant])
 
-    def read_dosage(self, samples=None, variants=None, *, order='F'):
-        return self._reader.read_dosage(samples, self._variants(variants), order=order)
+    def read_dosage(self, samples=None, variants=None, *, order='F', phased_only=False):
+        return self._reader.read_dosage(samples, self._variants(variants), order=order, phased_only=phased_only)
 
     def variant_metadata(self):
         return self._reader.variant_metadata(self._indices)

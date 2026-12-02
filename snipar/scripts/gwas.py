@@ -4,6 +4,7 @@
 Minimally: the script requires observed genotypes on phenotyped individuals along with a phenotype file.
 Without imputed parental genotypes, provide a pedigree or a KING kinship file with ages and sexes.
 The default analysis uses genotyped siblings and trios.
+With phased BGEN or VCF, --robust also uses transmissions in parent–offspring duos without parental imputation.
 
 **Usage**
 
@@ -36,7 +37,12 @@ parser.add_argument('--grm', type=str, help='Path to GRM file giving pairwise re
 parser.add_argument('--grmgz', type=str, help='Path to GRM in GCTA grm.gz format (without .grm.gz suffix). Assumes .grm.id file with same root path also available.', default=None)
 parser.add_argument('--sparse_thresh', type=float, help='Threshold of GRM sparsity — elements below this value are set to zero', default=0.05)
 parser.add_argument('--impute_unrel', action='store_true', default=False, help='Whether to include unrelated individuals and impute their parental genotypes linearly or not. See Unified estimator in Guan et al.')
-parser.add_argument('--robust', action='store_true', default=False, help='Use the robust estimator')
+parser.add_argument('--robust', action='store_true', help='Estimate direct effects from family contrasts. '
+                    'Supply phased BGEN or VCF and a pedigree or KING relationships for an observed-only '
+                    'analysis of trios, siblings and parent–offspring duos, or supply --imp for the imputed estimator.')
+parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
+                    help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
+                         'observed-only --robust GWAS. Use @ for chromosome numbers.')
 parser.add_argument('--sib_diff', action='store_true', default=False, help='Use the sibling difference method')
 parser.add_argument('--parsum',action='store_true',help='Regress onto proband and sum of (imputed/observed) maternal and paternal genotypes. Default uses separate paternal and maternal genotypes when available.',default = False)
 parser.add_argument('--fit_sib',action='store_true',help='Fit indirect effect from sibling ',default=False)
@@ -83,9 +89,10 @@ def main(args):
         raise ValueError('--batch_size must be a positive integer')
     threads = min(args.threads, available_cpus())
     cpus = min(args.cpus, max(1, available_cpus() // threads))
+    observed_robust = args.robust and args.imp is None
     ped, excluded = load_analysis_pedigree(args)
     if ped is not None:
-        _, ped = get_sibpairs_from_ped(ped, return_pairs=False)
+        _, ped = get_sibpairs_from_ped(ped, return_pairs=False, retain_incomplete=observed_robust)
     y = _read_analysis_phenotype(args)
     if excluded:
         y.filter_ids([iid for iid in y.ids if iid not in excluded])
@@ -94,7 +101,10 @@ def main(args):
         return family_vcf_samples(resolved, available, ids=y.ids, pedigree=ped,
                                   sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None)
 
-    with genotype_inputs(args, vcf_samples=vcf_samples) as resolved, worker_environment(threads):
+    if getattr(args, 'parent_origin_map', None) and not observed_robust:
+        raise ValueError('--parent-origin-map applies to --robust with observed genotypes and no --imp')
+    with genotype_inputs(args, output='phased' if observed_robust else 'bed',
+                         vcf_samples=vcf_samples) as resolved, worker_environment(threads):
         _main(resolved, cpus, threads, ped, y)
 
 
@@ -158,13 +168,13 @@ def _main(args, cpus, threads, ped, y):
     if args.bed is not None and args.bgen is not None:
         raise(ValueError('Both bed files and bgen files provided. Please provide only one'))
     # Find observed and imputed files
+    observed_robust = args.robust and args.imp is None
     if args.imp is None:
         print("No imputation provided.")
-        if args.robust:
-            raise ValueError("The robust estimator requires imputed parental genotypes. If these are not available, remove the --robust flag and a meta analysis of trios and siblings will be performed.")
-        trios_sibs = not (args.sib_diff or args.fit_sib)
-        # if trios_sibs and not args.impute_unrel:
-        #     print('Defaulting to meta-analyzing trios and siblings using genetic differences between siblings.')
+        if observed_robust and args.bgen is None:
+            raise ValueError('Observed-only --robust requires phased BGEN or VCF. For unphased input, '
+                             'supply --imp or omit --robust for the default trio and sibling analysis.')
+        trios_sibs = not (args.sib_diff or args.fit_sib or args.robust)
         if args.bed is not None:
             bedfiles, chroms = parse_obsfiles(args.bed, 'bed', chromosomes=args.chr_range)
             bgenfiles = [None for x in range(chroms.shape[0])]
@@ -187,7 +197,12 @@ def _main(args, cpus, threads, ped, y):
         if args.imp is None:
             return ped, None
         return read.build_ped_from_par_gts(pargts_list[index])
-    if args.robust:
+    if observed_robust:
+        from snipar.pgs_family_scores import all_bgen_phased
+        if not all_bgen_phased(bgenfiles):
+            raise ValueError('Observed-only --robust requires phased BGEN or VCF on every chromosome.')
+        print('== Observed-only robust DGE from trios, siblings and parent–offspring duos.')
+    elif args.robust:
         print('== The robust estimator will be used.')
     elif args.sib_diff:
         print('== The sib-difference estimator will be used.')
@@ -202,7 +217,9 @@ def _main(args, cpus, threads, ped, y):
     ids = read._exclude_duplicate_twins(y.ids, args.grm)
     for index, observed in enumerate(observed_files):
         chromosome_ped, imp_fams = pedigree_for(index)
-        if args.sib_diff:
+        if observed_robust:
+            ids, fam_labels = read.get_ids_with_observed_robust(observed, chromosome_ped, ids)
+        elif args.sib_diff:
             ids, fam_labels = read.get_ids_with_sibs(observed, chromosome_ped, ids)
         elif trios_sibs and not args.impute_unrel:
             ids, fam_labels, _ = read.get_ids_with_trios_sibs(observed, chromosome_ped, ids)
@@ -214,6 +231,8 @@ def _main(args, cpus, threads, ped, y):
     del chromosome_ped, imp_fams
     trios_sibs = trios_sibs and not args.impute_unrel
     print(f'Using {len(ids)} individuals eligible on all chromosomes.')
+    if observed_robust and len(ids) == 0:
+        raise ValueError('Observed-only --robust found no phenotyped offspring with a genotyped full sibling or parent on all chromosomes.')
     # Read GRM if provided 
     if args.grm is not None:
         id_dict = make_id_dict(ids)
@@ -231,6 +250,10 @@ def _main(args, cpus, threads, ped, y):
         print('Reading covariates')
         covariates = read.phenotype.read_covariates(args.covar, pheno_ids=y.ids, missing_char=args.missing_char)
         covariates.filter_ids(y.ids)
+        if observed_robust:
+            # Use the same scaled columns in the null and SNP models. Each
+            # design additionally selects its independent nuisance directions.
+            covariates.gts.data[:] = slmm.center_scale_robust_covariates(covariates.gts.data)
 
     family_only = args.no_grm_var and not args.no_sib_var
     varcomp_lst = () if args.no_grm_var else ((grm_data, grm_row_ind, grm_col_ind),)
@@ -306,7 +329,7 @@ def _main(args, cpus, threads, ped, y):
                            max_missing=args.max_missing, min_maf=args.min_maf,  
                            no_hdf5_out=args.no_hdf5_out, no_txt_out=False, cpus=cpus, add_jitter=False,
                            batch_size=args.batch_size, threads=threads, family_labels=family_labels,
-                           inference_model=inference_model)
+                           inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None))
         del chromosome_ped, imp_fams
     print(f'Time used: {time.time() - start:.2f}s')
 

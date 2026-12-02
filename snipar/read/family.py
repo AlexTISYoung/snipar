@@ -52,6 +52,7 @@ class SamplePlan(NamedTuple):
     sib_diff: bool
     trios_sibs: bool
     file_n_observed: int
+    robust_design: np.ndarray = None
 
     @property
     def n_components(self):
@@ -84,6 +85,92 @@ def _remap_rows(rows, sample_count):
     index = np.empty(sample_count, dtype=_index_dtype(sample_count))
     index[rows] = np.arange(len(rows), dtype=index.dtype)
     return index
+
+
+_MISSING_PARENT_IDS = ('0', 'NA', 'N/A', '.', '')
+TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO = range(4)
+ROBUST_DESIGNS = ('trio', 'sibship', 'paternal duo', 'maternal duo')
+
+
+def observed_family_rows(pedigree, observed_ids, ids, phased):
+    """Find probands, the genotyped members of their sibships and their parents."""
+    pedigree = np.asarray(pedigree, dtype=str)
+    if pedigree.ndim != 2 or pedigree.shape[1] < 4:
+        raise ValueError('Observed family analysis requires family, individual, paternal and maternal IDs')
+    pedigree = pedigree[:, :4]
+    if np.unique(pedigree[:, 1]).size != len(pedigree):
+        raise ValueError('Pedigree individual IDs must be unique for observed family analysis')
+    observed = IdIndex(observed_ids)
+    rows = observed.lookup(pedigree[:, 1])
+    present = rows >= 0
+    pedigree, rows = pedigree[present], rows[present]
+    parents = observed.lookup(pedigree[:, 2:4])
+    missing = np.isin(pedigree[:, 2:4], _MISSING_PARENT_IDS)
+    parents[missing] = -1
+
+    keys = pedigree[:, [0, 2, 3]]
+    keys[:, 1:][missing] = '0'
+    _, sibships, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    # An observed parent with unspecified parents can have the offspring's FID.
+    # Such pedigree records should not assign the two parents to a sibship.
+    lookup = IdIndex(pedigree[:, 1])
+    parent_records = lookup.lookup(pedigree[:, 2:4])
+    child, role = np.nonzero((parents >= 0) & (parent_records >= 0))
+    parents_in_pedigree = parent_records[child, role]
+    same_fid = pedigree[child, 0] == pedigree[parents_in_pedigree, 0]
+    unassigned_parents = np.unique(parents_in_pedigree[same_fid & missing[parents_in_pedigree].all(axis=1)])
+    np.add.at(counts, sibships[unassigned_parents], -1)
+    sibships[unassigned_parents] = -1
+    sibships[(sibships >= 0) & (counts[sibships] < 2)] = -1
+
+    n_observed = (parents >= 0).sum(axis=1)
+    selected = (n_observed >= (1 if phased else 2)) | (sibships >= 0)
+    if ids is not None:
+        selected &= np.isin(pedigree[:, 1], ids)
+    cohort = np.flatnonzero(selected)
+    sib_members = np.flatnonzero((sibships >= 0) & np.isin(sibships, sibships[cohort]))
+    return (pedigree[cohort], rows[cohort], parents[cohort], rows[sib_members],
+            sibships[sib_members], sibships[cohort])
+
+
+def observed_robust_plan(ped, observed_ids, ids, *, select_only=False):
+    """Assign a proband to exactly one design, using even relatives outside the phenotype cohort."""
+    cohort, children, parents, members, member_groups, groups = observed_family_rows(
+        ped, observed_ids, ids, phased=True)
+    if not len(cohort):
+        raise ValueError('No genotyped probands with genotyped parents or siblings for observed robust GWAS')
+    # Keep the model order across chromosomes even if the family design changes.
+    if ids is not None:
+        order = np.argsort(IdIndex(ids).lookup(cohort[:, 1]))
+        cohort, children, parents, groups = (a[order] for a in (cohort, children, parents, groups))
+    present = parents >= 0
+    design = np.where(present.all(axis=1), TRIO, np.where(groups >= 0, SIBSHIP,
+                      np.where(present[:, 0], PATERNAL_DUO, MATERNAL_DUO))).astype(np.int8)
+    if select_only:
+        return cohort[:, 1], cohort[:, 0]
+
+    targets = np.flatnonzero(design == SIBSHIP)
+    targets = targets[np.argsort(groups[targets], kind='stable')]
+    group_ids, n_targets = np.unique(groups[targets], return_counts=True)
+    keep_members = np.isin(member_groups, group_ids)
+    members, member_groups = members[keep_members], member_groups[keep_members]
+    members = members[np.argsort(member_groups, kind='stable')]
+    _, n_members = np.unique(member_groups, return_counts=True)
+
+    # A typed parent of a sibling-design proband contributes no dosage to the fit.
+    parents[targets] = -1
+    present = parents >= 0
+    dtype = _index_dtype(len(observed_ids))
+    observed = np.unique(np.concatenate((children, parents[present], members))).astype(dtype, copy=False)
+    local = _remap_rows(observed, len(observed_ids))
+    rows = np.full((len(cohort), 3), -1, dtype=dtype)
+    rows[:, 0] = local[children]
+    rows[:, 1:][present] = local[parents[present]]
+    return SamplePlan(cohort[:, 1], cohort[:, 0], observed, np.empty(0, dtype=dtype), rows,
+                      np.where(present, 0, -1).astype(np.int8), local[members],
+                      np.r_[0, n_members.cumsum()].astype(dtype), targets.astype(dtype),
+                      np.r_[0, n_targets.cumsum()].astype(dtype), np.count_nonzero(design == TRIO),
+                      False, False, False, True, len(observed_ids), design)
 
 
 def _sample_plan(ped, observed_ids, observed_index, imp_fams, ids, *, parsum=False, sib=False,
@@ -252,17 +339,24 @@ def _family_row(out, row, observed, imputed, rows, status, flipped, parsum, sib,
 
 
 @njit(inline='always')
-def _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group):
+def _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group, available_sibs):
     start, stop = member_offsets[group], member_offsets[group + 1]
     target_start, target_stop = target_offsets[group], target_offsets[group + 1]
     count = stop - start - int(sib)
     for j in range(out.shape[2]):
         total = np.float32(0)
+        called = 0
         for i in range(start, stop):
-            total += _observed_dosage(observed, members[i], j)
+            value = _observed_dosage(observed, members[i], j)
+            if available_sibs and np.isnan(value):
+                continue
+            total += value
+            called += 1
         for index in range(target_start, target_stop):
             row = targets[index]
             mean = (total - out[row, 0, j]) / count if sib else total / count
+            if available_sibs:
+                mean = total / called if called >= 2 else np.float32(np.nan)
             out[row, 1, j] = mean
             if trios_sibs:
                 out[row, 2, j] = mean
@@ -270,22 +364,22 @@ def _sibship(out, observed, members, member_offsets, targets, target_offsets, si
 
 @njit(cache=True, nogil=True)
 def _assemble(out, observed, imputed, rows, status, members, member_offsets, targets, target_offsets,
-              parsum, sib, sib_diff, trios_sibs, flipped, robust, counts, num_al):
+              parsum, sib, sib_diff, trios_sibs, flipped, robust, counts, num_al, available_sibs=False):
     for row in range(out.shape[0]):
         _family_row(out, row, observed, imputed, rows, status, flipped, parsum, sib, sib_diff,
                     robust, counts, num_al)
     for group in range(len(member_offsets) - 1):
-        _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group)
+        _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group, available_sibs)
 
 
 @njit(cache=True, nogil=True, parallel=True)
 def _assemble_parallel(out, observed, imputed, rows, status, members, member_offsets, targets, target_offsets,
-                       parsum, sib, sib_diff, trios_sibs, flipped, robust, counts, num_al):
+                       parsum, sib, sib_diff, trios_sibs, flipped, robust, counts, num_al, available_sibs=False):
     for row in prange(out.shape[0]):
         _family_row(out, row, observed, imputed, rows, status, flipped, parsum, sib, sib_diff,
                     robust, counts, num_al)
     for group in prange(max(0, len(member_offsets) - 1)):
-        _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group)
+        _sibship(out, observed, members, member_offsets, targets, target_offsets, sib, trios_sibs, group, available_sibs)
 
 
 def _chunk_spans(indices, chunk_width, limit):

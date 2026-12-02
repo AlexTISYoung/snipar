@@ -133,7 +133,7 @@ class BgenFile:
                 result[:, column, :] = probs
         return result
 
-    def read_dosage(self, samples=None, variants=None, *, order='F'):
+    def read_dosage(self, samples=None, variants=None, *, order='F', phased_only=False):
         """Return first-allele dosage without retaining a batch of probability planes."""
         if samples is None:
             samples = slice(None)
@@ -166,6 +166,8 @@ class BgenFile:
                 else:
                     probabilities, phased = decoded
                     selected = slice(None)
+                if phased_only and not phased:
+                    raise ValueError('Observed robust GWAS requires consistently phased BGEN or VCF genotypes')
                 if phased:
                     np.add(probabilities[selected, 0], probabilities[selected, 2], out=result, dtype=np.float32)
                 else:

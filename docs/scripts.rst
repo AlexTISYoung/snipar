@@ -378,9 +378,12 @@ See the :ref:`relationship file formats <observed_king_input>`. When using
 parental genotypes to the complete-parent analysis cohort. A singleton
 with one available parent needs an imputation for the other parent to
 enter this model. ``--sib_diff`` requests sibling differences.
-``--robust`` uses the imputation supplied with ``--imp`` and reads
-hard allele counts alongside the hard-state parental estimate when the
-imputation file contains both dosage estimates. Choose at most one of
+With phased VCF or BGEN and no ``--imp``, ``--robust`` fits trios,
+siblings and isolated parent–offspring duos. The optional
+``--parent-origin-map`` supplies the genetic map for the duos.
+See the :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>`.
+With ``--robust --imp`` the script reads hard allele counts alongside the
+hard-state parental estimate in the imputation file. Choose at most one of
 ``--sib_diff``, ``--robust``, and ``--impute_unrel``. These designs
 cannot be combined with ``--fit_sib``.
 

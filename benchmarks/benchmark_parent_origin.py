@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+from tempfile import TemporaryDirectory
+from time import perf_counter
 
 from bed_reader import open_bed
 import h5py
@@ -206,6 +208,77 @@ def check_paired_support(out):
         return dict(statistical_phase_only=only_old, parent_origin_only=only_new)
 
 
+def check_gwas_transmissions(fixture, phased_vcf, out, threads, repeat):
+    """Validate GWAS calls against Mendelian transmissions in disjoint, masked EUR trios."""
+    from snipar.imputation.duo_transmit import prepare_duo_transmissions
+    from snipar.observed import open_observed
+    from snipar.read.family import IdIndex
+    from snipar.vcf import convert_vcf
+
+    with TemporaryDirectory(dir=out) as work:
+        start = perf_counter()
+        # Beagle declares DR2 but emits no score for these observed genotypes
+        # when called with impute=false.
+        converted = convert_vcf(phased_vcf, work, output='phased', min_quality={})
+        conversion_time = perf_counter() - start
+        with open_observed(bgenfile=converted.bgen + '.bgen', num_threads=threads) as source:
+            truth = open_bed(fixture / 'truth/chr_22.bed', count_A1=True)
+            pedigree = np.loadtxt(fixture / 'pedigree.txt', skiprows=1, dtype=str)
+            people = IdIndex(source.ids)
+            parent_rows = people.lookup(pedigree[:, 2:4])
+            duos = (parent_rows >= 0).sum(axis=1) == 1
+            children = people.lookup(pedigree[duos, 1])
+            parents = parent_rows[duos].max(axis=1)
+            withheld_ids = pedigree[duos, 2:4][parent_rows[duos] < 0]
+            withheld = IdIndex(truth.iid).lookup(withheld_ids)
+            if np.any(children < 0) or np.any(withheld < 0):
+                raise ValueError('Masked trios do not agree with the observed and truth panels')
+            truth_cols = IdIndex(truth.sid).lookup(source.sid)
+            if np.any(truth_cols < 0):
+                raise ValueError('Variants are missing from the truth panel')
+            # The prepare-duos fixture counts ALT in the BED truth and REF in
+            # the VCF input to GWAS. Check this for every shared marker.
+            alleles = np.asarray([a.split(',') for a in source.reader.allele_ids])
+            np.testing.assert_array_equal(alleles[:, 0], truth.allele_2[truth_cols])
+            np.testing.assert_array_equal(alleles[:, 1], truth.allele_1[truth_cols])
+            markers = np.arange(len(source.sid))
+            times = []
+            for run in range(repeat):
+                start = perf_counter()
+                with prepare_duo_transmissions(source.reader, children, parents, markers,
+                                               threads=threads, mapfile=fixture / 'map.txt') as table:
+                    times.append(perf_counter() - start)
+                    if run:
+                        continue
+                    counts = {name: np.zeros(3, dtype=np.int64) for name in (
+                        'known_parent_het_child_hom', 'both_heterozygous_withheld_homozygous')}
+                    for first in range(0, len(markers), 512):
+                        cols = markers[first:first + 512]
+                        transmission = table.read(cols)
+                        child = source.read(children, cols, require_calls=True)
+                        parent = source.read(parents, cols, require_calls=True)
+                        other = 2 - truth.read(index=(withheld, truth_cols[cols]), dtype='float32')
+                        # A homozygous child fixes the transmitted allele. A
+                        # heterozygous child receives the opposite allele to
+                        # that carried by its homozygous withheld parent.
+                        hom = ((child == 0) | (child == 2)) & (np.abs(child - other) < 2)
+                        double_het = (child == 1) & ((other == 0) | (other == 2))
+                        for total, eligible, expected in zip(counts.values(), (hom, double_het),
+                                                             (child / 2, 1 - other / 2)):
+                            eligible &= parent == 1
+                            called = eligible & np.isfinite(transmission)
+                            total += [eligible.sum(), called.sum(), (called & (transmission == expected)).sum()]
+                    file_bytes = table.path.stat().st_size
+            report = dict(trios=len(children), variants=len(markers), threads=threads,
+                          grch38_bp_range=[int(source.reader.positions.min()), int(source.reader.positions.max())],
+                          vcf_conversion_seconds=conversion_time, prepare_seconds=times,
+                          packed_bytes=file_bytes, counts={
+                              name: dict(zip(('eligible', 'called', 'correct'), map(int, total)))
+                              for name, total in counts.items()})
+    (out / 'gwas-transmissions.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+
+
 def compare(fixture, phased_vcf, out, threads, repeat, ibd=None, origin_truth=None):
     """Time both imputation modes on the same inputs and score masked genotypes."""
     environment = os.environ | dict.fromkeys(('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'MKL_NUM_THREADS',
@@ -274,17 +347,25 @@ def main():
     run.add_argument('--repeat', type=int, default=3)
     run.add_argument('--origin-truth', choices=('trios', 'simulation'),
                      help='Validate inferred orientation against Mendelian or simulated truth')
+    gwas = commands.add_parser('gwas-transmissions', help='Score flanking-only GWAS transmissions in held-out trios')
+    gwas.add_argument('fixture', type=Path, help='Directory created by prepare-duos')
+    gwas.add_argument('vcf', type=Path, help='Beagle VCF phased without the withheld parents')
+    gwas.add_argument('output', type=Path)
+    gwas.add_argument('--threads', type=int, default=4)
+    gwas.add_argument('--repeat', type=int, default=3)
     args = parser.parse_args()
     if args.command == 'prepare-duos':
         if not 1 <= args.start < args.end:
             parser.error('Provide a valid chromosome 22 interval')
         prepare_duos(args.source, args.pedigree, args.map, args.output, args.start, args.end)
     else:
-        if args.threads < 1 or (args.command == 'compare' and args.repeat < 1):
+        if args.threads < 1 or (args.command != 'phase' and args.repeat < 1):
             parser.error('Threads and repetitions must be positive')
         args.output.mkdir(parents=True, exist_ok=True)
         if args.command == 'phase':
             phase_fixture(args.fixture, args.map, args.output, args.java, args.beagle_jar, args.threads)
+        elif args.command == 'gwas-transmissions':
+            check_gwas_transmissions(args.fixture, args.vcf, args.output, args.threads, args.repeat)
         else:
             compare(args.fixture, args.vcf, args.output, args.threads, args.repeat, args.ibd, args.origin_truth)
 

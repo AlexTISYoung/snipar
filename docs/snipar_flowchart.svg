@@ -74,9 +74,10 @@
   <path class="route end" d="M339 584 H507 V600"/>
 
   <rect class="output" x="14" y="604" width="315" height="103" rx="8"/>
-  <text x="32" y="635" class="command">gwas.py</text>
-  <text x="32" y="659" class="detail">Add a phenotype.</text>
-  <text x="32" y="689" class="detail" font-weight="bold">Family GWAS summary statistics</text>
+  <text x="32" y="630" class="command">gwas.py</text>
+  <text x="32" y="652" class="small">Add a phenotype. With phased genotypes,</text>
+  <text x="32" y="674" class="small"><tspan class="code">--robust</tspan> uses trios, siblings and duos</text>
+  <text x="32" y="696" class="small">directly to estimate SNP effects.</text>
   <rect class="output" x="350" y="604" width="314" height="103" rx="8"/>
   <text x="368" y="630" class="command">pgs.py</text>
   <text x="368" y="652" class="small">Add weights for scores. With a phenotype,</text>

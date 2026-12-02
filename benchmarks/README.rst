@@ -5,6 +5,10 @@ The `whole-chromosome parental genotype storage benchmark <IMPUTATION_STORAGE.rs
 compares four-bit allele-count encoding with compressed floating-point HDF5
 using observed 1000 Genomes families and a simulated sibling cohort.
 
+The `observed and imputation-based robust GWAS benchmark <OBSERVED_ROBUST_GWAS.rst>`_
+compares direct effect estimates against simulated effects, family-design
+coverage and end-to-end timings on the phased tutorial data.
+
 The baseline is ``154573ad189021692418c6a4422e1bdb1fead6d3`` on ``master``.
 
 Reproducing the command profiles

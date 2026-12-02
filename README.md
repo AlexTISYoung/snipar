@@ -37,7 +37,14 @@ The first analysis detects phase, uses duoHMM when a parent is genotyped, and in
 
 [![SNIPar workflow through sibling IBD, parental imputation, family GWAS and PGS. Observed-only analyses accept a pedigree or KING relationships with age and sex.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
 
-For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With a quantitative phenotype, `pgs.py` now estimates the direct effect from genotyped siblings and trios by default. Phased data can also use transmissions from a genotyped father or mother. For the paired population and direct coefficients and their ratio, request `--gen_models 1-2`. [Observed-only PGS walkthrough](docs/tutorial.rst#using-observed-genotypes-alone)
+For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With phased VCF or BGEN, `gwas.py --robust` estimates direct effects from trios, sibling contrasts and transmissions in single-parent duos. You can run it directly on the example data.
+
+```sh
+gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+    --parent-origin-map genetic_map.txt --out observed_@
+```
+
+For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)
 
 | To do this | Use |
 | --- | --- |
