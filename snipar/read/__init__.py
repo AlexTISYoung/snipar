@@ -106,7 +106,8 @@ def get_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par_gts
 def prepare_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par_gts_f=None,
                        ids=None, parsum=False, sib=False, sib_diff=False, compute_controls=False,
                        include_unrel=False, robust=False, trios_sibs=False, verbose=False,
-                       num_threads=None, sample_plans=None, *, observed_robust=False, _split_pedigree=True):
+                       num_threads=None, sample_plans=None, *, observed_robust=False, sibling_transmissions=True,
+                       sibling_transmission_model='joint', _split_pedigree=True):
     """Open a chromosome and reuse its sample and variant alignments across reads.
 
     Call ``match_variants`` once and pass slices of its result to ``read``.
@@ -141,6 +142,8 @@ def prepare_gts_matrix(ped=None, imp_fams=None, bedfile=None, bgenfile=None, par
                             trios_sibs=trios_sibs, verbose=verbose)
         if observed_robust:
             plan_options['observed_robust'] = True
+            plan_options['sibling_transmissions'] = sibling_transmissions
+            plan_options['sibling_transmission_model'] = sibling_transmission_model
         yield _PreparedFamilyReader(observed, source, sample_plans, plan_args, plan_options,
                                     filename, robust, num_threads)
 
@@ -189,7 +192,10 @@ class _PreparedFamilyReader:
         observed_ids = (bed._read_iids(self._bedfile, self._observed) if self._is_bed
                         else np.asarray(self._observed.samples, dtype=str))
         if self._plan_options.get('observed_robust'):
-            return (observed_robust_plan(pedigrees[0], observed_ids, ids),), pedigrees
+            plan = observed_robust_plan(pedigrees[0], observed_ids, ids,
+                                        sibling_transmissions=self._plan_options['sibling_transmissions'],
+                                        sibling_transmission_model=self._plan_options['sibling_transmission_model'])
+            return (plan,), pedigrees
         lookup = IdIndex(observed_ids)
         plans = tuple(_sample_plan(group, observed_ids, lookup, imp_fams, ids, **self._plan_options)
                       for group in pedigrees)

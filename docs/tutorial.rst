@@ -300,13 +300,20 @@ can run immediately after unpacking the example data.
 
 For phased BGEN, replace ``--vcf chr_1.vcf.gz`` with ``--bgen chr_@``.
 You can also substitute the KING and age/sex inputs above for the pedigree.
-Offspring with two typed parents enter the trio regression. Remaining
-offspring with a typed full sibling enter the sibling regression. In the
-remaining duos, duoHMM identifies the allele transmitted by the typed
-parent. Each SNP's combined direct effect and standard error appear in
+Offspring with two typed parents enter the trio regression. In one-parent
+sibships, duoHMM identifies the allele from the typed parent. The joint
+regression also uses the difference between each child's other allele and
+the sibship mean on that parental side. Offspring with siblings and no
+typed parent enter the ordinary sibling regression. Isolated duos can
+still use transmission from their one typed parent.
+Each SNP's combined direct effect and standard error appear in
 ``direct_Beta`` and ``direct_SE`` in ``observed_1.sumstats.gz``.
-With one parent and siblings typed, ``--robust --imp`` can gain precision
-where sibling IBD identifies additional parental alleles.
+For a comparison using the same people, rerun with a new output prefix and
+``--no-sibling-transmissions`` or ``--sibling-transmission-model overlap``.
+The first uses whole-genotype sibling contrasts in one-parent sibships.
+The second combines those contrasts with typed-parent transmission estimates
+using their sampling covariance. The default joint regression uses parental
+origin to define the contrast on each side.
 
 To compare the two robust estimates on exactly the same phased BGEN,
 run the imputation and association in sequence.
@@ -319,9 +326,10 @@ run the imputation and association in sequence.
        --robust --out comparison_imputed_@
 
 On the bundled phenotype, both routes used 5,014 offspring and returned
-estimates for 1,000 SNPs. Their allele-aligned DGEs correlated at 0.942.
-Mean SNP standard errors were 0.02317 for the observed-only estimator
-and 0.02285 with imputation. Both files report the effect of ``A1``.
+finite estimates at all 1,000 SNPs. Their allele-aligned DGEs correlated
+at 0.945. Mean SNP standard errors were 0.02293 for the observed-only
+joint estimator and 0.02285 with imputation. Both files report the effect
+of ``A1``.
 
 Two further options are available for observed genotypes:
 

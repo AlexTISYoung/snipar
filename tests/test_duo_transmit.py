@@ -40,15 +40,17 @@ def test_real_bgen_transmissions_use_chromosome_context_and_first_allele(tmp_pat
     for chrom in (1, 2):
         # Extrapolation extends to negative cM below the first anchor.
         (tmp_path / f'map{chrom}').write_text('pposition gposition\n500 0\n1500 0.001\n')
-    for width in (3, 200):
+    for width, both in ((3, True), (200, False)):
         with prepare_duo_transmissions(filename, children, parents, markers[::-1],
                                        mapfile=tmp_path / 'map@', batch_size=width, threads=2,
-                                       chromosome_fallback='9') as result:
+                                       chromosome_fallback='9', both=both) as result:
             worker = pickle.loads(pickle.dumps(result))
             np.testing.assert_array_equal(worker.read(markers), truth)
             np.testing.assert_array_equal(worker.read(markers[[4, 1, 4]], [4, 2, 0]),
                                           truth[[4, 2, 0]][:, [4, 1, 4]])
-            assert result.path.stat().st_size == markers.nbytes + len(markers) * 2
+            if both:
+                np.testing.assert_array_equal(worker.read(markers, other_parent=True), 1 - truth)
+            assert result.path.stat().st_size == markers.nbytes + len(markers) * (3 if both else 2)
             with pytest.raises(ValueError, match='Variant was not prepared'):
                 worker.read([62])
         assert not result.path.exists()

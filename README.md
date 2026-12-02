@@ -37,7 +37,7 @@ The first analysis detects phase, uses duoHMM when a parent is genotyped, and in
 
 [![SNIPar workflow through sibling IBD, parental imputation, family GWAS and PGS. Observed-only analyses accept a pedigree or KING relationships with age and sex.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
 
-For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With phased VCF or BGEN, `gwas.py --robust` estimates direct effects from trios, sibling contrasts and transmissions in single-parent duos. You can run it directly on the example data.
+For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With phased VCF or BGEN, `gwas.py --robust` uses trios, siblings and parent–offspring duos. In one-parent sibships it jointly uses transmission from the typed parent and differences between siblings in the alleles inherited from the untyped parent. This analysis runs directly on observed genotypes.
 
 ```sh
 gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \

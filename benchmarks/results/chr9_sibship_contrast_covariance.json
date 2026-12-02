@@ -1,0 +1,112 @@
+{
+  "snp": "rs150986694",
+  "effect_allele": "T",
+  "seed": 198912,
+  "null_repetitions": 10000,
+  "n_offspring": 4096,
+  "n_joint": 2038,
+  "n_called_transmission": [
+    1021,
+    1022
+  ],
+  "overlap": {
+    "designs": [
+      "sibling",
+      "paternal_transmission",
+      "maternal_transmission"
+    ],
+    "correlation": [
+      [
+        0.9999999999999999,
+        0.28348188325965595,
+        0.2961478175921624
+      ],
+      [
+        0.28348188325965595,
+        1.0,
+        0.0
+      ],
+      [
+        0.2961478175921624,
+        0.0,
+        0.9999999999999998
+      ]
+    ],
+    "accounting_for_overlap": {
+      "weights": [
+        0.851848661676914,
+        0.07392393287948633,
+        0.07422740544359971
+      ],
+      "realized_dge": 0.12947906260630376,
+      "conditional_mean_dge": 0.19916985319315011,
+      "reported_se": 0.04105426704277659,
+      "exact_sd": 0.04105426704277659,
+      "null_sd": 0.04152640565088894,
+      "null_95_coverage": 0.9487
+    },
+    "assuming_independence": {
+      "weights": [
+        0.7227079415431709,
+        0.13592572891728244,
+        0.14136632953954667
+      ],
+      "realized_dge": 0.14741412227536296,
+      "conditional_mean_dge": 0.1984435736775072,
+      "reported_se": 0.03581021510555297,
+      "exact_sd": 0.04186914821818009,
+      "null_sd": 0.04232349176825739,
+      "null_95_coverage": 0.9009
+    }
+  },
+  "joint": {
+    "designs": [
+      "sibling",
+      "paternal_joint",
+      "maternal_joint"
+    ],
+    "correlation": [
+      [
+        0.9999999999999999,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "accounting_for_overlap": {
+      "weights": [
+        0.42681140469487516,
+        0.2797785319676141,
+        0.2934100633375108
+      ],
+      "realized_dge": 0.1253231105269787,
+      "conditional_mean_dge": 0.2000000067136613,
+      "reported_se": 0.03960222052196837,
+      "exact_sd": 0.03960222052196838,
+      "null_sd": 0.03993294917254669,
+      "null_95_coverage": 0.9484
+    },
+    "assuming_independence": {
+      "weights": [
+        0.42681140469487505,
+        0.2797785319676141,
+        0.2934100633375108
+      ],
+      "realized_dge": 0.12532311052697867,
+      "conditional_mean_dge": 0.20000000671366128,
+      "reported_se": 0.03960222052196837,
+      "exact_sd": 0.03960222052196837,
+      "null_sd": 0.03993294917254668,
+      "null_95_coverage": 0.9484
+    }
+  }
+}

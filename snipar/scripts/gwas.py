@@ -4,7 +4,7 @@
 Minimally: the script requires observed genotypes on phenotyped individuals along with a phenotype file.
 Without imputed parental genotypes, provide a pedigree or a KING kinship file with ages and sexes.
 The default analysis uses genotyped siblings and trios.
-With phased BGEN or VCF, --robust also uses transmissions in parent–offspring duos without parental imputation.
+With phased BGEN or VCF, --robust also uses transmissions from a genotyped parent, including in one-parent sibships.
 
 **Usage**
 
@@ -43,6 +43,15 @@ parser.add_argument('--robust', action='store_true', help='Estimate direct effec
 parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
                     help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
                          'observed-only --robust GWAS. Use @ for chromosome numbers.')
+sib_transmission_options = parser.add_mutually_exclusive_group()
+sib_transmission_options.add_argument('--no-sibling-transmissions', action='store_true',
+                    help='Use only the sibling contrast in one-parent sibships in observed-only --robust GWAS. '
+                         'Isolated parent–offspring duos use transmissions in both modes.')
+sib_transmission_options.add_argument('--sibling-transmission-model', choices=('joint', 'overlap'),
+                    help='Observed-only --robust model for one-parent sibships. The default (joint) fits '
+                         'transmission from the typed parent and within-sibship differences on the other '
+                         'parental side with a common direct effect. The overlap model combines separate '
+                         'whole-genotype sibling and typed-parent transmission estimates using their covariance.')
 parser.add_argument('--sib_diff', action='store_true', default=False, help='Use the sibling difference method')
 parser.add_argument('--parsum',action='store_true',help='Regress onto proband and sum of (imputed/observed) maternal and paternal genotypes. Default uses separate paternal and maternal genotypes when available.',default = False)
 parser.add_argument('--fit_sib',action='store_true',help='Fit indirect effect from sibling ',default=False)
@@ -90,6 +99,9 @@ def main(args):
     threads = min(args.threads, available_cpus())
     cpus = min(args.cpus, max(1, available_cpus() // threads))
     observed_robust = args.robust and args.imp is None
+    if ((getattr(args, 'no_sibling_transmissions', False) or getattr(args, 'sibling_transmission_model', None))
+            and not observed_robust):
+        raise ValueError('Sibling transmission options apply to --robust with observed genotypes and no --imp')
     ped, excluded = load_analysis_pedigree(args)
     if ped is not None:
         _, ped = get_sibpairs_from_ped(ped, return_pairs=False, retain_incomplete=observed_robust)
@@ -330,6 +342,8 @@ def _main(args, cpus, threads, ped, y):
                            no_hdf5_out=args.no_hdf5_out, no_txt_out=False, cpus=cpus, add_jitter=False,
                            batch_size=args.batch_size, threads=threads, family_labels=family_labels,
                            inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None),
+                           sibling_transmissions=not getattr(args, 'no_sibling_transmissions', False),
+                           sibling_transmission_model=getattr(args, 'sibling_transmission_model', None) or 'joint',
                            chromosome_fallback=(args.chr_range[0] if args.chr_range is not None
                                                 and len(args.chr_range) == 1 else None))
         del chromosome_ped, imp_fams

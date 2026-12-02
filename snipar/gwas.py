@@ -5,6 +5,7 @@ import time
 import h5py
 import numpy as np
 import pandas as pd
+from numba import njit
 from scipy.special import log_ndtr
 import snipar.read as read
 from snipar.read.family import TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
@@ -256,6 +257,34 @@ def _run_worker_batch(batch):
     return _var_dict['batch_processor'](_var_dict['variants'].subset(batch))
 
 
+@njit(cache=True)
+def _joint_sibling_predictors(other_alleles, offsets, targets, sibling_x):
+    """Assemble G, typed-parent dosage and mean other-parent transmission per called proband."""
+    n_markers = other_alleles.shape[1]
+    out = np.full((len(targets), 3, n_markers), np.nan, dtype=np.float32)
+    target = np.full(len(other_alleles), -1, dtype=np.intp)
+    for row, member in enumerate(targets):
+        target[member] = row
+    for group in range(len(offsets) - 1):
+        start, stop = offsets[group], offsets[group + 1]
+        for j in range(n_markers):
+            total, called = 0., 0
+            for member in range(start, stop):
+                u = other_alleles[member, j]
+                if np.isfinite(u):
+                    total += u
+                    called += 1
+            if called < 2:
+                continue
+            for member in range(start, stop):
+                row = target[member]
+                if row >= 0 and np.isfinite(other_alleles[member, j]):
+                    out[row, 0, j] = sibling_x[row, 0, j] + other_alleles[member, j]
+                    out[row, 1, j] = sibling_x[row, 1, j]
+                    out[row, 2, j] = total / called
+    return out
+
+
 def _observed_robust_batch(G, variants, worker, min_maf, max_missing):
     plan = worker['reader'].sample_plans[0]
     if not np.array_equal(G.ids, plan.ids):
@@ -270,9 +299,14 @@ def _observed_robust_batch(G, variants, worker, min_maf, max_missing):
         if not rows.size:
             continue
         complete = np.isfinite(dosage[rows, 0, :])
-        needed = (1, 2) if group == TRIO else ((2,) if group == MATERNAL_DUO else (1,))
-        for column in needed:
-            complete &= np.isfinite(dosage[rows, column, :])
+        if group == SIBSHIP and plan.sibling_parent_roles is not None:
+            # Count the child once when either contrast has its required
+            # diploid genotypes. The flanking call only masks its own contrast.
+            complete &= np.isfinite(dosage[rows, 1, :]) | np.isfinite(dosage[rows, 2, :])
+        else:
+            needed = (1, 2) if group == TRIO else ((2,) if group == MATERNAL_DUO else (1,))
+            for column in needed:
+                complete &= np.isfinite(dosage[rows, column, :])
         missing += len(rows) - complete.sum(axis=0)
     keep = ((G.freqs > min_maf) & (G.freqs < 1 - min_maf) &
             (100 * missing <= max_missing * len(design)))
@@ -282,16 +316,35 @@ def _observed_robust_batch(G, variants, worker, min_maf, max_missing):
     if not keep.all():
         dosage = dosage[..., keep]
     duos = np.flatnonzero(design >= PATERNAL_DUO)
-    if len(duos):
-        maternal = np.flatnonzero(design == MATERNAL_DUO)
-        dosage[maternal, 1, :] = dosage[maternal, 2, :]
-        # The origin caller requires a confident hard call on each parental
-        # haplotype. Condition on that same diploid genotype in the duo fit.
-        dosage[duos, 1, :] = np.rint(dosage[duos, 1, :])
-        dosage[duos, 0, :] = worker['transmissions'].read(variants.observed[keep])
+    sibling_x = sibling_joint = None
+    if len(duos) or plan.sibling_parent_roles is not None:
+        table = worker['transmissions']
+        markers = variants.observed[keep]
+        known_rows = None
+        if plan.joint_targets is not None:
+            known_rows = np.r_[np.arange(len(duos)), len(duos) + plan.joint_targets]
+        transmitted = table.read(markers) if known_rows is None else table.read(markers, known_rows)
+        if len(duos):
+            maternal = np.flatnonzero(design == MATERNAL_DUO)
+            dosage[maternal, 1, :] = dosage[maternal, 2, :]
+            # The HMM requires confident hard calls on both parental copies.
+            # Condition on the same diploid genotype in each transmission fit.
+            dosage[duos, 1, :] = np.rint(dosage[duos, 1, :])
+            dosage[duos, 0, :] = transmitted[:len(duos)]
+        if plan.sibling_parent_roles is not None:
+            sib_rows = np.flatnonzero(plan.sibling_parent_roles >= 0)
+            sibling_x = np.empty((len(sib_rows), 2, len(sid)), dtype=np.float32)
+            sibling_x[:, 0, :] = transmitted[len(duos):]
+            np.rint(dosage[sib_rows, 2, :], out=sibling_x[:, 1, :])
+        del transmitted
+        if plan.joint_pairs is not None:
+            member_rows = np.arange(len(duos), table.n_duos)
+            other = table.read(markers, member_rows, other_parent=True)
+            sibling_joint = _joint_sibling_predictors(other, plan.joint_offsets, plan.joint_targets, sibling_x)
+            del other
     if 'robust_gls' not in worker:
-        worker['robust_gls'] = slmm.ObservedRobustGLS(worker['model'], design)
-    return freqs, sid, *worker['robust_gls'].fit(dosage)
+        worker['robust_gls'] = slmm.ObservedRobustGLS(worker['model'], design, plan.sibling_parent_roles)
+    return freqs, sid, *worker['robust_gls'].fit(dosage, sibling_transmissions=sibling_x, sibling_joint=sibling_joint)
 
 
 def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None, bgenfile=None, par_gts_f=None,
@@ -387,7 +440,8 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                        fit_sib=False, sib_diff=False, parsum=False, impute_unrel=False, max_missing=5, min_maf=0.01, 
                        no_hdf5_out=False, no_txt_out=False, cpus=1, debug=False, robust=False, trios_sibs=False, trios_only=False,
                        add_jitter=False, standard_gwas=False, batch_size=None, *,
-                       threads=1, family_labels=None, inference_model=None, mapfile=None, chromosome_fallback=None):
+                       threads=1, family_labels=None, inference_model=None, mapfile=None, chromosome_fallback=None,
+                       sibling_transmissions=True, sibling_transmission_model='joint'):
     if (bedfile is None) == (bgenfile is None):
         raise ValueError('Must supply exactly one BED or BGEN genotype file')
     if cpus < 1 or threads < 1:
@@ -399,7 +453,9 @@ def process_chromosome(chrom_out, y, varcomp_lst,
         raise ValueError('Observed robust GWAS requires phased BGEN or VCF and its own family design')
     options = dict(bedfile=bedfile, bgenfile=bgenfile, par_gts_f=par_gts_f, parsum=parsum,
                    sib=fit_sib, sib_diff=sib_diff, include_unrel=impute_unrel, robust=robust and not observed_robust,
-                   observed_robust=observed_robust, trios_sibs=trios_sibs, num_threads=threads)
+                   observed_robust=observed_robust, sibling_transmissions=sibling_transmissions,
+                   sibling_transmission_model=sibling_transmission_model,
+                   trios_sibs=trios_sibs, num_threads=threads)
     with ExitStack() as stack:
         stack.enter_context(limit_native_threads(threads))
         ids = None if y is None else y.ids
@@ -447,15 +503,28 @@ def process_chromosome(chrom_out, y, varcomp_lst,
             print('Observed robust GWAS uses ' + ', '.join(
                 f'{count} {name} probands' for name, count in zip(ROBUST_DESIGNS, sizes)))
             duos = np.flatnonzero(plan.robust_design >= PATERNAL_DUO)
-            if duos.size:
+            if duos.size or plan.sibling_parent_roles is not None:
                 from snipar.imputation.duo_transmit import prepare_duo_transmissions
 
-                children = plan.observed[plan.genotype_rows[duos, 0]]
+                children = plan.genotype_rows[duos, 0]
                 parent_column = np.where(plan.robust_design[duos] == PATERNAL_DUO, 1, 2)
-                parents = plan.observed[plan.genotype_rows[duos, parent_column]]
+                parents = plan.genotype_rows[duos, parent_column]
+                if plan.sibling_parent_roles is not None:
+                    siblings = np.flatnonzero(plan.sibling_parent_roles >= 0)
+                    if plan.joint_pairs is not None:
+                        sib_children, sib_parents = plan.joint_pairs.T
+                    else:
+                        parent_column = np.where(plan.sibling_parent_roles[siblings] == PATERNAL_DUO, 1, 2)
+                        sib_children = plan.genotype_rows[siblings, 0]
+                        sib_parents = plan.genotype_rows[siblings, parent_column]
+                    print(f'Inferring {len(sib_children)} sibling transmissions for {len(siblings)} '
+                          f'phenotyped offspring in the {sibling_transmission_model} model.')
+                    children = np.concatenate((children, sib_children))
+                    parents = np.concatenate((parents, sib_parents))
                 transmissions = stack.enter_context(prepare_duo_transmissions(
-                    bgenfile, children, parents, matched.observed,
-                    mapfile=mapfile, threads=threads, batch_size=batch_size, chromosome_fallback=chromosome_fallback))
+                    bgenfile, plan.observed[children], plan.observed[parents], matched.observed,
+                    mapfile=mapfile, threads=threads, batch_size=batch_size, chromosome_fallback=chromosome_fallback,
+                    both=plan.joint_pairs is not None))
         elif robust:
             sibling_opts = dict(options, par_gts_f=None, sib_diff=True, robust=False)
             sibling_reader = stack.enter_context(read.prepare_gts_matrix(ped=ped, ids=ids, **sibling_opts))
@@ -480,6 +549,10 @@ def process_chromosome(chrom_out, y, varcomp_lst,
         per_variant = reader.bytes_per_variant + (10 if structured else 26) * reader.n_components * n
         if observed_robust:
             per_variant += 96 * n  # GLS scores, complete-case masks and cross-design coefficient weights.
+            if plans[0].sibling_parent_roles is not None:
+                per_variant += 48 * np.count_nonzero(plans[0].sibling_parent_roles >= 0)
+            if plans[0].joint_pairs is not None:
+                per_variant += 4 * len(plans[0].joint_pairs) + 64 * len(plans[0].joint_targets)
         reader_fixed = reader.fixed_read_bytes
         if sibling_reader is not None:
             per_variant += sibling_reader.bytes_per_variant

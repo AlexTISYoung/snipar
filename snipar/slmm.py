@@ -431,6 +431,39 @@ def _combine_direct_effects(effects, covariance):
     return weights @ effects / total, 1 / total
 
 
+def _combine_overlapping_effects(effects, covariance):
+    """Minimum-variance common DGE among numerically independent influence vectors."""
+    # Inverse covariance weighting can subtract nearly parallel estimates with
+    # huge coefficients or cancel opposite ones to give artificial precision.
+    # Test rank in correlation units, so poorly measured strata are not dropped
+    # simply because their marginal variances use a different scale.
+    scale = np.sqrt(np.diag(covariance))
+    if np.any(~np.isfinite(scale)) or np.any(scale <= 0) or not np.isfinite(covariance).all():
+        return np.nan, np.nan
+    correlation = covariance / scale[:, None] / scale[None, :]
+    correlation = (correlation + correlation.T) * .5
+    tolerance = np.sqrt(np.finfo(float).eps)
+    spectrum = np.linalg.eigvalsh(correlation)
+    if spectrum[0] <= tolerance * spectrum[-1]:
+        # Keep established designs first. Adding an exactly duplicated contrast
+        # must preserve their estimate and sampling variance. Prune near-null
+        # directions, including negative correlations, before forming weights.
+        keep = []
+        for index in range(len(effects)):
+            trial = keep + [index]
+            spectrum = np.linalg.eigvalsh(correlation[np.ix_(trial, trial)])
+            if spectrum[0] > tolerance * spectrum[-1]:
+                keep = trial
+        effects, scale = effects[keep], scale[keep]
+        correlation = correlation[np.ix_(keep, keep)]
+    inverse_scale = 1. / scale
+    weights = solve(correlation, inverse_scale) * inverse_scale
+    precision = weights.sum()
+    if not np.isfinite(precision) or precision <= 0:
+        return np.nan, np.nan
+    return weights @ effects / precision, 1. / precision
+
+
 def center_scale_robust_covariates(covariates):
     """Preserve the nuisance span with an intercept, independent of covariate units."""
     # Subtract a measured value before taking the mean, so a large unit
@@ -467,22 +500,94 @@ class _DiagonalFactor:
         return (self.precision if rhs.ndim == 1 else self.precision[:, None]) * rhs
 
 
-class ObservedRobustGLS:
-    """Fit disjoint family designs and combine their identifiable direct effects per SNP."""
+class _RobustGroup(NamedTuple):
+    rows: np.ndarray
+    columns: int
+    transmission_rows: np.ndarray | None = None
 
-    def __init__(self, model, design):
-        from snipar.read.family import TRIO, ROBUST_DESIGNS
+
+class _FamilyCrossCovariance(NamedTuple):
+    left_codes: np.ndarray
+    right_codes: np.ndarray
+    n_families: int
+    left_overlap: np.ndarray
+    right_overlap: np.ndarray
+
+
+class ObservedRobustGLS:
+    """Fit family-specific GLS regressions and combine DGE estimates on shared phenotypes.
+
+    The base design identifies trios, sibships, and isolated father or mother
+    duos. Optional sibling_parent_roles identifies the typed parent of each
+    one-parent sibship proband. Parent-specific regressions estimate a common
+    direct effect using the null model's phenotype covariance.
+
+    At a marker with usable parent-of-origin calls, the joint design regresses
+    phenotype on offspring dosage, typed-parent dosage and the sibship mean
+    allele inherited from the other parent. Its offspring coefficient is the
+    common slope on the typed parent's Mendelian transmission deviation plus
+    the within-sibship deviation of the other parent's transmitted allele.
+
+    Where the joint design is unavailable, each proband contributes the
+    available sibling and/or marginal typed-parent transmission contrast.
+    Supplying only marginal transmissions enables these overlapping contrasts
+    at all markers. Their covariance includes the residual variance of each
+    shared phenotype and the family or GRM covariance between phenotypes.
+    """
+
+    def __init__(self, model, design, sibling_parent_roles=None):
+        from snipar.read.family import TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
 
         self.model = model
+        design = np.asarray(design)
+        if design.shape != (model.n,):
+            raise ValueError('Family design must have one entry per phenotype')
         self.groups = []
+        self.sibling_group = None
+        self.supplemental_in_sibship = np.empty(0, dtype=np.intp)
         for group in range(len(ROBUST_DESIGNS)):
             rows = np.flatnonzero(design == group)
             if rows.size:
-                self.groups.append((rows, 3 if group == TRIO else 2))
+                if group == SIBSHIP:
+                    self.sibling_group = len(self.groups)
+                self.groups.append(_RobustGroup(rows, 3 if group == TRIO else 2))
+        self.n_baseline = len(self.groups)
+        self.n_transmission_rows = 0
+        if sibling_parent_roles is not None:
+            roles = np.asarray(sibling_parent_roles)
+            if roles.shape != design.shape or not np.isin(roles, [-1, PATERNAL_DUO, MATERNAL_DUO]).all():
+                raise ValueError('Expected one paternal, maternal or absent transmission role per phenotype')
+            eligible = np.flatnonzero(roles >= 0)
+            if np.any(design[eligible] != SIBSHIP):
+                raise ValueError('Additional transmission contrasts require sibling-design probands')
+            self.n_transmission_rows = len(eligible)
+            if eligible.size:
+                self.supplemental_in_sibship = np.searchsorted(self.groups[self.sibling_group].rows, eligible)
+            for role in (PATERNAL_DUO, MATERNAL_DUO):
+                local = np.flatnonzero(roles[eligible] == role)
+                if local.size:
+                    self.groups.append(_RobustGroup(eligible[local], 2, local))
+        self.original_groups = self.groups
+        self.joint = None
+
+    def _prepare(self, joint):
+        # Group row sets are constant over a chromosome; all sparse cross
+        # blocks and family-code intersections can be reused between batches.
+        model = self.model
+        self.groups = self.original_groups.copy()
+        if joint:
+            self.groups.extend(_RobustGroup(group.rows, 3, group.transmission_rows)
+                               for group in self.original_groups[self.n_baseline:])
+        self.joint = joint
         self.factors = [None] * len(self.groups)
         self.last_subset = [None] * len(self.groups)
         self.diagonal = []
-        for rows, _ in self.groups:
+        diagonal_for_rows = {}
+        for group in self.groups:
+            rows = group.rows
+            if id(rows) in diagonal_for_rows:
+                self.diagonal.append(diagonal_for_rows[id(rows)])
+                continue
             diagonal = None
             if model._family is None:
                 within = model.V[rows, :][:, rows]
@@ -491,42 +596,110 @@ class ObservedRobustGLS:
                     diagonal = within.diagonal()
             elif model._varcomps[0] == 0 or np.unique(model._family.codes[rows]).size == rows.size:
                 diagonal = np.full(len(rows), sum(model._varcomps) + model.jitter)
-            self.diagonal.append(1 / diagonal if diagonal is not None and np.all(diagonal > 0) else None)
+            inverse = 1 / diagonal if diagonal is not None and np.all(diagonal > 0) else None
+            self.diagonal.append(inverse)
+            diagonal_for_rows[id(rows)] = inverse
         self.cross = {}
-        for i, (left, _) in enumerate(self.groups):
+        sparse_blocks = {}
+        for i, group in enumerate(self.groups):
+            left = group.rows
             for j in range(i):
-                right = self.groups[j][0]
+                right = self.groups[j].rows
                 if model._family is None:
-                    matrix = model.V[left, :][:, right]
+                    # V contains all GRM, sibling and residual components,
+                    # including diagonal entries when a phenotype is used twice.
+                    key = (id(left), id(right))
+                    if key not in sparse_blocks:
+                        matrix = model.V[left, :][:, right].tocsr()
+                        matrix.eliminate_zeros()
+                        sparse_blocks[key] = matrix
+                        if left is not right:
+                            sparse_blocks[key[::-1]] = matrix.T
+                    matrix = sparse_blocks[key]
                     if matrix.nnz:
-                        self.cross[i, j] = matrix.tocsr()
-                elif model._varcomps[0] > 0:
+                        self.cross[i, j] = matrix
+                    continue
+                shared_families = np.empty(0, dtype=np.intp)
+                left_codes = right_codes = shared_families
+                if model._varcomps[0] > 0:
                     codes = model._family.codes
-                    shared = np.intersect1d(codes[left], codes[right])
-                    if shared.size:
+                    shared_families = np.intersect1d(codes[left], codes[right])
+                    if shared_families.size:
                         mapping = np.full(len(model._family.sizes), -1, dtype=np.intp)
-                        mapping[shared] = np.arange(shared.size)
-                        self.cross[i, j] = (mapping[codes[left]], mapping[codes[right]], len(shared))
+                        mapping[shared_families] = np.arange(shared_families.size)
+                        left_codes, right_codes = mapping[codes[left]], mapping[codes[right]]
+                left_overlap = right_overlap = np.empty(0, dtype=np.intp)
+                # Only the marginal transmission and ordinary sibling contrast
+                # can share the same called phenotype in a single SNP fit.
+                if group.transmission_rows is not None and group.columns == 2 and j == self.sibling_group:
+                    _, left_overlap, right_overlap = np.intersect1d(left, right, assume_unique=True,
+                                                                    return_indices=True)
+                if shared_families.size or left_overlap.size:
+                    self.cross[i, j] = _FamilyCrossCovariance(left_codes, right_codes, len(shared_families),
+                                                              left_overlap, right_overlap)
+        self.use_weights = [any(i in pair for pair in self.cross) for i in range(len(self.groups))]
 
     def _factor(self, rows, diagonal):
         factor = self.model._factor_for_rows(rows) if diagonal is None else _DiagonalFactor(diagonal)
         z = _robust_nuisance_basis(self.model.Z[rows] if self.model.has_covar else None, len(rows))
         return factor, *_precision_terms(factor, self.model.y[rows], z)
 
-    def fit(self, gts):
+    def fit(self, gts, sibling_transmissions=None, sibling_joint=None):
+        """Fit marginal or joint origin contrasts for the compact one-parent sibling sample.
+
+        The optional arrays use model-row order restricted to eligible one-parent
+        sibship probands, followed by predictor and SNP axes. The marginal
+        predictors are [transmitted first allele, typed parent dosage]. The
+        joint predictors are [offspring dosage, typed parent dosage, mean
+        other-parent allele across at least two confidently labeled genotyped
+        siblings including the proband].
+        A missing joint predictor invokes the marginal fallback for that person
+        at that SNP. Ordinary sibling regressions use zero-parent probands
+        and one-parent probands for whom the joint contrast is unavailable.
+        """
         size = gts.shape[-1]
+        if self.n_transmission_rows or sibling_transmissions is not None:
+            expected = (self.n_transmission_rows, 2, size)
+            if sibling_transmissions is None or sibling_transmissions.shape != expected:
+                raise ValueError(f'Expected sibling transmission predictors with shape {expected}')
+        if sibling_joint is not None and sibling_joint.shape != (self.n_transmission_rows, 3, size):
+            raise ValueError('Expected three joint sibling predictors for each eligible proband and SNP')
+        joint = sibling_joint is not None and self.n_transmission_rows > 0
+        if self.joint != joint:
+            self._prepare(joint)
         alpha, variance = np.full(size, np.nan), np.full(size, np.nan)
         width = max(1, min(256, (32 << 20) // (24 * self.model.n)))
         for start in range(0, size, width):
             block = gts[..., start:start + width]
             count = block.shape[-1]
+            joint_complete = None
+            if joint:
+                joint_complete = np.isfinite(sibling_joint[..., start:start + count]).all(axis=1)
+                joint_complete &= np.isfinite(sibling_transmissions[..., start:start + count]).all(axis=1)
             effects = np.full((count, len(self.groups)), np.nan)
             covariance = np.zeros((count, len(self.groups), len(self.groups)))
             weights = []
-            for i, (rows, columns) in enumerate(self.groups):
-                use_weights = any(i in pair for pair in self.cross)
-                design = block[rows, :columns, :]
-                complete = np.isfinite(design).all(axis=1)
+            for i, group in enumerate(self.groups):
+                rows = group.rows
+                use_weights = self.use_weights[i]
+                if group.transmission_rows is None:
+                    design = block[rows, :group.columns, :]
+                elif group.columns == 3:
+                    design = sibling_joint[group.transmission_rows, :, start:start + count]
+                else:
+                    design = sibling_transmissions[group.transmission_rows, :, start:start + count]
+                if joint and group.transmission_rows is not None and group.columns == 3:
+                    complete = joint_complete[group.transmission_rows]
+                else:
+                    complete = np.isfinite(design).all(axis=1)
+                    if joint and i == self.sibling_group:
+                        complete[self.supplemental_in_sibship] &= ~joint_complete
+                    elif joint and group.transmission_rows is not None:
+                        complete &= ~joint_complete[group.transmission_rows]
+                any_calls = complete.any(axis=0)
+                if not any_calls.any():
+                    weights.append(None)
+                    continue
                 complete_loci = complete.all(axis=0)
                 group_weights = np.zeros((len(rows), count)) if use_weights else None
                 weights.append(group_weights)
@@ -542,30 +715,45 @@ class ObservedRobustGLS:
                 # At a partially called SNP, invert the covariance submatrix for
                 # the called observations. Subsetting the full precision would
                 # condition on the excluded phenotypes.
-                for locus in np.flatnonzero(~complete_loci):
+                partial = np.flatnonzero(~complete_loci & any_calls)
+                first = 0
+                while first < len(partial):
+                    locus = partial[first]
+                    end = first + 1
+                    while (end < len(partial) and partial[end] == partial[end - 1] + 1 and
+                           np.array_equal(complete[:, locus], complete[:, partial[end]])):
+                        end += 1
+                    span = slice(locus, partial[end - 1] + 1)
                     valid = np.flatnonzero(complete[:, locus])
-                    if not len(valid):
-                        continue
-                    # Flanking phase labels can exclude the same set of duos
-                    # across adjacent markers. Keep just the last subset factor.
+                    # Joint eligibility may select the same subset, e.g. all
+                    # zero-parent sibs, across many SNPs. Solve those columns
+                    # together, caching a single subset factor across batches.
                     cached = self.last_subset[i]
                     if cached is None or not np.array_equal(cached[0], valid):
                         d = self.diagonal[i]
                         cached = self.last_subset[i] = (valid, self._factor(rows[valid], None if d is None else d[valid]))
-                    a, v, w = _fit_gls_batch(design[valid, :, locus:locus + 1], *cached[1],
+                    a, v, w = _fit_gls_batch(design[valid, :, span], *cached[1],
                                              return_weights=use_weights, direct_only=True)
-                    effects[locus, i] = a[0, 0]
-                    covariance[locus, i, i] = v[0, 0, 0]
+                    effects[span, i] = a[:, 0]
+                    covariance[span, i, i] = v[:, 0, 0]
                     if use_weights:
-                        group_weights[valid, locus] = w[:, 0]
+                        group_weights[valid, span] = w
+                    first = end
             for (i, j), cross in self.cross.items():
+                if not (np.isfinite(effects[:, i]) & np.isfinite(effects[:, j])).any():
+                    continue
                 if self.model._family is None:
                     cov = np.einsum('ij,ij->j', weights[i], cross @ weights[j])
                 else:
-                    left, right, shared = cross
-                    a = _group_columns(weights[i], left, shared)
-                    b = _group_columns(weights[j], right, shared)
-                    cov = self.model._varcomps[0] * np.einsum('ij,ij->j', a, b)
+                    cov = np.zeros(count)
+                    if cross.n_families:
+                        a = _group_columns(weights[i], cross.left_codes, cross.n_families)
+                        b = _group_columns(weights[j], cross.right_codes, cross.n_families)
+                        cov += self.model._varcomps[0] * np.einsum('ij,ij->j', a, b)
+                    if cross.left_overlap.size:
+                        a = weights[i][cross.left_overlap]
+                        b = weights[j][cross.right_overlap]
+                        cov += (self.model._varcomps[-1] + self.model.jitter) * np.einsum('ij,ij->j', a, b)
                 covariance[:, i, j] = covariance[:, j, i] = cov
             for locus in range(count):
                 active = np.flatnonzero(np.isfinite(effects[locus]))
@@ -574,7 +762,8 @@ class ObservedRobustGLS:
                     alpha[start + locus] = effects[locus, i]
                     variance[start + locus] = covariance[locus, i, i]
                 elif active.size:
-                    alpha[start + locus], variance[start + locus] = _combine_direct_effects(
+                    combine = _combine_overlapping_effects if active[-1] >= self.n_baseline else _combine_direct_effects
+                    alpha[start + locus], variance[start + locus] = combine(
                         effects[locus, active], covariance[locus][np.ix_(active, active)])
         return alpha[:, None], variance[:, None, None], np.sqrt(variance[:, None])
 

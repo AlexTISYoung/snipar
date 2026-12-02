@@ -8,6 +8,98 @@ from snipar.read.family import IdIndex, _read_imputed, read_imputed_matrix
 from snipar.read.variants import NoMatchingVariantsError
 
 
+def test_joint_plan_counts_unphenotyped_members_and_excludes_parentless_sibships_from_duohmm():
+    from snipar.read.family import observed_robust_plan, PATERNAL_DUO, SIBSHIP
+
+    samples = np.array(['orphan2', 'one3', 'dad', 'one1', 'orphan1', 'one2', 'orphan3'])
+    ped = np.array([['A', iid, 'unknown_f', 'unknown_m'] for iid in ('orphan1', 'orphan2', 'orphan3')]
+                   + [['B', iid, 'dad', 'unknown_b'] for iid in ('one1', 'one2', 'one3')])
+    plan = observed_robust_plan(ped, samples, ['one3', 'orphan2'])
+    np.testing.assert_equal(plan.robust_design, [SIBSHIP, SIBSHIP])
+    np.testing.assert_equal(plan.sibling_parent_roles, [PATERNAL_DUO, -1])
+    np.testing.assert_equal(np.diff(plan.member_offsets), [3, 3])
+    np.testing.assert_equal(plan.joint_offsets, [0, 3])
+    pairs = samples[plan.observed[plan.joint_pairs]]
+    assert set(pairs[:, 0]) == {'one1', 'one2', 'one3'}
+    np.testing.assert_equal(pairs[:, 1], ['dad'] * 3)
+    np.testing.assert_equal(pairs[plan.joint_targets, 0], ['one3'])
+
+
+@pytest.mark.parametrize('model', ['off', 'overlap', 'joint'])
+def test_one_parent_sibship_keeps_each_observed_contrast_independently(tmp_path, model):
+    from contextlib import ExitStack
+    from snipar.gwas import _observed_robust_batch
+    from snipar.read.family import MATERNAL_DUO, PATERNAL_DUO
+    from snipar.vcf import _PhasedWriter
+
+    names = ['fc', 'fs', 'dad', 'mc', 'ms', 'mom', 'other']
+    pedigree = np.array([['F', child, 'dad', 'untyped_m'] for child in ('fc', 'fs')]
+                        + [['M', child, 'untyped_f', 'mom'] for child in ('mc', 'ms')])
+    # First locus: both parents missing; second: both unphenotyped siblings
+    # missing; third: every relative present. Values count the REF allele.
+    ref = np.array([[1, 2, -1, 1, 0, -1, 2], [1, -1, 2, 1, -1, 0, 0], [1, 2, 2, 1, 0, 0, 2]])
+    path = tmp_path / 'family.bgen'
+    with ExitStack() as stack:
+        writer = _PhasedWriter(stack, path, [name.encode() for name in names])
+        for i, row in enumerate(ref):
+            a = np.where(row < 0, -1, row == 0).astype(np.int8)
+            b = np.where(row < 0, -1, row < 2).astype(np.int8)
+            writer.write(b'1', i + 1, f'v{i}'.encode(), b'A', b'G', a, b)
+        writer.finish()
+    with read.prepare_gts_matrix(ped=pedigree, bgenfile=path, ids=np.array(['mc', 'fc']),
+                                 observed_robust=True, sibling_transmissions=model != 'off',
+                                 sibling_transmission_model='overlap' if model == 'overlap' else 'joint') as reader:
+        plan, = reader.sample_plans
+        variants = reader.match_variants()
+        g = reader.read(variants)
+        g.compute_freqs()
+        np.testing.assert_equal(g.gts.data[:, 1], [[.5, np.nan, .5], [1.5, np.nan, 1.5]])
+        if model != 'off':
+            np.testing.assert_equal(plan.sibling_parent_roles, [MATERNAL_DUO, PATERNAL_DUO])
+            np.testing.assert_equal(g.gts.data[:, 2], [[np.nan, 0, 0], [np.nan, 2, 2]])
+            assert len(plan.observed) == 6
+        else:
+            assert plan.sibling_parent_roles is None and len(plan.observed) == 4
+
+        if model == 'joint':
+            np.testing.assert_equal(np.array(names)[plan.observed[plan.joint_pairs]], [
+                ['fc', 'dad'], ['fs', 'dad'], ['mc', 'mom'], ['ms', 'mom']])
+            np.testing.assert_equal(plan.joint_targets, [2, 0])
+
+        class Transmissions:
+            n_duos = 4 if model == 'joint' else 2
+
+            def read(self, markers, duo_rows=None, *, other_parent=False):
+                if model == 'overlap':
+                    return np.array([[np.nan, 0, np.nan], [np.nan, 1, 1]])[:, markers]
+                known = [[np.nan, 1, 1], [np.nan, np.nan, 1], [np.nan, 0, np.nan], [np.nan, np.nan, 0]]
+                other = [[np.nan, 0, 0], [np.nan, np.nan, 1], [np.nan, 1, np.nan], [np.nan, np.nan, 0]]
+                return np.array(other if other_parent else known)[duo_rows][:, markers]
+
+        class Fit:
+            def fit(self, dosage, sibling_transmissions=None, sibling_joint=None):
+                if model != 'off':
+                    np.testing.assert_equal(sibling_transmissions[:, 0],
+                                            [[np.nan, 0, np.nan], [np.nan, 1, 1]])
+                    np.testing.assert_equal(sibling_transmissions[:, 1], dosage[:, 2])
+                else:
+                    assert sibling_transmissions is None
+                if model == 'joint':
+                    expected = np.full((2, 3, 3), np.nan)
+                    # The unphenotyped paternal sibling contributes U=1 to
+                    # the mean. One confidently called maternal sibling alone
+                    # cannot generate a joint observation for the proband.
+                    expected[1, :, 2] = [1, 2, .5]
+                    np.testing.assert_equal(sibling_joint, expected)
+                else:
+                    assert sibling_joint is None
+                return None, None, None
+
+        worker = dict(reader=reader, robust_gls=Fit(), transmissions=Transmissions() if model != 'off' else None)
+        _, retained, *_ = _observed_robust_batch(g, variants, worker, min_maf=.01, max_missing=0)
+        np.testing.assert_equal(retained, ['v0', 'v1', 'v2'] if model != 'off' else ['v0', 'v2'])
+
+
 def _bed(path, ids, variants, values):
     to_bed(path, np.asarray(values, dtype=np.float32), count_A1=True, properties=dict(
         iid=ids, sid=variants, chromosome=['1'] * len(variants), bp_position=np.arange(len(variants)) + 1,

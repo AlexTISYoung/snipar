@@ -200,10 +200,22 @@ commands to compare the observed-only robust estimate with the true DGE.
 
 The final command reports the slope of estimated DGE on true DGE minus
 one, with its standard error. This panel includes father-only and
-mother-only duos, trios, and siblings with zero or one typed parent. To
-measure what the duos add, rerun GWAS on the same files with a new output
-prefix, omitting both ``--robust`` and ``--parent-origin-map``. Compare
-``direct_SE`` for shared SNPs. The second fit uses only trios and siblings.
+mother-only duos, trios, and siblings with zero or one typed parent.
+To measure what the parent-specific joint regression adds, keep the same
+people, genotype file, map and phenotype and repeat the fit.
+
+.. code-block:: sh
+
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+       --map genetic_map.txt --no-sibling-transmissions --out sibling_only_@
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+       --map genetic_map.txt --sibling-transmission-model overlap --out overlap_@
+
+For each shared SNP, compare ``direct_Beta`` to the simulated effect and
+compare precision as ``1 / direct_SE**2``. The three fits differ only
+in their handling of one-parent sibships. The default joint regression
+compares the allele from the untyped parent across siblings and uses the
+typed parent's transmission in the same regression.
 
 Increasing power for family-GWAS by including singletons
 --------------------------------------------------------

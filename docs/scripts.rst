@@ -379,7 +379,12 @@ parental genotypes to the complete-parent analysis cohort. A singleton
 with one available parent needs an imputation for the other parent to
 enter this model. ``--sib_diff`` requests sibling differences.
 With phased VCF or BGEN and no ``--imp``, ``--robust`` fits trios,
-siblings and isolated parent–offspring duos. The optional
+siblings and isolated parent–offspring duos. By default, one-parent sibships
+use a joint regression combining transmission from the typed parent with
+sibling differences in alleles inherited from the untyped parent.
+``--sibling-transmission-model overlap`` fits the two existing contrasts
+separately and accounts for their covariance. ``--no-sibling-transmissions``
+uses the ordinary sibling contrast alone in those families. The optional
 ``--parent-origin-map`` supplies the genetic map for the duos.
 See the :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>`.
 With ``--robust --imp`` the script reads hard allele counts alongside the

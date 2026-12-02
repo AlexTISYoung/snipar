@@ -229,19 +229,30 @@ of equivalent power to standard GWAS along with direct genetic effect estimates.
 Methods with imputed parental genotypes can be susceptible to population stratification when samples are strongly structured (Fst > 0.01)
 or when parents are admixed between similarly differentiated groups.
 The ``--robust`` estimator combines within-family estimates of the direct
-genetic effect. With phased VCF or BGEN and no ``--imp``, GWAS assigns each
-phenotyped offspring to the first applicable design.
+genetic effect (DGE). With phased VCF or BGEN and no ``--imp``, GWAS uses
+the following family contrasts.
 
 #. **Both parents genotyped.** Fit the offspring genotype conditional on the two parental genotypes.
-#. **A full sibling genotyped.** Fit the offspring genotype conditional on the mean genotype of the typed sibship, including the offspring. This includes sibships with one genotyped parent. An unphenotyped sibling or one outside ``--keep`` can supply a genotype.
+#. **One parent and at least one full sibling genotyped.** When parental origin is known in the proband and at least one typed sibling, fit a joint regression with a common per-allele DGE. On the typed parent's side, the contrast is the transmitted allele minus half the parental dosage. On the untyped parent's side, it is the offspring's other allele minus the mean of that allele across origin-called siblings, including the offspring. Adjust for the typed parent's dosage and the sibship mean on the untyped side. A typed sibling can contribute to this mean without a phenotype or outside the ``--keep`` list.
+#. **A full sibling and neither parent genotyped.** Fit the offspring genotype conditional on the mean genotype of the typed sibship.
 #. **Exactly one parent genotyped and no typed full sibling.** Fit the allele transmitted by the typed parent conditional on that parent's genotype. Fit father–offspring and mother–offspring duos separately.
+
+At SNPs with insufficient origin calls for the joint fit, a proband in a
+one-parent sibship can still contribute an ordinary sibling contrast, a
+typed-parent transmission contrast, or both. When estimates use the same
+offspring their covariance includes that person's residual variance, as
+well as any shared family or GRM component. To compare the designs, use
+``--sibling-transmission-model overlap`` for separate covariance-weighted
+sibling and typed-parent transmission regressions, or
+``--no-sibling-transmissions`` for the original sibling-only treatment of
+one-parent sibships. All three modes retain transmissions in isolated duos.
 
 In a pedigree, give full siblings the same two parental IDs, including
 IDs for ungenotyped parents. An unnamed second parent still permits the
 duo design. Two records with an unknown parent and one matching parent
 do not by themselves establish full siblinghood.
 
-For duos, duoHMM uses flanking markers to identify the child's haplotype
+For each child of a typed parent in the transmission designs, duoHMM uses flanking markers to identify the child's haplotype
 inherited from the genotyped parent. GWAS requires origin probability of at
 least 0.99 using flanking evidence, and drops missing or incompatible
 transmissions at that marker. Supply ``--parent-origin-map`` for genetic

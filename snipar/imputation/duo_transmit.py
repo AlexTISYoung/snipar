@@ -105,12 +105,14 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
 
 
 @njit(cache=True)
-def _pack_transmitted(phased, labels, duos, columns):
+def _pack_transmitted(phased, labels, duos, columns, both):
     # A zero code denotes missing (also the default for skipped markers).
-    packed = np.zeros((len(columns), (len(duos) + 3) // 4), dtype=np.uint8)
+    bits = 4 if both else 2
+    per_byte = 8 // bits
+    packed = np.zeros((len(columns), (len(duos) + per_byte - 1) // per_byte), dtype=np.uint8)
     for i in range(len(duos)):
         parent, child = duos[i]
-        shift = 2 * (i % 4)
+        shift = bits * (i % per_byte)
         for j, marker in enumerate(columns):
             p0, p1 = phased[parent, marker]
             c0, c1 = phased[child, marker]
@@ -120,32 +122,45 @@ def _pack_transmitted(phased, labels, duos, columns):
             allele = phased[child, marker, origin]
             if allele != p0 and allele != p1:
                 continue
-            packed[j, i // 4] |= (1 + allele) << shift
+            if both:
+                allele |= phased[child, marker, 1 - origin] << 1
+            packed[j, i // per_byte] |= (1 + allele) << shift
     return packed
 
 
 @njit(cache=True)
-def _unpack_transmitted(data, columns, duos):
+def _unpack_transmitted(data, columns, duos, both, other_parent):
     result = np.empty((len(columns), len(duos)), dtype=np.float32)
+    bits = 4 if both else 2
+    per_byte = 8 // bits
+    mask = (1 << bits) - 1
     for j, column in enumerate(columns):
         for i, duo in enumerate(duos):
-            shift = 2 * (duo % 4)
-            code = (data[column, duo // 4] >> shift) & 3
-            result[j, i] = np.nan if code == 0 else code - 1
+            shift = bits * (duo % per_byte)
+            code = (data[column, duo // per_byte] >> shift) & mask
+            result[j, i] = np.nan if code == 0 else ((code - 1) >> int(other_parent)) & 1
     return result.T
 
 
 @dataclass(frozen=True)
 class DuoTransmissions:
-    """Picklable descriptor for a two-bit-per-duo table shared by GWAS workers."""
+    """Packed observed-parent transmissions, optionally retaining both child alleles."""
 
     path: Path
     n_duos: int
     n_variants: int
+    both: bool = False
 
-    def read(self, variant_indices, duo_rows=None):
+    @property
+    def stride(self):
+        per_byte = 2 if self.both else 4
+        return (self.n_duos + per_byte - 1) // per_byte
+
+    def read(self, variant_indices, duo_rows=None, *, other_parent=False):
         """Return first-allele transmission (0, 1 or NaN), duos by raw marker indices."""
         markers = np.asarray(variant_indices, dtype=np.intp)
+        if other_parent and not self.both:
+            raise ValueError('This transmission table retains only the observed-parent allele')
         duos = np.arange(self.n_duos) if duo_rows is None else np.asarray(duo_rows, dtype=np.intp)
         if markers.ndim != 1 or duos.ndim != 1 or np.any((duos < 0) | (duos >= self.n_duos)):
             raise ValueError('Invalid duo rows or marker indices for transmission read')
@@ -160,13 +175,13 @@ class DuoTransmissions:
         if not len(duos) or not len(markers):
             return np.empty((len(duos), len(markers)), dtype=np.float32)
         data = np.memmap(self.path, mode='r', dtype=np.uint8, offset=index.nbytes,
-                         shape=(self.n_variants, (self.n_duos + 3) // 4))
-        return _unpack_transmitted(data, columns, duos)
+                         shape=(self.n_variants, self.stride))
+        return _unpack_transmitted(data, columns, duos, self.both, other_parent)
 
 
 @contextmanager
 def prepare_duo_transmissions(reader, children, parents, variant_indices, *, mapfile=None,
-                              threads=1, batch_size=None, chromosome_fallback=None):
+                              threads=1, batch_size=None, chromosome_fallback=None, both=False):
     """Infer the transmitted first allele in observed parent–offspring duos.
 
     Accept a BGEN filename or an open reader (including converted phased VCF).
@@ -178,6 +193,8 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
     tested marker makes the transmission easy to infer.
     The descriptor can be used in other processes within this context.
     A chromosome fallback fills only missing BGEN chromosome labels.
+    Set both=True to store four bits per duo and retain the child's other
+    allele on the same called markers for the joint sibling regression.
     """
     source = open_bgen(reader) if isinstance(reader, (str, bytes, PathLike)) else nullcontext(reader)
     with TemporaryDirectory(prefix='snipar-duos-') as directory:
@@ -196,8 +213,8 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
                 raise ValueError('threads must be positive')
             duos = np.column_stack((np.searchsorted(samples, parents), np.searchsorted(samples, children)))
             markers = np.unique(raw).astype(np.int64, copy=False)
-            table = DuoTransmissions(Path(directory) / 'transmissions.bin', len(duos), len(markers))
-            stride = (len(duos) + 3) // 4
+            table = DuoTransmissions(Path(directory) / 'transmissions.bin', len(duos), len(markers), both)
+            stride = table.stride
             with table.path.open('wb') as stream:
                 markers.tofile(stream)
                 stream.truncate(markers.nbytes + len(markers) * stride)
@@ -205,7 +222,7 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
                     for phased, labels, columns, targets in iter_origin_blocks(
                             reader, samples, duos, markers, mapfile=mapfile, threads=threads,
                             batch_size=batch_size, flanking_only=True, chromosome_fallback=chromosome_fallback):
-                        packed = _pack_transmitted(phased, labels, duos, columns)
+                        packed = _pack_transmitted(phased, labels, duos, columns, both)
                         # Usually all target rows form one contiguous run. An
                         # unsorted source can instead interleave physical positions.
                         first = 0

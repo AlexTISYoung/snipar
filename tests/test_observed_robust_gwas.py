@@ -27,7 +27,7 @@ def write_table(path, header, rows):
 def cohort(tmp_path_factory):
     root = tmp_path_factory.mktemp('observed_gwas')
     rng = np.random.default_rng(3707)
-    calls, rows, ped = {}, [], []
+    calls, rows, ped, sibling_transmissions = {}, [], [], {}
     nmarkers = 36
     for group in GROUPS:
         for i in range(20):
@@ -62,12 +62,23 @@ def cohort(tmp_path_factory):
                     predictors = [dosage, *parent_dosages]
                 elif group == 'siblings':
                     predictors = [dosage, sibmean]
+                    role = i % 3
+                    if role < 2 and i != 0:
+                        transmitted = child[role, MARKER]
+                        unknown_mean = children[:, 1-role, MARKER].mean()
+                        sibling_transmissions[iid] = (role, [transmitted, parent_dosages[role]],
+                                                      [dosage, parent_dosages[role], unknown_mean])
                 else:
                     k = int(group == 'maternal_duo')
                     predictors = [child[k, MARKER], parent_dosages[k]]
                 covar = rng.normal()
                 y = .35 * dosage + .25 * parent_dosages[0] + .3 * covar + rng.normal()
                 rows.append((group, fid, iid, y, covar, predictors))
+            if group == 'siblings' and i == 0:
+                # Both offspring are typed at the target, but this parent's
+                # missing call removes the transmission contrast for this family.
+                calls[father] = calls[father].copy()
+                calls[father][:, MARKER] = -1
     for group in ('paternal_duo', 'maternal_duo'):
         for failure in ('ambiguous_heterozygote', 'ambiguous_homozygote', 'nonmendelian'):
             fid = f'{group}_{failure}'
@@ -94,7 +105,7 @@ def cohort(tmp_path_factory):
         print('##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">', file=stream)
         print('#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT', *calls, sep='\t', file=stream)
         for m in range(nmarkers):
-            genotypes = [f'{g[0, m]}|{g[1, m]}' for g in calls.values()]
+            genotypes = ['.|.' if g[0, m] < 0 else f'{g[0, m]}|{g[1, m]}' for g in calls.values()]
             print(1, 1000 + m * 10, f'm{m}', 'A', 'G', '.', 'PASS', '.', 'GT', *genotypes,
                   sep='\t', file=stream)
     bgen = convert_vcf(path, root / 'bgen', output='phased').bgen
@@ -108,10 +119,10 @@ def cohort(tmp_path_factory):
     edges = [(a, b, .4) for left, right in [(0, 1), (2, 3)] for a, b in zip(ids[left], ids[right])]
     grm = write_table(root / 'related.seg', 'ID1 ID2 PropIBD', edges)
     return SimpleNamespace(vcf=path, bgen=bgen, ped=pedigree, phen=phen, covar=covar, grm=grm,
-                           edges=edges, rows=rows)
+                           edges=edges, rows=rows, sibling_transmissions=sibling_transmissions)
 
 
-def dense_oracle(cohort, designs, use_grm=False):
+def dense_oracle(cohort, designs, use_grm=False, model='joint'):
     rows = [r for r in cohort.rows if r[0] in designs and r[5] is not None]
     family = np.array([r[1] for r in rows])
     covariance = .4 * np.equal.outer(family, family) + .6 * np.eye(len(rows))
@@ -122,9 +133,18 @@ def dense_oracle(cohort, designs, use_grm=False):
             kinship[order[a], order[b]] = kinship[order[b], order[a]] = value
         covariance += .7 * kinship
     effects, weights = [], []
-    for design in designs:
-        ix = np.array([i for i, row in enumerate(rows) if row[0] == design])
-        x = np.array([[1, rows[i][4], *rows[i][5]] for i in ix])
+    groups = [[(i, row[5]) for i, row in enumerate(rows)
+               if row[0] == design and not (model == 'joint' and row[2] in cohort.sibling_transmissions)]
+              for design in designs]
+    if model != 'sibling' and 'siblings' in designs:
+        for role in (0, 1):
+            # The last predictor of the joint model includes unphenotyped siblings.
+            groups.append([(i, cohort.sibling_transmissions[row[2]][2 if model == 'joint' else 1])
+                           for i, row in enumerate(rows)
+                           if row[2] in cohort.sibling_transmissions and cohort.sibling_transmissions[row[2]][0] == role])
+    for group in groups:
+        ix = np.array([i for i, _ in group])
+        x = np.array([[1, rows[i][4], *predictors] for i, predictors in group])
         y = np.array([rows[i][3] for i in ix])
         precision_x = np.linalg.solve(covariance[np.ix_(ix, ix)], x)
         influence = np.linalg.solve(x.T @ precision_x, precision_x.T)[2]
@@ -134,7 +154,7 @@ def dense_oracle(cohort, designs, use_grm=False):
         effects.append(influence @ y)
     weights = np.stack(weights)
     effect_covariance = weights @ covariance @ weights.T
-    precision = np.linalg.solve(effect_covariance, np.ones(len(designs)))
+    precision = np.linalg.solve(effect_covariance, np.ones(len(groups)))
     return np.dot(precision, effects) / precision.sum(), 1 / precision.sum()
 
 
@@ -192,6 +212,13 @@ def test_mixed_design_meta_and_source_agreement(cohort, tmp_path, use_grm):
     np.testing.assert_allclose(*outputs, equal_nan=True)
 
 
+@pytest.mark.parametrize('model,options', [('overlap', ['--sibling-transmission-model', 'overlap']),
+                                           ('sibling', ['--no-sibling-transmissions'])])
+def test_alternative_one_parent_sibship_models(cohort, tmp_path, model, options):
+    fitted, _ = run_gwas(cohort, tmp_path / model, '--bgen', cohort.bgen, options)
+    np.testing.assert_allclose(fitted, dense_oracle(cohort, GROUPS, model=model), rtol=3e-6, atol=1e-7)
+
+
 def test_unphased_inputs_need_imputation(cohort, tmp_path):
     vcf = tmp_path / 'unphased.vcf'
     vcf.write_text(cohort.vcf.read_text().replace('|', '/'))
@@ -208,7 +235,7 @@ def test_missing_bgen_chromosome_uses_input_pattern_or_single_requested_chromoso
         writer = _PhasedWriter(stack, bgen, samples)
         for line in vcf:
             _, bp, sid, ref, alt, *rest = line.split()
-            genotypes = np.array([gt.split(b'|') for gt in rest[4:]], dtype=np.int8)
+            genotypes = np.array([gt.replace(b'.', b'-1').split(b'|') for gt in rest[4:]], dtype=np.int8)
             writer.write(b'', int(bp), sid, ref, alt, *genotypes.T)
         writer.finish()
     pattern = str(tmp_path / 'map_@.txt')

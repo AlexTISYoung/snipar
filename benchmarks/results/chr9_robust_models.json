@@ -1,0 +1,558 @@
+{
+  "inputs_sha256": {
+    "observed_9.bgen": "60e520a9ebe78c517f17ff7dc81d937ba533492c08867f42fd2653f6a055666d",
+    "allele_9.hdf5": "7332166ccbf4348058af09f61903bb71c8dc173232e666f4e3370e56e806b5ed",
+    "pedigree.txt": "9cbb3f28e4e0a91cbe14007de526957ef83d787d666ac0c4a540a30f84d714f6",
+    "map.txt": "cfb2fe8bea46b0b63a8766c1b2a29568548360f9f0dee0c990e4f95a44a804b0"
+  },
+  "people": 4096,
+  "sibships": 2048,
+  "one_parent_sibships": 1024,
+  "vc": [
+    0.3,
+    0.7
+  ],
+  "phenotype_seed": 473902,
+  "causal": "rs150986694",
+  "causal_alleles": [
+    "T",
+    "C"
+  ],
+  "causal_frequency": 0.7471923828125,
+  "causal_true_dge": 0.2,
+  "info": {
+    "markers": 24000,
+    "mean_se": {
+      "sibling": 0.05004616029622654,
+      "overlap": 0.04870992920361459,
+      "joint": 0.047033247533409546,
+      "imputed": 0.04561936052097008
+    },
+    "summed_information": {
+      "sibling": 11325036.432691505,
+      "overlap": 11950934.12715823,
+      "joint": 12822086.228301484,
+      "imputed": 13641054.759873591
+    },
+    "comparisons": {
+      "overlap": {
+        "relative_to_sibling": 1.0552667267948006,
+        "relative_to_imputed": 0.8761004436631246,
+        "gap_closed": 0.2702472977527162,
+        "median_sibling_over_method_se": 1.027136551256671,
+        "median_method_over_imputed_se": 1.0684588687763743,
+        "fraction_more_precise_than_imputed": 0.00025,
+        "min_relative_information_gain": 0.016267545221334334
+      },
+      "joint": {
+        "relative_to_sibling": 1.1321894021716794,
+        "relative_to_imputed": 0.939962961370027,
+        "gap_closed": 0.6463894426221786,
+        "median_sibling_over_method_se": 1.0639961143929582,
+        "median_method_over_imputed_se": 1.0315252801438475,
+        "fraction_more_precise_than_imputed": 0.016958333333333332,
+        "min_relative_information_gain": 0.07302957359619855
+      }
+    },
+    "median_overlap_over_joint_se": 1.0357724221544085
+  },
+  "allele_aligned_correlations": {
+    "beta_sibling": {
+      "beta_sibling": 1.0,
+      "beta_overlap": 0.9712044753764992,
+      "beta_joint": 0.9353688113191108,
+      "beta_imputed": 0.7795035665819737
+    },
+    "beta_overlap": {
+      "beta_sibling": 0.9712044753764992,
+      "beta_overlap": 1.0,
+      "beta_joint": 0.9631174970850056,
+      "beta_imputed": 0.7471943889138762
+    },
+    "beta_joint": {
+      "beta_sibling": 0.9353688113191108,
+      "beta_overlap": 0.9631174970850056,
+      "beta_joint": 1.0,
+      "beta_imputed": 0.7929323833864051
+    },
+    "beta_imputed": {
+      "beta_sibling": 0.7795035665819737,
+      "beta_overlap": 0.7471943889138762,
+      "beta_joint": 0.7929323833864051,
+      "beta_imputed": 1.0
+    }
+  },
+  "causal_results": {
+    "sibling": {
+      "beta": 0.10911485552787781,
+      "se": 0.04212360456585884,
+      "interval_95": [
+        0.026554107028558843,
+        0.19167560402719677
+      ],
+      "covers_true_effect": false,
+      "conditional_mean_beta": 0.20000000298023224,
+      "conditional_bias_in_se": 7.074969624234811e-08
+    },
+    "imputed": {
+      "beta": 0.1281515508890152,
+      "se": 0.038368355482816696,
+      "interval_95": [
+        0.05295095540349186,
+        0.20335214637453852
+      ],
+      "covers_true_effect": true,
+      "conditional_mean_beta": 0.20016436278820038,
+      "conditional_bias_in_se": 0.004283811128521715
+    },
+    "overlap": {
+      "beta": 0.1294790655374527,
+      "se": 0.041054267436265945,
+      "interval_95": [
+        0.04901417931599915,
+        0.20994395175890623
+      ],
+      "covers_true_effect": true,
+      "conditional_mean_beta": 0.19916985929012299,
+      "conditional_bias_in_se": -0.02022057052085424
+    },
+    "joint": {
+      "beta": 0.1253231167793274,
+      "se": 0.03960222005844116,
+      "interval_95": [
+        0.04770419114470481,
+        0.20294204241394997
+      ],
+      "covers_true_effect": true,
+      "conditional_mean_beta": 0.20000000298023224,
+      "conditional_bias_in_se": 7.525417068208196e-08
+    }
+  },
+  "one_parent_only": {
+    "overlap": {
+      "markers": 24000,
+      "summed_info_gain": 0.1350289409492762,
+      "median_sibling_over_method_se": 1.0652234347200684,
+      "mean_sibling_se": 0.07043553211571028,
+      "mean_method_se": 0.06607635154901072
+    },
+    "joint": {
+      "markers": 24000,
+      "summed_info_gain": 0.26150187742071274,
+      "median_sibling_over_method_se": 1.1231968972656794,
+      "mean_sibling_se": 0.07043553211571028,
+      "mean_method_se": 0.06269543885920818
+    }
+  },
+  "diagnostics": {
+    "child_marker_cells": 49152000,
+    "called": 49062381,
+    "joint_cells": 48977010,
+    "causal_joint_children": 2038,
+    "het_parent_cells": 15837864,
+    "called_het_parent_cells": 15818543,
+    "median_called_het_per_marker": 677.0
+  },
+  "seconds": {
+    "all_sibling": 6.975904582999647,
+    "all_imputed": 24.79317020799499,
+    "all_overlap": 20.970402500010096,
+    "all_joint": 29.24818450002931,
+    "one_parent_sibling": 5.128915667068213,
+    "one_parent_overlap": 17.308743458939716,
+    "one_parent_joint": 23.733178666909225,
+    "conditional_mean_overlap": 21.46641354204621,
+    "conditional_mean_joint": 28.792396874981932,
+    "isolated_marker_sibling": 1.9507636250928044,
+    "isolated_marker_overlap": 1.9404637919506058,
+    "isolated_marker_joint": 2.2642314999829978,
+    "conditional_mean_sibling": 2.001520917052403,
+    "conditional_mean_imputed": 2.2584053749451414
+  },
+  "timing": "Single CLI invocation per job, 1 process, 1 thread. Full 24,000-marker BGEN except isolated marker and conditional means of sibling/imputed routes.",
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "python": "3.12.16",
+  "checked_old_and_imputed_against_archive": true,
+  "maf": {
+    "(-0.001, 0.05]": {
+      "markers": 90,
+      "mean_se": {
+        "sibling": 0.08531185918384128,
+        "overlap": 0.08294997852709558,
+        "joint": 0.08017767171065013,
+        "imputed": 0.07778119924995634
+      },
+      "summed_information": {
+        "sibling": 12394.285793394827,
+        "overlap": 13100.349235328642,
+        "joint": 14022.321620556593,
+        "imputed": 14902.253674526179
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.0569668517979545,
+          "relative_to_imputed": 0.8790851049410264,
+          "gap_closed": 0.2815281037870818,
+          "median_sibling_over_method_se": 1.0285584080967882,
+          "median_method_over_imputed_se": 1.0670567340667838,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.02721180071730167
+        },
+        "joint": {
+          "relative_to_sibling": 1.1313537427085456,
+          "relative_to_imputed": 0.9409530884933374,
+          "gap_closed": 0.6491454054935323,
+          "median_sibling_over_method_se": 1.0635322427835756,
+          "median_method_over_imputed_se": 1.0328068900196847,
+          "fraction_more_precise_than_imputed": 0.12222222222222222,
+          "min_relative_information_gain": 0.08825667458988473
+        }
+      },
+      "median_overlap_over_joint_se": 1.0356480553651557
+    },
+    "(0.05, 0.1]": {
+      "markers": 4769,
+      "mean_se": {
+        "sibling": 0.07159212992707621,
+        "overlap": 0.06967953459197032,
+        "joint": 0.0673061623984999,
+        "imputed": 0.0653450306357328
+      },
+      "summed_information": {
+        "sibling": 954141.42492027,
+        "overlap": 1006735.7674096826,
+        "joint": 1078917.0184811489,
+        "imputed": 1145344.8050348621
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.05512216650043,
+          "relative_to_imputed": 0.8789805157225465,
+          "gap_closed": 0.2750701502133056,
+          "median_sibling_over_method_se": 1.0272189652396824,
+          "median_method_over_imputed_se": 1.0669050443224317,
+          "fraction_more_precise_than_imputed": 0.0012581253931641854,
+          "min_relative_information_gain": 0.016267545221334334
+        },
+        "joint": {
+          "relative_to_sibling": 1.1307726405142775,
+          "relative_to_imputed": 0.9420019314168965,
+          "gap_closed": 0.6525804799376365,
+          "median_sibling_over_method_se": 1.0634145821799323,
+          "median_method_over_imputed_se": 1.0305613230618085,
+          "fraction_more_precise_than_imputed": 0.07024533445166702,
+          "min_relative_information_gain": 0.07302957359619855
+        }
+      },
+      "median_overlap_over_joint_se": 1.0353389858370807
+    },
+    "(0.1, 0.2]": {
+      "markers": 6638,
+      "mean_se": {
+        "sibling": 0.053175057742759275,
+        "overlap": 0.051754696564605775,
+        "joint": 0.049969702957938254,
+        "imputed": 0.048474429948039355
+      },
+      "summed_information": {
+        "sibling": 2400246.4345725044,
+        "overlap": 2532872.7688217233,
+        "joint": 2717033.919429243,
+        "imputed": 2887659.6987847895
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.0552552989305202,
+          "relative_to_imputed": 0.8771368627292299,
+          "gap_closed": 0.2721024313188482,
+          "median_sibling_over_method_se": 1.0269480377953526,
+          "median_method_over_imputed_se": 1.067898270307672,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.02432144930171387
+        },
+        "joint": {
+          "relative_to_sibling": 1.131981233382463,
+          "relative_to_imputed": 0.9409120889738667,
+          "gap_closed": 0.6499361181085276,
+          "median_sibling_over_method_se": 1.0637706843907844,
+          "median_method_over_imputed_se": 1.0308658435607119,
+          "fraction_more_precise_than_imputed": 0.009189514914130762,
+          "min_relative_information_gain": 0.08999935695501549
+        }
+      },
+      "median_overlap_over_joint_se": 1.0357864529838587
+    },
+    "(0.2, 0.3]": {
+      "markers": 4568,
+      "mean_se": {
+        "sibling": 0.04303449067579103,
+        "overlap": 0.041881286971362376,
+        "joint": 0.040433102552395725,
+        "imputed": 0.03919108421827182
+      },
+      "summed_information": {
+        "sibling": 2480508.566358828,
+        "overlap": 2618445.849394628,
+        "joint": 2809427.3772878284,
+        "imputed": 2990204.250077983
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.0556084687255403,
+          "relative_to_imputed": 0.875674579529589,
+          "gap_closed": 0.27062674345071375,
+          "median_sibling_over_method_se": 1.027388180709571,
+          "median_method_over_imputed_se": 1.068734815209428,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.02769324584128041
+        },
+        "joint": {
+          "relative_to_sibling": 1.1326013606201024,
+          "relative_to_imputed": 0.9395436372664375,
+          "gap_closed": 0.6453239088252442,
+          "median_sibling_over_method_se": 1.0642857935874912,
+          "median_method_over_imputed_se": 1.0318165376671513,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.09975555031900663
+        }
+      },
+      "median_overlap_over_joint_se": 1.035898373579843
+    },
+    "(0.3, 0.4]": {
+      "markers": 4045,
+      "mean_se": {
+        "sibling": 0.038929290218538935,
+        "overlap": 0.03789335793650931,
+        "joint": 0.03658087254491518,
+        "imputed": 0.03544998436668895
+      },
+      "summed_information": {
+        "sibling": 2674588.571662122,
+        "overlap": 2822247.664232198,
+        "joint": 3028502.715859631,
+        "imputed": 3224461.990836668
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.0552081520629222,
+          "relative_to_imputed": 0.8752615699153876,
+          "gap_closed": 0.26853287942475523,
+          "median_sibling_over_method_se": 1.0271970942401194,
+          "median_method_over_imputed_se": 1.0690437614556143,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.027974841990054955
+        },
+        "joint": {
+          "relative_to_sibling": 1.132324705170474,
+          "relative_to_imputed": 0.9392272957368029,
+          "gap_closed": 0.6436283912919356,
+          "median_sibling_over_method_se": 1.0641734866467156,
+          "median_method_over_imputed_se": 1.0319468380439165,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.10207625145814148
+        }
+      },
+      "median_overlap_over_joint_se": 1.0358996921458399
+    },
+    "(0.4, 0.501]": {
+      "markers": 3890,
+      "mean_se": {
+        "sibling": 0.03727001195969802,
+        "overlap": 0.036280481957837674,
+        "joint": 0.0350210621416722,
+        "imputed": 0.03394359074590445
+      },
+      "summed_information": {
+        "sibling": 2803157.149384333,
+        "overlap": 2957531.728064747,
+        "joint": 3174182.8756229556,
+        "imputed": 3378481.7614648575
+      },
+      "comparisons": {
+        "overlap": {
+          "relative_to_sibling": 1.055071681840713,
+          "relative_to_imputed": 0.8754026029675551,
+          "gap_closed": 0.2683260466159361,
+          "median_sibling_over_method_se": 1.0269864996277722,
+          "median_method_over_imputed_se": 1.0686399692683959,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.02504041181921557
+        },
+        "joint": {
+          "relative_to_sibling": 1.1323599450427217,
+          "relative_to_imputed": 0.9395293802760323,
+          "gap_closed": 0.6448980600654237,
+          "median_sibling_over_method_se": 1.0641892779131852,
+          "median_method_over_imputed_se": 1.031655554736277,
+          "fraction_more_precise_than_imputed": 0.0,
+          "min_relative_information_gain": 0.10041968901254883
+        }
+      },
+      "median_overlap_over_joint_se": 1.0359463476473167
+    }
+  },
+  "within_maf_quartiles": {
+    "frac_complete_one_parent": {
+      "low": {
+        "markers": 6592,
+        "mean_se": {
+          "sibling": 0.05010854431938886,
+          "overlap": 0.04873954306200635,
+          "joint": 0.047051955017292854,
+          "imputed": 0.04557629401436148
+        },
+        "summed_information": {
+          "sibling": 3091095.0009030905,
+          "overlap": 3266038.600464187,
+          "joint": 3505211.763615889,
+          "imputed": 3739417.1722553046
+        },
+        "comparisons": {
+          "overlap": {
+            "relative_to_sibling": 1.0565959957587798,
+            "relative_to_imputed": 0.8734084618043257,
+            "gap_closed": 0.2698405319013145,
+            "median_sibling_over_method_se": 1.0277602077281573,
+            "median_method_over_imputed_se": 1.070066790037345,
+            "fraction_more_precise_than_imputed": 0.000758495145631068,
+            "min_relative_information_gain": 0.022143395351404083
+          },
+          "joint": {
+            "relative_to_sibling": 1.1339708946479519,
+            "relative_to_imputed": 0.9373684727189284,
+            "gap_closed": 0.6387515050566136,
+            "median_sibling_over_method_se": 1.0648226535409795,
+            "median_method_over_imputed_se": 1.0328639934544739,
+            "fraction_more_precise_than_imputed": 0.017900485436893203,
+            "min_relative_information_gain": 0.08133561396382705
+          }
+        },
+        "median_overlap_over_joint_se": 1.0359323199783912
+      },
+      "high": {
+        "markers": 6209,
+        "mean_se": {
+          "sibling": 0.049915345730360515,
+          "overlap": 0.04864271310556912,
+          "joint": 0.04698952919156929,
+          "imputed": 0.045653862605988256
+        },
+        "summed_information": {
+          "sibling": 2950805.7116519944,
+          "overlap": 3105781.5486527,
+          "joint": 3329683.0465987865,
+          "imputed": 3529834.370868344
+        },
+        "comparisons": {
+          "overlap": {
+            "relative_to_sibling": 1.0525198376798395,
+            "relative_to_imputed": 0.8798660850165255,
+            "gap_closed": 0.2676479558204394,
+            "median_sibling_over_method_se": 1.0258587595318225,
+            "median_method_over_imputed_se": 1.0661943494473964,
+            "fraction_more_precise_than_imputed": 0.0,
+            "min_relative_information_gain": 0.01871997819754645
+          },
+          "joint": {
+            "relative_to_sibling": 1.1283979265224748,
+            "relative_to_imputed": 0.9432972476211908,
+            "gap_closed": 0.6543326118944789,
+            "median_sibling_over_method_se": 1.0621385651865678,
+            "median_method_over_imputed_se": 1.0298278914947818,
+            "fraction_more_precise_than_imputed": 0.015944596553390238,
+            "min_relative_information_gain": 0.07399057226538841
+          }
+        },
+        "median_overlap_over_joint_se": 1.0353776861856916
+      }
+    },
+    "called_heterozygotes": {
+      "low": {
+        "markers": 6123,
+        "mean_se": {
+          "sibling": 0.05398964849042869,
+          "overlap": 0.05258105551602209,
+          "joint": 0.05080380003699169,
+          "imputed": 0.04915137739985008
+        },
+        "summed_information": {
+          "sibling": 2597493.5720075304,
+          "overlap": 2738047.892574194,
+          "joint": 2933790.524776961,
+          "imputed": 3138790.4301745817
+        },
+        "comparisons": {
+          "overlap": {
+            "relative_to_sibling": 1.0541115181501808,
+            "relative_to_imputed": 0.8723258062252668,
+            "gap_closed": 0.2596621769478045,
+            "median_sibling_over_method_se": 1.0265642038749756,
+            "median_method_over_imputed_se": 1.07087190356995,
+            "fraction_more_precise_than_imputed": 0.0004899559039686428,
+            "min_relative_information_gain": 0.0181526870291715
+          },
+          "joint": {
+            "relative_to_sibling": 1.1294697921079035,
+            "relative_to_imputed": 0.934688246967091,
+            "gap_closed": 0.6212800752404241,
+            "median_sibling_over_method_se": 1.0626999088269709,
+            "median_method_over_imputed_se": 1.0345097408658956,
+            "fraction_more_precise_than_imputed": 0.01633186346562143,
+            "min_relative_information_gain": 0.07399057226538841
+          }
+        },
+        "median_overlap_over_joint_se": 1.0351127371725701
+      },
+      "high": {
+        "markers": 6098,
+        "mean_se": {
+          "sibling": 0.0465357920149431,
+          "overlap": 0.045262740143608676,
+          "joint": 0.04368186499049875,
+          "imputed": 0.04247839088961311
+        },
+        "summed_information": {
+          "sibling": 3158378.567496828,
+          "overlap": 3337417.877205387,
+          "joint": 3584210.153807904,
+          "imputed": 3793038.28558882
+        },
+        "comparisons": {
+          "overlap": {
+            "relative_to_sibling": 1.0566870962053345,
+            "relative_to_imputed": 0.8798798287603617,
+            "gap_closed": 0.282102841262423,
+            "median_sibling_over_method_se": 1.027857623640429,
+            "median_method_over_imputed_se": 1.0660274385964494,
+            "fraction_more_precise_than_imputed": 0.0,
+            "min_relative_information_gain": 0.023187816176695186
+          },
+          "joint": {
+            "relative_to_sibling": 1.1348260118952647,
+            "relative_to_imputed": 0.9449443648975724,
+            "gap_closed": 0.6709604756250706,
+            "median_sibling_over_method_se": 1.0652251589240649,
+            "median_method_over_imputed_se": 1.0288611976768305,
+            "fraction_more_precise_than_imputed": 0.01574286651361102,
+            "min_relative_information_gain": 0.08972617398431693
+          }
+        },
+        "median_overlap_over_joint_se": 1.036279733751102
+      }
+    }
+  },
+  "isolated_marker": {
+    "sibling": {
+      "beta": 0.10911485552787781,
+      "se": 0.04212360456585884
+    },
+    "overlap": {
+      "beta": 0.10911485552787781,
+      "se": 0.04212360456585884
+    },
+    "joint": {
+      "beta": 0.10911485552787781,
+      "se": 0.04212360456585884
+    }
+  }
+}

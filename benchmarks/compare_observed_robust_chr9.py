@@ -20,10 +20,7 @@ from snipar.read.variants import bgen_variant_ids
 from snipar.utilities import open_bgen
 
 
-def annotate(directory, imputation):
-    table = directory / 'chr9_comparison.tsv.gz'
-    report_path = directory / 'chr9_comparison.json'
-    result = pd.read_csv(table, sep='\t', index_col='SNP')
+def recovery_metadata(imputation):
     with h5py.File(imputation) as h:
         ped = h['pedigree'].asstr()[:]
         # Use offspring records, excluding founder records in the same FID.
@@ -42,6 +39,14 @@ def annotate(directory, imputation):
         maf = np.minimum(maf, 1-maf)
     # Label the fraction as the proportion of selected sibships, not loci.
     metadata = pd.DataFrame({'frac_complete_one_parent': recovered, 'imputation_standard_maf': maf}, index=ids)
+    return metadata, len(rows)
+
+
+def annotate(directory, imputation):
+    table = directory / 'chr9_comparison.tsv.gz'
+    report_path = directory / 'chr9_comparison.json'
+    result = pd.read_csv(table, sep='\t', index_col='SNP')
+    metadata, n_families = recovery_metadata(imputation)
     result[metadata.columns] = metadata.loc[result.index]
     result.to_csv(table, sep='\t', index_label='SNP')
     valid = result.dropna()
@@ -70,7 +75,7 @@ def annotate(directory, imputation):
                               median_observed_to_imputed_se=g.se_ratio.median(),
                               mean_marker_maf=g.imputation_standard_maf.mean())
     report = json.loads(report_path.read_text())
-    report['one_typed_parent_recovery'] = dict(n_sibships=len(rows),
+    report['one_typed_parent_recovery'] = dict(n_sibships=n_families,
         overall_median_fraction_complete=valid.frac_complete_one_parent.median(),
         overall_min_fraction_complete=valid.frac_complete_one_parent.min(),
         overall_max_fraction_complete=valid.frac_complete_one_parent.max(),
@@ -82,7 +87,8 @@ def annotate(directory, imputation):
     print(report['one_typed_parent_recovery'])
 
 
-def compare(source, output, target_count, seed):
+def make_phenotypes(source, target_count, seed):
+    """Draw exactly the chromosome 9 trait used for the original sibling-only comparison."""
     rng = np.random.default_rng(seed)
     bg = source / 'observed_9.bgen'
     pedigree = pd.read_csv(source / 'pedigree.txt', sep=r'\s+', dtype=str)
@@ -116,6 +122,13 @@ def compare(source, output, target_count, seed):
     familial = np.sqrt(.3) * rng.standard_normal(len(labels))
     expected_y = .2 * (genotype - genotype.mean()) + .25 * parent
     y = expected_y + familial[family] + residual
+    return offspring, variants, targets, causal, alleles, float(af[ix]), present, expected_y, y
+
+
+def compare(source, output, target_count, seed):
+    bg = source / 'observed_9.bgen'
+    offspring, variants, targets, causal, alleles, causal_af, _, expected_y, y = make_phenotypes(
+        source, target_count, seed)
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix='snipar-compare-chr9-') as workdir:
         work = Path(workdir)
@@ -134,7 +147,8 @@ def compare(source, output, target_count, seed):
             phen = work / 'phenotype.txt'
             offspring[['FID', 'IID']].assign(y=response).to_csv(phen, sep='\t', index=False)
             for mode in ['observed', 'imputed']:
-                extra = ['--pedigree', str(source / 'pedigree.txt'), '--map', str(source / 'map.txt')]
+                extra = ['--pedigree', str(source / 'pedigree.txt'), '--map', str(source / 'map.txt'),
+                         '--no-sibling-transmissions']
                 if mode == 'imputed':
                     extra = ['--imp', str(source / 'allele_9')]
                 command = [sys.executable, '-m', 'snipar.scripts.gwas', str(phen), '--robust',
@@ -172,8 +186,8 @@ def compare(source, output, target_count, seed):
     report = dict(input_sha256=checksums, manifest=json.loads((source / 'manifest.json').read_text()), phenotype_seed=seed,
                   phenotype_model='0.2*centered_child_first_allele_dosage + 0.25*centered_typed_parent_dosage '
                                   '(zero if untyped) + independent shared family N(0,0.3) + residual N(0,0.7)',
-                  causal_snp=variants[causal], causal_alleles=alleles, causal_af=float(af[ix]),
-                  n_people=len(y), n_sibships=len(labels), panel=len(targets),
+                  causal_snp=variants[causal], causal_alleles=alleles, causal_af=causal_af,
+                  n_people=len(y), n_sibships=offspring.FID.nunique(), panel=len(targets),
                   causal_conditional_expected_estimate=expectations,
                   both_finite=len(valid), observed_finite=int(matched.beta_obs.notna().sum()),
                   imputed_finite=int(matched.beta_imp.notna().sum()), n_allele_flips=int(flip.sum()),
