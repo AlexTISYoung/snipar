@@ -3,6 +3,7 @@
 import argparse
 import csv
 import io
+import hashlib
 import itertools
 import json
 import math
@@ -35,14 +36,25 @@ def known_issue_ids(path):
     return ids
 
 
-def omop_rows(args):
+def omop_rows(args, candidates):
     if args.omop_rows:
         yield from rows(args.omop_rows, ["id","sex","common_age","measurement_age","height_cm"])
         return
     from google.cloud import bigquery
     client = bigquery.Client(project=args.billing_project)
     sql = Path(__file__).with_name("height_v9.sql").read_text().replace("__CDR__", CDR)
-    yield from client.query(sql).result(page_size=10000)
+    config = None
+    if args.pilot_max_people is not None:
+        # Bound the result to selected genotype candidates while retaining people
+        # without a height measurement for parentage and relationship inference.
+        config = bigquery.QueryJobConfig(query_parameters=[
+            bigquery.ArrayQueryParameter("pilot_ids", "INT64", [int(k) for k in sorted(candidates)])
+        ])
+        clause = "WHERE p.person_id IN UNNEST(@pilot_ids)"
+    else:
+        clause = ""
+    sql = sql.replace("/* OPTIONAL_PILOT_ROSTER */", clause)
+    yield from client.query(sql, job_config=config).result(page_size=10000)
 
 
 def write_rows(path, header, data):
@@ -83,6 +95,32 @@ def locate_vcfs(aux, bcf, chromosomes):
     return found
 
 
+def select_pilot(candidates, kinship, limit, seed):
+    """Sample intact dependency components, before consulting any clinical outcomes."""
+    from king_batches import components
+    if limit < 2:
+        raise ValueError("The pilot needs room for at least two genotyped relatives")
+    by_id, _, _ = components(candidates, kinship, .10, collect_edges=False)
+    groups = [people for people in by_id.values() if len(people) >= 2]
+    def sort_key(people):
+        return hashlib.sha256(f"{seed}\0{people[0]}".encode()).digest()
+    ordered = sorted(groups, key=sort_key)
+    selected = set()
+    count = 0
+    for people in ordered:
+        if len(selected) + len(people) <= limit:
+            selected.update(people)
+            count += 1
+    if not selected:
+        raise ValueError("No complete dependency component fits the pilot size")
+    return selected, dict(max_people=limit, seed=seed, block_kin=.10,
+                          candidate_components=len(groups), selected_components=count,
+                          selected_people=len(selected),
+                          isolated_candidates=len(by_id)-len(groups),
+                          oversized_components=sum(len(g)>limit for g in groups),
+                          largest_component=max(map(len, groups)))
+
+
 def eligible_cohort(args, aux, vcfs, dest):
     flagged = {r["s"] for r in rows(aux/"qc/flagged_samples.tsv", ["s"])}
     issue = known_issue_ids(args.release/"known_issues/v9_known_issue_8_wgs.txt")
@@ -98,6 +136,10 @@ def eligible_cohort(args, aux, vcfs, dest):
     first_samples = set(cmd_text([args.bcftools,"query","-l",first_path]).splitlines())
     missing_vcf = candidates-first_samples
     candidates &= first_samples
+    n_with_vcf = len(candidates)
+    pilot = None
+    if args.pilot_max_people is not None:
+        candidates, pilot = select_pilot(candidates, kinship, args.pilot_max_people, args.pilot_seed)
     # WGS phasing normally has the same samples in every shard. A changed sample
     # set in a subsequent shard is reported by the downstream strict bcftools -S.
     pcs = {}
@@ -115,7 +157,7 @@ def eligible_cohort(args, aux, vcfs, dest):
     phen = []
     known_age_sex = 0
     seen = set()
-    for r in omop_rows(args):
+    for r in omop_rows(args, candidates):
         k = str(r["id"])
         if k not in candidates:
             continue
@@ -141,7 +183,7 @@ def eligible_cohort(args, aux, vcfs, dest):
     write_rows(dest/"phenotypes.tsv", ["id","y","age","male",*[f"pc{i+1}" for i in range(args.pcs)]], sorted(phen))
     write_rows(dest/"excluded.txt", None, [(k,) for k in sorted(excluded)])
     return {"flagged_release":len(flagged),"known_issue_8_release":len(issue),
-            "eligible_edge_endpoints_absent_first_vcf":len(missing_vcf),"with_first_vcf":len(candidates),
+            "eligible_edge_endpoints_absent_first_vcf":len(missing_vcf),"with_first_vcf":n_with_vcf,"analysis_candidates":len(candidates),"pilot":pilot,
             "candidates_with_age_sex":known_age_sex,"phenotypes":len(phen),"kinship":str(kinship)}
 
 
@@ -241,6 +283,8 @@ def main():
     p.add_argument("--omop-rows",type=Path,help="Use saved workspace-local TSV with height_v9.sql result, also supports synthetic tests")
     p.add_argument("--chromosomes",type=int,nargs="+",default=list(range(1,23)),choices=range(1,23))
     p.add_argument("--bcftools",default=os.environ.get("BCFTOOLS","bcftools"))
+    p.add_argument("--pilot-max-people", type=int, help="Maximum QC-passed candidates in intact kinship components")
+    p.add_argument("--pilot-seed", type=int, default=20261203)
     args=p.parse_args()
     if args.pcs<1 or not 0<args.min_kin<.5:
         p.error("require at least one PC and 0 < min_kin < 0.5")

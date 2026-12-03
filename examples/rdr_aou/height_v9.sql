@@ -8,6 +8,7 @@ WITH people AS (
               END AS sex
   FROM `__CDR__.person` p
   LEFT JOIN `__CDR__.concept` c ON c.concept_id=p.sex_at_birth_concept_id
+  /* OPTIONAL_PILOT_ROSTER */
 ), first_height AS (
   SELECT m.person_id, m.value_as_number AS height_cm, m.measurement_date
   FROM `__CDR__.measurement` m

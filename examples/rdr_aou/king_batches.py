@@ -8,7 +8,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-def components(ids, kinship, min_kin):
+def components(ids, kinship, min_kin, collect_edges=True):
     parent = {k:k for k in ids}
     def root(k):
         while parent[k]!=k:
@@ -24,7 +24,8 @@ def components(ids, kinship, min_kin):
             a,b=r["i.s"],r["j.s"]
             if a==b or a not in ids or b not in ids or float(r["kin"])<min_kin:
                 continue
-            edges.add(tuple(sorted((a,b))))
+            if collect_edges:
+                edges.add(tuple(sorted((a,b))))
             u,v=root(a),root(b)
             if u!=v:
                 parent[max(u,v)]=min(u,v)

@@ -128,6 +128,14 @@ full-sibling pairs and no typed parents the corresponding gains over the
 whole-pair REML were 27% and 31%. These percentages compare inverse empirical
 variances conditional on the simulated pedigrees.
 
+Across the five mixed-family architectures, the 12-component mean was
+approximately 0.394–0.402 at a target of 0.40. Nominal 95% normal intervals
+using its local working SE covered the target in 94.8–95.8% of the simulated
+outcomes. These figures evaluate the working SE. The grouped refit interval is
+a different calculation. Recruitment also mattered. In a relative-enriched
+subset restricted to one pair per family (2,653 pairs), the mean estimate for
+common additive traits was 0.367 at a target of 0.40.
+
 The `All of Us v9 walkthrough
 <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
 contains progressively runnable commands, the release-shaped synthetic

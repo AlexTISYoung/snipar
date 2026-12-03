@@ -30,7 +30,7 @@ python examples/rdr_aou/check_fixture.py --fixture "$fixture" --run "$sample" \
   --out "$sample/validation.json"
 ```
 
-An end-to-end run on all 22 chromosomes recovered the typed-parent configuration for all 96 target offspring. The primary fit included 95 measured offspring and 47 measured sibling dyads. The fixture produced 15,459 IBD records and checked 1,026,164 held-out marker assignments for parental origin. Coverage was 98.7% and concordance among assigned markers was 100%. It completed all 12 jackknife deletions. The estimates themselves fluctuate widely in this small fixture. Synthetic clinical rows replace the live BigQuery query.
+An end-to-end run on all 22 chromosomes recovered the typed-parent configuration for all 96 target offspring. The primary fit included 95 measured offspring and 47 measured sibling dyads. The fixture produced 15,459 IBD records and checked 1,026,164 held-out marker assignments for parental origin. Coverage was 98.7% and concordance among assigned markers was 100%. It completed all 12 jackknife deletions. The estimates themselves fluctuate widely in this small fixture. Synthetic clinical rows replace the live BigQuery query. To test the bounded pilot on the same fixture, run the wrapper again with `PILOT_MAX_PEOPLE=72 PILOT_SEED=20261203 JACKKNIFE_GROUPS=4` and a fresh output directory. The same checker verifies that every selected dependency component is intact.
 
 ## 3. Run height in the workspace
 
@@ -42,6 +42,17 @@ export MAP_ZIP=/workspace/resources/plink.GRCh38.map.zip
 export HAP_IBD_JAR=/workspace/resources/hap-ibd.jar
 export GOOGLE_PROJECT=YOUR_WORKSPACE_BILLING_PROJECT
 export THREADS=8 JAVA_HEAP=16g
+out=/workspace/results/height-rdr-pilot
+PILOT_MAX_PEOPLE=1000 PILOT_SEED=20261203 \
+  bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$MAP_ZIP" "$out"
+```
+
+The example caps the pilot at 1,000 candidate **people**, counting parents and unphenotyped relatives. After release QC and phased-VCF eligibility, it connects candidates using all PC-Relate edges at kinship ≥0.10, orders complete components by a seeded hash, and takes groups that fit the cap. Isolated candidates and components larger than the cap are omitted. No component is split. Selection precedes phenotype ascertainment, VCF subsetting, KING and IBD. The pilot bounds the number of genotypes in cohort-level computation. It still scans the release kinship and scaffold inputs. Inspect `inputs/audit.json` for the selected and oversized component counts. The pilot is intended for measurement and runtime checks; the cap can alter the family-size mix.
+
+To run the full eligible roster, invoke the same wrapper without pilot variables, in a new output directory.
+
+```bash
+unset PILOT_MAX_PEOPLE PILOT_SEED
 out=/workspace/results/height-rdr-v9
 bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$MAP_ZIP" "$out"
 ```

@@ -17,8 +17,13 @@ def rows(p):
 def check(fixture,run):
     typed={r["id"] for r in rows(run/"genotyped.tsv")}
     ped={r["child_id"]:r for r in rows(run/"families.tsv")}
+    audit=json.loads((run/"inputs/audit.json").read_text())
+    candidates=set((run/"inputs/candidates.txt").read_text().splitlines())
+    assert typed==candidates
     count=Counter()
     for r in rows(fixture/"offspring_truth.tsv"):
+        if r["id"] not in candidates:
+            continue
         actual=ped[r["id"]]
         for truth,role in (("typed_mother","mother_id"),("typed_father","father_id")):
             expected=r[truth]
@@ -26,14 +31,26 @@ def check(fixture,run):
             if expected!=observed:
                 raise ValueError(f"incorrect {role} for synthetic child {r['id']}")
         count[r["nparents"]]+=1
-    assert len(typed)==144 and count=={"0":32,"1":32,"2":32}
+    if audit.get("pilot"):
+        info=audit["pilot"]
+        assert len(typed)==info["selected_people"]<=info["max_people"]
+        excluded=set((run/"inputs/excluded.txt").read_text().splitlines())
+        eligible_ids={ind for r in rows(fixture/"offspring_truth.tsv")
+                      for ind in [r["id"],r["typed_mother"],r["typed_father"]] if ind!="0"} - excluded
+        kin=fixture/"release/wgs/short_read/snpindel/aux/relatedness/samples_relatedness.tsv"
+        for row in rows(kin):
+            i,j=row["i.s"],row["j.s"]
+            if {i,j}<=eligible_ids and float(row["kin"])>=info["block_kin"]:
+                assert (i in typed)==(j in typed), "Pilot split an eligible dependency component"
+    else:
+        assert len(typed)==144 and count=={"0":32,"1":32,"2":32}
     checks=list(rows(run/"joined/trio_origin_check.tsv"))
     eligible,called,correct=[sum(int(r[k]) for r in checks) for k in
                              ("informative_markers","called_markers","concordant_markers")]
     assert called>0 and correct/called>.98
     mask=sum(float(r["end_cm"])-float(r["start_cm"]) for r in rows(run/"joined/mask.tsv"))
     truth={tuple(sorted((r["id1"],r["id2"]))):(r["relationship"],float(r["true_R"]))
-           for r in rows(fixture/"relationships_truth.tsv")}
+           for r in rows(fixture/"relationships_truth.tsv") if {r["id1"], r["id2"]} <= typed}
     # On this genotyping fixture each phased homolog-pair call is disjoint.
     # Merge before summing to make the comparison invariant to duplicated records.
     tracts=defaultdict(list); total=0
@@ -73,7 +90,7 @@ def check(fixture,run):
     primary = next(r for r in principal if r["method"] == "joint12")
     assert float(primary["working_se"]) > 0 and float(primary["jackknife_se"]) > 0
     assert len(joint_qc["jackknife_h2"]["joint12"]) == joint_qc["jackknife_groups"]
-    return dict(primary_method="joint12",joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
+    return dict(primary_method="joint12",pilot=audit.get("pilot"),joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
                 joint_jackknife_groups=joint_qc["jackknife_groups"],regression_estimator=meta["primary"],measured_sibling_dyads=sibling_counts["within"],all_data="synthetic",observed_genomes=len(typed),offspring_by_typed_parent_count=count,
                 target_phenotyped_offspring=sum(1 for _ in rows(run/"inputs/phenotypes.tsv")),
                 chromosomes=22,phased_release_shards=23,hap_ibd_segment_records=total,

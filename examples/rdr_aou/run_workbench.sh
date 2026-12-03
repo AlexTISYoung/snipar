@@ -15,6 +15,9 @@ end="${RUN_THROUGH:-fit}"
 [[ ! -e "$out" ]] || { echo "Choose a new output directory for this run" >&2; exit 2; }
 mkdir -p "$out/scratch"
 opts=(--release "$release" --map-zip "$mapzip" --out "$out/inputs" --pcs "${N_PCS:-10}")
+if [[ -n "${PILOT_MAX_PEOPLE:-}" ]]; then
+  opts+=(--pilot-max-people "$PILOT_MAX_PEOPLE" --pilot-seed "${PILOT_SEED:-20261203}")
+fi
 if [[ -n "${OMOP_ROWS:-}" ]]; then opts+=(--omop-rows "$OMOP_ROWS"); fi
 "$py" "$aou/v9_height.py" "${opts[@]}"
 kin="$release/wgs/short_read/snpindel/aux/relatedness/samples_relatedness.tsv"
