@@ -33,8 +33,13 @@ def read_edges(path, design):
         has_self=any(row[1]=="r_self" for row in db.execute("PRAGMA table_info(sib_pairs)"))
         col="r_self" if has_self else "r"
         sib=np.asarray(db.execute("SELECT i,j,r,"+col+" FROM sib_pairs").fetchall(),dtype=float).reshape(-1,4)
-        fam=[z[0] for z in db.execute("SELECT family FROM people ORDER BY person")]
-    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib),np.asarray(fam)
+        roster_columns={row[1] for row in db.execute("PRAGMA table_info(people)")}
+        mode_column="mode" if "mode" in roster_columns else "NULL"
+        roster=db.execute("SELECT family,"+mode_column+" FROM people ORDER BY person").fetchall()
+        fam=[z[0] for z in roster]
+        modes={z[1] for z in roster}
+        singleton=(len(fam)==len(set(fam)) and modes <= {"duo","trio"} and "trio" in modes)
+    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,singleton_parent_design=singleton),np.asarray(fam)
 
 
 def read_trios(path,design):
@@ -52,7 +57,7 @@ def read_trios(path,design):
                 excluded=np.asarray(pairs,dtype=int).reshape(-1,2))
 
 
-def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None):
+def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False):
     # IDs include phenotyped singletons with an observed parent.
     n=len(y); x=np.column_stack((np.ones(n),x))
     if n<3 or np.linalg.matrix_rank(x)<x.shape[1]:
@@ -93,7 +98,13 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     group={m:[k for k,s in enumerate(labels) if s in eligible] for m,eligible in
            [('joint',NAMES),('existing',EXISTING),('sibling',('within','within_sum','sibship_fisher')),
             ('rdr',('trio_rdr','rdr_fisher'))]}
-    if grm is not None:
+    joint12 = joint12 or grm is not None
+    singleton = joint12 and edges.get("singleton_parent_design", False)
+    if joint12 and grm is None and not singleton:
+        raise ValueError("joint12 needs the observed --grm on designs with typed sibships")
+    if joint12:
+        group["joint12"] = list(range(len(labels)))
+    if grm is not None and not singleton:
         from .contrast import extend_gram, fit_contrast
         kin, lookup = grm
         missing = [str(i) for i in ids if i not in lookup]
@@ -114,7 +125,6 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                     and np.allclose(observed-self_adjustment, minus[keep], atol=2e-6, rtol=0)):
                 raise ValueError("Sibling IBD or autozygosity disagrees between the GRM and SQLite design")
         contrast = fit_contrast(subkin, families, e, x, scored)
-        group["joint12"] = list(range(len(labels)))
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
@@ -123,20 +133,49 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             values = np.r_[values, contrast["a"] / vp]
             labels.append("contrast_reml")
             notes["contrast_reml"] = {k: v for k, v in contrast.items() if k not in ("traces", "trace_self")}
+    reduced_groups = set()
+    strategy = "available_scores"
+    if singleton:
+        # Among two complete trios Q_TT=R-C+B. Its residual on B and C
+        # equals the original partial RDR residual. Including both raw forms
+        # allowed near-cancelling weights to magnify parental/environmental terms.
+        # The prespecified single-child estimate uses each duo contrast plus
+        # the complete-trio working likelihood. Its variance uses these scores.
+        group["joint12_raw"] = group["joint12"]
+        trio_score = "rdr_fisher" if "rdr_fisher" in labels else "trio_rdr"
+        chosen = {"duo_duo", "duo_trio", trio_score}
+        group["joint12"] = [j for j,name in enumerate(labels) if name in chosen]
+        if not group["joint12"]:
+            raise ValueError("No informative duo contrast or adjusted complete-trio component")
+        group["joint12_four"] = [j for j,name in enumerate(labels)
+                                 if name in chosen | {"trio_rdr", "rdr_fisher"}]
+        reduced_groups = {"joint12", "joint12_four"}
+        strategy = "singleton_duos_and_adjusted_trios"
     estimates={}
+    pilots={}
     totals=(1-rho)**2*g[0]+2*rho*(1-rho)*g[1]+rho**2*g[2]
     for name,ix in group.items():
         if not ix:continue
-        w=weighting(g,rho,h0,ix)
-        if not np.isfinite(w).all():raise ValueError("Invalid "+name+" weights")
+        pilot = float(np.clip(np.median(values[ix]), 0, 1)) if name in reduced_groups else h0
+        pilots[name] = pilot
+        try:
+            w=weighting(g,rho,pilot,ix)
+            if not np.isfinite(w).all():
+                raise ValueError("Nonfinite working weights")
+        except (ValueError, LinAlgError) as err:
+            if singleton and name != "joint12":
+                notes[name]=str(err)
+                continue
+            raise
         h=float(w@values[ix])
         extended=np.zeros(len(labels)+1); extended[ix]=w;extended[-1]=-h
         work_se=float(np.sqrt(max(0,2*extended@totals@extended)))
         estimates[name]=dict(h2=h,additive_variance=h*vp,working_se=work_se,weights=dict(zip([labels[k] for k in ix],w.tolist())))
     return estimates,dict(people=n,sibling_pairs=len(si),reference_variance=vp,rho=rho,h_pilot=h0,
                           components=dict(zip(labels,values.tolist())),derivatives=dict(zip(BASIC,den.tolist())),
-                          pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if grm is not None else [])) if nm not in labels],
-                          working_component_diagnostics=notes)
+                          pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if joint12 else [])) if nm not in labels],
+                          working_component_diagnostics=notes,working_pilots=pilots,
+                          joint12_strategy=strategy if joint12 else None)
 
 
 def jackknife_groups(blocks,requested):
@@ -154,7 +193,7 @@ def main(argv=None, joint12=False):
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('design','phenotypes','out'):p.add_argument('--'+key,required=True,type=Path)
     if joint12:
-        p.add_argument('--grm', type=Path, required=True, help='Observed diploid IBD NPZ from reml-grm')
+        p.add_argument('--grm', type=Path, help='Observed IBD from reml-grm; optional on all-singleton duo/trio designs')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
     p.add_argument('--trait',default='y');p.add_argument('--covariates',nargs='*',default=[])
     p.add_argument('--sib-working',nargs=3,type=float,default=[.4,.1,.5],metavar=('A','HOME','E'))
@@ -164,7 +203,7 @@ def main(argv=None, joint12=False):
     args=p.parse_args(argv)
     if args.jackknife_groups in (1,2) or args.jackknife_groups<0:p.error("--jackknife-groups must be zero or at least 3")
     grm = None
-    if joint12:
+    if joint12 and args.grm is not None:
         from snipar.rdr_reml_grm import load
         kin, kin_ids = load(args.grm, args.grm_ids)
         grm = (kin, {key: i for i, key in enumerate(kin_ids)})
@@ -174,7 +213,7 @@ def main(argv=None, joint12=False):
     data,fam=read_edges(args.design,des);trio=read_trios(args.trio_grms,des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
     def run(mask):
-        return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,grm)
+        return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,grm,joint12=joint12)
     result,qc=run(np.ones(len(y),bool))
     qc['working_sib']=args.sib_working;qc['working_rdr']=args.rdr_working
     jk=jackknife_groups(np.asarray(des.blocks)[valid],args.jackknife_groups)

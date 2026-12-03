@@ -73,6 +73,8 @@ snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
   --jackknife-groups 12 --out "$out/bmi_joint12"
 ```
 
+If every participating nuclear family has a single genotyped offspring and only duos and complete trios contribute, read `joint12_strategy` in the QC JSON. The primary `joint12` fit then combines duo–duo, duo–trio and adjusted trio RDR scores. `joint12_raw` shows the unrestricted scores and `joint12_four` also uses the partial RDR slope. Each row has its own working and grouped standard errors. A typed sibling with a missing phenotype still contributes to the genotype design. [Design-specific derivation and bias comparison](../../docs/rdr.rst)
+
 ## 4. Check the measurements and uncertainty
 
 Inspect `joined/trio_origin_check.tsv` for both coverage and concordance among called markers. Repeat the check within ancestry, region of the map, marker density and tract-length strata. Verify the distribution of realized sibling IBD and the fraction of the mask with HBD and supported origins. To check whether a one-parent or sibling comparison retains a parental-relatedness component, mask parents in observed trios and compare the measured instrument with the known complete family.

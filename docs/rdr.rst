@@ -36,6 +36,33 @@ common phenotype variance. In a pure full-sibling-pair cohort, five components
 can contribute. Check the actual names, weights and unavailable components in
 the QC file for your phenotype.
 
+A cohort of parent–child duos and complete trios with exactly one genotyped
+offspring per home requires a different choice of scores. In two complete
+trios the transmission instrument equals child IBD minus the symmetric
+child–midparent term plus midparent IBD. Its residual after adjustment for the
+two parental terms repeats the partial RDR predictor. In a 5,000-duo,
+5,000-trio simulation, unconstrained weights on those nearly redundant scores
+amplified parental nuisance covariance.
+
+For this design, the primary ``joint12`` row automatically uses the duo–duo and
+duo–trio transmission slopes with the adjusted complete-trio likelihood
+score. If the likelihood score is unidentified the adjusted partial RDR slope
+can enter instead. Each working covariance and each phenotype variance is
+recomputed for the selected components. ``joint12_four`` additionally retains
+the partial RDR score when estimable; ``joint12_raw`` reproduces the original
+all-score fit. The QC JSON records the strategy and each method's weights
+and working pilot. This selection is based on the full genotyped roster.
+Sibships with a typed sibling whose phenotype is missing still count as
+sibships. On an all-singleton, parent-informative roster containing trios the
+SQLite cache suffices and ``--grm`` may be omitted.
+
+In 768 traits per architecture at a target of 0.40, the three-score estimate
+averaged 0.374 under aligned nurture, compared with 0.916 for the raw five
+scores. With regional environment the respective means were 0.573 and 6.509.
+The remaining regional bias of 0.173 on this one pedigree matters when
+choosing geographic covariates. Monte Carlo coverage and variance gains from
+the mixed-family experiment below apply to that recruitment design.
+
 Preparing two reusable genotype caches
 --------------------------------------
 
