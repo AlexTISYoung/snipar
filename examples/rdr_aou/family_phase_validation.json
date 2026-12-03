@@ -1,0 +1,63 @@
+{
+  "primary_method": "joint12",
+  "pilot": null,
+  "joint_measured_sibling_dyads": 47,
+  "joint_jackknife_groups": 12,
+  "regression_estimator": "joint_gmm",
+  "measured_sibling_dyads": 47,
+  "all_data": "synthetic",
+  "observed_genomes": 144,
+  "offspring_by_typed_parent_count": {
+    "0": 32,
+    "1": 32,
+    "2": 32
+  },
+  "target_phenotyped_offspring": 95,
+  "chromosomes": 22,
+  "phased_release_shards": 23,
+  "hap_ibd_segment_records": 13969,
+  "total_map_cm": 2420.0,
+  "truth_checks": {
+    "sibling": {
+      "pairs": 48,
+      "mean_true_R": 0.5023712910353536,
+      "mean_called_R": 0.5019983602063146,
+      "mean_absolute_error_R": 0.0004210744273602206,
+      "correlation": 0.9999533338862234
+    },
+    "cousin": {
+      "pairs": 96,
+      "mean_true_R": 0.1190362610479798,
+      "mean_called_R": 0.1186023901710098,
+      "mean_absolute_error_R": 0.00045504945142189364,
+      "correlation": 0.9998777441450576
+    }
+  },
+  "trio_marker_calls": 1013761,
+  "trio_validation_markers": 1026164,
+  "trio_called_fraction": 0.9879132380399235,
+  "trio_marker_concordance": 1.0,
+  "terminal_cross": "cross_pooled",
+  "family_phase": "standalone duoHMM",
+  "source_commit": "95bd3958792aeaa43e9f301ead139e5691d7c165",
+  "typed_parent_child_edges": 96,
+  "changed_dosages": 0,
+  "tested_genotypes": 19008000,
+  "legacy_segment_count": 15459,
+  "legacy_truth_checks": {
+    "sibling": {
+      "pairs": 48,
+      "mean_true_R": 0.5023712910353536,
+      "mean_called_R": 0.5019472942455622,
+      "mean_absolute_error_R": 0.0004745260181688732,
+      "correlation": 0.9999381164061409
+    },
+    "cousin": {
+      "pairs": 96,
+      "mean_true_R": 0.1190362610479798,
+      "mean_called_R": 0.11856588629655217,
+      "mean_absolute_error_R": 0.0004912226336475592,
+      "correlation": 0.9998672972958628
+    }
+  }
+}

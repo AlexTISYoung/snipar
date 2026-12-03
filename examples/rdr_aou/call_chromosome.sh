@@ -28,14 +28,28 @@ region=$(awk -v c="$chr" '$1==c {if(!n++)a=$4; b=$4} END {if(n<2)exit 1; print c
 "$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf" |
   "$bcf" view -q "${MIN_MAF:-0.01}:minor" -e 'F_MISSING>0' -Ou |
   "$bcf" norm -d all -Oz -o "$tmp/$chrom.vcf.gz"
-"$bcf" index -t "$tmp/$chrom.vcf.gz"
+origin_args=()
+phase_mode="${FAMILY_PHASE:-duohmm}"
+analysis_vcf="$tmp/$chrom.vcf.gz"
+case "$phase_mode" in
+  duohmm)
+    origin_args=(--family-phased)
+    analysis_vcf="$tmp/$chrom.family.vcf.gz"
+    "$py" "$here/pedigree_phase.py" --vcf "$tmp/$chrom.vcf.gz" --pedigree "$pedigree" \
+      --map "$map" --chrom "$chrom" --bcftools "$bcf" --duohmm "${DUOHMM:-duohmm}" \
+      --out "$analysis_vcf" --qc "$tmp/$chrom.family_phase.json" --log "$tmp/$chrom.duohmm.log"
+    ;;
+  release) ;;  # Historical baseline for paired calibration.
+  *) echo "FAMILY_PHASE must be duohmm or release" >&2; exit 2 ;;
+esac
+"$bcf" index -t "$analysis_vcf"
 "$java" "-Xmx${JAVA_HEAP:-8g}" -jar "${HAP_IBD_JAR:?Set HAP_IBD_JAR}" \
-  "gt=$tmp/$chrom.vcf.gz" "map=$map" "out=$tmp/$chrom" "nthreads=${THREADS:-4}" \
+  "gt=$analysis_vcf" "map=$map" "out=$tmp/$chrom" "nthreads=${THREADS:-4}" \
   "min-seed=${MIN_CM:-2}" "min-output=${MIN_CM:-2}" "min-markers=${MIN_MARKERS:-100}"
 mask_args=()
 if [[ -n "${CALLABLE_MASK:-}" ]]; then mask_args=(--callable-mask "$CALLABLE_MASK"); fi
-"$py" "$here/workbench_inputs.py" chromosome --vcf "$tmp/$chrom.vcf.gz" \
-  --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
+"$py" "$here/workbench_inputs.py" chromosome --vcf "$analysis_vcf" \
+  ${origin_args[@]+"${origin_args[@]}"} --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
   --bcftools "$bcf" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
 # Publish only complete per-chromosome directories, never combine old/new shards.
 if [[ -e "$dest/$chrom" ]]; then echo "Output $dest/$chrom exists. Use a new run directory." >&2; exit 1; fi

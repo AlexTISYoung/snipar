@@ -165,6 +165,7 @@ def chrom_inputs(args):
     if len(loc)!=len(sample):
         raise ValueError("duplicate VCF sample IDs")
     parents=[]
+    expected_copies=[]
     trio_edges=[]
     with read_text(args.pedigree) as f:
         for row in csv.DictReader(f,delimiter="\t"):
@@ -176,6 +177,7 @@ def chrom_inputs(args):
                 trio_edges.extend([(len(parents),loc[typed_parents[1]]),
                                    (len(parents)+1,loc[typed_parents[0]])])
             parents.extend((kid,p) for p in typed_parents)
+            expected_copies.extend(1 if p==row["mother_id"] else 0 for p in typed_parents)
     kids=np.array([loc[c] for c,p in parents],dtype=int)
     adult=np.array([loc[p] for c,p in parents],dtype=int)
     nbins=max(1,int(np.ceil((cm[-1]-cm[0])/args.bin_cm)))
@@ -251,6 +253,7 @@ def chrom_inputs(args):
         full_bin|=(edges[:-1]>=a-1e-9)&(edges[1:]<=b+1e-9)
     audit_rows=[]
     supported=0
+    role_disagreements=0
     with open(args.out+".origins.tsv","w") as f:
         emit(f,["child_id","parent_id","chrom","start_cm","end_cm","hap"])
         # The forward/backward and anchor-distance buffers scale with the
@@ -259,6 +262,12 @@ def chrom_inputs(args):
             batch=slice(offset,offset+256)
             state=origins_from_votes(votes[0,:,batch],votes[1,:,batch],step,
                                      args.max_anchor_cm,args.posterior,args.min_anchors)
+            if args.family_phased:
+                # Standalone duoHMM orders the typed father first and mother second.
+                # A contradictory supported interval is unresolved for signed IBD.
+                conflict=(state>=0) & (state!=np.asarray(expected_copies[batch])[None,:])
+                role_disagreements+=int(conflict.sum())
+                state[conflict]=-1
             supported+=int(np.count_nonzero(state>=0))
             for j,(kid,parent) in enumerate(parents[batch]):
                 s=state[:,j]
@@ -313,6 +322,7 @@ def chrom_inputs(args):
     with open(args.out+".qc.json","w") as f:
         json.dump(dict(chromosome=args.chrom,markers=nmarker,samples=len(sample),segments=nseg,
                        map_length_cm=sum(b-a for a,b in ranges),origin_edges=len(parents),
+                       family_phased=args.family_phased,conflicting_role_bins=role_disagreements,
                        supported_origin_bin_fraction=supported/(nbins*len(parents)) if len(parents) else None),f,indent=2)
 
 
@@ -331,6 +341,8 @@ def main():
     for k in ("ids","out","genotyped"):
         d.add_argument("--"+k,required=True)
     q=sp.add_parser("chromosome")
+    q.add_argument("--family-phased",action="store_true",
+                   help="Require anchors to agree with duoHMM paternal-first offspring orientation")
     for k in ("vcf","map","chrom","pedigree","ibd","out"):
         q.add_argument("--"+k,required=True)
     q.add_argument("--hbd",help="raw hap-IBD within-person .hbd.gz file")

@@ -178,5 +178,10 @@ The `All of Us v9 walkthrough
 <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
 contains progressively runnable commands, the release-shaped synthetic
 fixture, marker-level origin checks and a complete example from phased VCFs.
+The default runs standalone duoHMM on the observed parent--child edges before
+hap-IBD. Both segment calling and the supported origin labels use the same
+corrected VCF. The walkthrough includes a parent-masked calibration and the
+release-phase baseline. Siblings with no typed parent retain unlabelled
+sibling contrasts.
 The height outcome in the fixture checks program behavior and has too little
 information to support a biological estimate.

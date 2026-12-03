@@ -13,11 +13,20 @@ python -m pip install . google-cloud-bigquery
 snipar-rdr joint12 --help
 ```
 
-Install bcftools, PLINK 2, KING and Java and place the hap-IBD jar and the GRCh38 PLINK-format genetic map archive inside the workspace. You can set `BCFTOOLS`, `PLINK2`, `KING`, `JAVA`, `PYTHON` and `SNIPAR_RDR` to absolute executable paths. [hap-IBD](https://github.com/browning-lab/hap-ibd) · [Genetic maps](https://bochet.gcc.biostat.washington.edu/beagle/genetic_maps/) · [PLINK 2](https://www.cog-genomics.org/plink/2.0/) · [KING](https://www.kingrelatedness.com/)
+Install standalone duoHMM, bcftools, PLINK 2, KING and Java and place the hap-IBD jar and the GRCh38 PLINK-format genetic map archive inside the workspace. The default refines the released haplotypes with the verified pedigree before calling any segments. Build the standalone binary from the authors’ source on the Workbench VM, or point `DUOHMM` at an installed binary. The source revision below was used in the synthetic test. It requires a C++ compiler, Boost iostreams and program_options, zlib and make.
+
+```bash
+git clone https://github.com/jaredo/duohmm.git /tmp/rdr-duohmm
+git -C /tmp/rdr-duohmm checkout 95bd3958792aeaa43e9f301ead139e5691d7c165
+make -C /tmp/rdr-duohmm -j4
+export DUOHMM=/tmp/rdr-duohmm/bin/duohmm
+```
+
+You can set `BCFTOOLS`, `PLINK2`, `KING`, `JAVA`, `PYTHON` and `SNIPAR_RDR` to absolute executable paths. [hap-IBD](https://github.com/browning-lab/hap-ibd) · [Genetic maps](https://bochet.gcc.biostat.washington.edu/beagle/genetic_maps/) · [PLINK 2](https://www.cog-genomics.org/plink/2.0/) · [KING](https://www.kingrelatedness.com/)
 
 ## 2. Run the synthetic example
 
-The fixture generates phased VCFs, a minimal release layout and clinical rows. It exercises the same SNP extraction, KING inference, origin calling, IBD calling and final fit as the real-data commands. Choose new local output directories.
+The fixture generates phased VCFs, a minimal release layout and clinical rows. It exercises the same SNP extraction, KING inference, pedigree-aware phase correction, IBD calling and origin-supported scoring and final fit as the real-data commands. Choose new local output directories.
 
 ```bash
 export HAP_IBD_JAR=/workspace/resources/hap-ibd.jar
@@ -30,7 +39,9 @@ python examples/rdr_aou/check_fixture.py --fixture "$fixture" --run "$sample" \
   --out "$sample/validation.json"
 ```
 
-An end-to-end run on all 22 chromosomes recovered the typed-parent configuration for all 96 target offspring. The primary fit included 95 measured offspring and 47 measured sibling dyads. The fixture produced 15,459 IBD records and checked 1,026,164 held-out marker assignments for parental origin. Coverage was 98.7% and concordance among assigned markers was 100%. It completed all 12 jackknife deletions. The estimates themselves fluctuate widely in this small fixture. Synthetic clinical rows replace the live BigQuery query. To test the bounded pilot on the same fixture, run the wrapper again with `PILOT_MAX_PEOPLE=72 PILOT_SEED=20261203 JACKKNIFE_GROUPS=4` and a fresh output directory. The same checker verifies that every selected dependency component is intact.
+The 22-autosome fixture includes known parental transmissions and artificial changes of phase within chromosomes. The refined workflow recovered the typed-parent configuration for 96 target offspring and fitted the primary analysis to 95 measured children, including 47 measured sibling dyads and all 12 group deletions. Observed dosages are checked for every genotype at the export boundary. Synthetic clinical rows replace the live BigQuery query. With 144 genotyped people and 132,000 SNPs, all 19,008,000 diploid dosages were preserved. The released-phase and family-corrected runs returned 15,459 and 13,969 IBD segment records respectively. Mean absolute errors in realized relatedness fell from 0.000475 to 0.000421 for siblings and from 0.000491 to 0.000455 for cousins. In 16 separate physically masked trios across all autosomes, chromosome-wide copy assignments using a retained-parent anchor were correct on 87.1–87.2% of informative loci before correction and above 99.99% afterward. The local interval caller was already accurate at the sites it supported. Both workflows correctly assigned all 506,737 sites they called in common. The refined workflow called six additional sites incorrectly. These figures describe the programmed switch pattern on the synthetic marker panel. [End-to-end validation](family_phase_validation.json) · [Physically masked validation](masked_phase_validation.json)
+
+To test the bounded pilot on the same fixture, run the wrapper again with `PILOT_MAX_PEOPLE=72 PILOT_SEED=20261203 JACKKNIFE_GROUPS=4` and a fresh output directory. The same checker verifies that every selected dependency component is intact.
 
 ## 3. Run height in the workspace
 
@@ -61,7 +72,7 @@ The wrapper performs the following steps.
 
 1. Discover indexed phased VCF shards, array scaffold, ancestry and kinship records. Exclude flagged and issue-8 genomes. Use the first qualifying adult program height, age at measurement, recorded sex and ten ancestry PCs. Keep genotyped relatives who lack a measured outcome.
 2. Screen PC-Relate at kinship 0.15 and run KING on candidate families to distinguish full siblings and parent–offspring relationships. Orient parentage using age and sex. Build dependence blocks from kinship connections at 0.10. Inspect the family roster, counts by parental configuration and largest blocks.
-3. Extract fully called phased biallelic SNPs on the common scaffold. On each autosome run hap-IBD, including HBD, and orient supported offspring tracts using informative observed-parent/offspring markers. The defaults are 2 cM and 100 markers. Supply a common `CALLABLE_MASK` where appropriate. Join all chromosomes.
+3. Extract the fully called, phased, biallelic SNP scaffold. On each chromosome, run standalone duoHMM on the actual typed parent–child edges, starting from the v9 haplotypes. Run hap-IBD once on the resulting family-corrected VCF across all selected people, including HBD. Use the **same corrected VCF** to verify and label child-copy origin on supported intervals. The minimum IBD segment is 2 cM with 100 markers by default. Supply a common `CALLABLE_MASK` where appropriate, then join the chromosomes. A sibling-only family contributes diploid sibling IBD and unlabelled sibling contrasts. A putative missing parent never enters the pedigree phaser as an observed sample.
 4. Build `design.sqlite` and `diploid.npz` from the same mask and observed tracts. The former holds segregation and trio components. The latter supplies the covariance of all measured sibling differences, including different homes.
 5. Fit the nine-score diagnostic and the primary 12-component estimator. Read **row `joint12` in `height_joint12.estimates.tsv`**, including `h2`, `working_se` and `jackknife_se`. The QC JSON records component availability, weights, jackknife sizes and deleted-group estimates. The `joint` row is the 11-component predecessor. The `existing` row combines the available sibling and complete-trio moments and working likelihood scores.
 
@@ -79,7 +90,21 @@ If every participating nuclear family has a single genotyped offspring and only 
 
 ## 4. Check the measurements and uncertainty
 
-Inspect `joined/trio_origin_check.tsv` for both coverage and concordance among called markers. Repeat the check within ancestry, region of the map, marker density and tract-length strata. Verify the distribution of realized sibling IBD and the fraction of the mask with HBD and supported origins. To check whether a one-parent or sibling comparison retains a parental-relatedness component, mask parents in observed trios and compare the measured instrument with the known complete family.
+Standalone duoHMM models transmission along the two typed parental homologs and the phase of the child. The transmitted parental homolog may change at a crossover. A change of which stored child copy is maternal within a chromosome is a phase switch. The program uses the pedigree to correct phase, with paternal-first and maternal-second child copies when an edge is observed. The origin file records the **child copy** inherited from the typed parent. Signed IBD uses the sharing of that copy relative to the typed parent’s two copies. The analysis does not require a chromosome-wide label for a grandparent or an inferred genome for an absent parent. [duoHMM methods and software](https://mathgen.stats.ox.ac.uk/genetics_software/duohmm/duohmm.html) · [hap-IBD input and haplotype convention](https://github.com/browning-lab/hap-ibd)
+
+Inspect `shards/chr*/chr*.family_phase.json` for the number of typed edges, genotype checks, parent–child opposite homozygotes and trio Mendelian inconsistencies. A change in heterozygote order also includes whole-chromosome orientation and is **not** a switch-error count. The origin caller uses homozygous-parent/heterozygous-child anchors, smooths their evidence along the genetic map and omits unsupported bins and bins contradicting the pedigree-phased orientation. Its probability threshold is a working threshold. The full-trio `joined/trio_origin_check.tsv` now measures agreement after both parents were available to the phaser. For an independent test of the downstream family correction, physically remove one parent **before** duoHMM and reveal that parent only at evaluation sites. Report both coverage and concordance and stratify by ancestry, marker density and tract length. The original population-phasing inputs to a real v9 release may have used relatives, so this masks the additional pedigree step. Check both parental roles.
+
+The masked-phase command below compares order and switch errors with and without pedigree correction on identical informative loci. Its small disjoint-trio sample isolates the named edge at the refinement stage. The computed phase and IBD files are tied to the same VCF and copy ordering. For a full A/B pilot, rerun in fresh output directories with `FAMILY_PHASE=release` and the default `FAMILY_PHASE=duohmm`, keeping the starting SNP set, people and map fixed. Compare signed transmissions and their first-stage information, IBD lengths and fragmentation by relationship, as well as final estimates. The historical release-only path calls IBD on the released phase and labels origin afterward.
+
+```bash
+python examples/rdr_aou/check_masked_phase.py --run "$out" --max-trios 32 \
+  --scratch "$out/phase-audit-scratch" --bcftools "${BCFTOOLS:-bcftools}" \
+  --duohmm "${DUOHMM:-duohmm}" --out "$out/masked-phase.json"
+```
+
+The checker evaluates up to 32 disjoint trios by default. Set `--synthetic-fixture` when auditing the example, and use a new output JSON path for each run. Set `--chromosomes chr1 chr2` for a short pilot. This validation reads one chromosome into memory. Use a bounded pilot roster for a biobank audit and keep validation files inside the workspace.
+
+To check whether a one-parent or sibling comparison retains a parental-relatedness component, mask parents in observed trios and compare the measured instrument with the known complete family.
 
 ```bash
 for mode in sib duo trio; do
