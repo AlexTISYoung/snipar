@@ -1,0 +1,77 @@
+"""Estimate additive variance using observed Mendelian segregation in siblings, duos and trios."""
+import argparse
+import sys
+
+from snipar import rdr
+
+
+def main(argv=None):
+    argv=list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] in (["reml"],["reml-grm"],["reml-prepare"]):
+        from snipar import rdr_reml
+        return {"reml":rdr_reml.main,"reml-grm":rdr_reml.grm_main,"reml-prepare":rdr_reml.prepare_main}[argv[0]](argv[1:])
+    if argv[:1] in (["joint"], ["joint12"]):
+        from snipar.rdr_power.cli import main as likelihood_joint
+        return likelihood_joint(argv[1:], joint12=argv[0]=="joint12")
+    if argv[:1]==["mask-parents"]:
+        from snipar.rdr_mask import main as mask_parents
+        return mask_parents(argv[1:])
+    p=argparse.ArgumentParser(prog="snipar-rdr",description=__doc__)
+    commands=p.add_subparsers(dest="command",required=True)
+    d=commands.add_parser("design",help="build a phenotype-independent disk-backed cache of observed IBD moments")
+    for k in ("pedigree","genotyped","segments","mask","out"):
+        d.add_argument("--"+k,required=True)
+    d.add_argument("--hbd",help="observed within-person IBD tracts, complete on the same callable mask; enables self-adjusted sibling sum and difference")
+    d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
+    d.add_argument("--origin-policy",choices=("partial","fallback","strict"),default="partial")
+    d.add_argument("--tmpdir",help="disk for sorting normalized haplotype segments")
+    h=commands.add_parser("add-hbd",help="attach measured autozygosity and recompute sibling and complete-trio self-relatedness")
+    for k in ("design","hbd","segments","mask","out"):
+        h.add_argument("--"+k,required=True)
+    h.add_argument("--tmpdir")
+    f=commands.add_parser("fit",help="fit the joint sibling and across-family segregation estimator")
+    for k in ("design","phenotypes","out"):
+        f.add_argument("--"+k,required=True)
+    f.add_argument("--trait",default="y")
+    f.add_argument("--covariates",nargs="*",default=[])
+    which=f.add_mutually_exclusive_group()
+    which.add_argument("--cross-only",dest="include_within",action="store_false",help="report only the six across-family scores")
+    which.add_argument("--include-within",dest="include_within",action="store_true",help=argparse.SUPPRESS)
+    f.set_defaults(include_within=True)
+    f.add_argument("--strict-siblings",action="store_true",help="restrict sibling fits to locally coherent dyads as a measurement check")
+    f.add_argument("--trio-grms",help="external NPZ with complete-trio IDs and measured R,B,C matrices; optional for a version 0.3 cache")
+    f.add_argument("--weights",help="prespecified raw score coefficients in TSV columns component and coefficient")
+    f.add_argument("--ibd2",action="store_true",help="adjust the sibling moments for IBD2")
+    f.add_argument("--denominator",choices=("qr","q2"),default="qr",
+                   help="qr uses the IV first stage; q2 requires calibrated, complete segregation coverage")
+    f.add_argument("--min-first-stage-f",type=float,default=10.,
+                   help="omit weak signed derivatives from GMM; squared block-based signal-to-noise threshold")
+    commands.add_parser("joint12",help="combine all observed segregation scores with fitted across-home sibling-contrast REML")
+    commands.add_parser("joint",help="combine original sibling/RDR likelihood scores with mixed-family segregation")
+    commands.add_parser("reml",help="fit one observed family restricted likelihood with variance-component SEs")
+    commands.add_parser("reml-grm",help="construct observed diploid IBD and autozygosity for family REML")
+    commands.add_parser("reml-prepare",help="cache a joint REML design on a common phenotype mask")
+    commands.add_parser("mask-parents",help="audit segregation scores in parent-masked trios")
+    a=p.parse_args(argv)
+    if a.command=="design":
+        s=rdr.build_design(a)
+        print(f"Cached {s['people']} genotyped children and {s['cross_pairs']} informative cross-family child pairs.")
+    elif a.command=="add-hbd":
+        info=rdr.rdr_hbd.add_hbd(a)
+        print(f"Prepared self-adjusted additive predictor in {info['sib_pairs']} full-sibling dyads.")
+    else:
+        fits,_,qc=rdr.fit_files(a)
+        for v in fits:
+            se="unavailable" if v["se"] is None else f"{v['se']:.5g}"
+            print(f"{v['estimator']}   h2 {v['h2']:.6g}   SE {se}")
+        primary=qc.get("primary",qc["cross_primary"])
+        if primary:
+            print(f"Primary estimator: {primary}.")
+        if qc["cross_primary"] is None:
+            print("Cross-family slope is unidentified on this observed design.",file=sys.stderr)
+        elif qc["cross_primary"]=="cross_pooled":
+            print("Cross-family weights defaulted to prespecified pooling: "+qc["adaptive_status"]["cross"],file=sys.stderr)
+
+
+if __name__=="__main__":
+    main()

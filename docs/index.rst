@@ -38,6 +38,7 @@ commands to 22 autosomes for height and BMI.
    input files
    output files
    scripts
+   rdr
    family_ld
    family_ld_tutorial
    family_ld_biobank

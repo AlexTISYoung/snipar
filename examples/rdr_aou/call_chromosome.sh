@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Run on a Controlled Tier Workbench VM. See README.md for inputs.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+py="${PYTHON:-python}"
+bcf="${BCFTOOLS:-bcftools}"
+java="${JAVA:-java}"
+if [[ $# -ne 5 ]]; then
+  echo 'Usage: call_chromosome.sh MANIFEST CONTIG GENOTYPED.tsv FAMILIES.tsv SHARD_DIRECTORY' >&2
+  exit 2
+fi
+manifest="$1"; chrom="$2"; typed="$3"; pedigree="$4"; dest="$5"
+readarray_compat=$(awk -F '\t' -v c="$chrom" '$1==c {print; n++} END {if(n!=1)exit 1}' "$manifest")
+IFS=$'\t' read -r chr vcf map scaffold <<<"$readarray_compat"
+mkdir -p "$dest"
+if [[ -e "$dest/$chrom" ]]; then echo "Chromosome already published in this run directory" >&2; exit 1; fi
+tmp=$(mktemp -d "$dest/.$chrom.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+awk 'NR>1 {print $1}' "$typed" >"$tmp/ids"
+if [[ "$scaffold" == "map" ]]; then
+  # Appropriate for dense variant-based maps. Sparse recombination maps require a separate panel.
+  awk -v c="$chr" '$1==c {print $1"\t"$4}' "$map" >"$tmp/scaffold.tsv"
+  scaffold="$tmp/scaffold.tsv"
+fi
+# Restrict to the observed map support. A tab-delimited, 1-based two-column
+# SNP scaffold can be supplied for a sparse interpolation map.
+region=$(awk -v c="$chr" '$1==c {if(!n++)a=$4; b=$4} END {if(n<2)exit 1; print c":"a"-"b}' "$map")
+"$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf" |
+  "$bcf" view -q "${MIN_MAF:-0.01}:minor" -e 'F_MISSING>0' -Ou |
+  "$bcf" norm -d all -Oz -o "$tmp/$chrom.vcf.gz"
+"$bcf" index -t "$tmp/$chrom.vcf.gz"
+"$java" "-Xmx${JAVA_HEAP:-8g}" -jar "${HAP_IBD_JAR:?Set HAP_IBD_JAR}" \
+  "gt=$tmp/$chrom.vcf.gz" "map=$map" "out=$tmp/$chrom" "nthreads=${THREADS:-4}" \
+  "min-seed=${MIN_CM:-2}" "min-output=${MIN_CM:-2}" "min-markers=${MIN_MARKERS:-100}"
+mask_args=()
+if [[ -n "${CALLABLE_MASK:-}" ]]; then mask_args=(--callable-mask "$CALLABLE_MASK"); fi
+"$py" "$here/workbench_inputs.py" chromosome --vcf "$tmp/$chrom.vcf.gz" \
+  --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
+  --bcftools "$bcf" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
+# Publish only complete per-chromosome directories, never combine old/new shards.
+if [[ -e "$dest/$chrom" ]]; then echo "Output $dest/$chrom exists. Use a new run directory." >&2; exit 1; fi
+"$py" -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$tmp" "$dest/$chrom"
+trap - EXIT

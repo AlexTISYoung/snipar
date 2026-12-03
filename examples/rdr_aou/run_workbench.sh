@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run the complete height example in a controlled workspace, or set RUN_THROUGH=segments
+# for the genotype-only stages. All paths below can be absolute or relative to launch.
+set -euo pipefail
+if [[ $# != 3 ]]; then
+  echo 'Usage: run_workbench.sh MOUNTED_V9_RELEASE GRCh38_MAP.zip NEW_OUTPUT_DIRECTORY' >&2
+  exit 2
+fi
+aou="$(cd "$(dirname "$0")" && pwd)"
+release="$1"; mapzip="$2"; out="$3"
+py="${PYTHON:-python}"
+rdr="${SNIPAR_RDR:-snipar-rdr}"
+end="${RUN_THROUGH:-fit}"
+[[ "$end" == fit || "$end" == segments ]] || { echo "RUN_THROUGH must be fit or segments" >&2; exit 2; }
+[[ ! -e "$out" ]] || { echo "Choose a new output directory for this run" >&2; exit 2; }
+mkdir -p "$out/scratch"
+opts=(--release "$release" --map-zip "$mapzip" --out "$out/inputs" --pcs "${N_PCS:-10}")
+if [[ -n "${OMOP_ROWS:-}" ]]; then opts+=(--omop-rows "$OMOP_ROWS"); fi
+"$py" "$aou/v9_height.py" "${opts[@]}"
+kin="$release/wgs/short_read/snpindel/aux/relatedness/samples_relatedness.tsv"
+manifest="$out/inputs/manifest.tsv"
+bash "$aou/relationship_qc.sh" "$manifest" "$out/inputs/candidates.txt" "$out/king" "$kin"
+"$py" "$aou/workbench_inputs.py" pedigree --king "$out/king/relationships.kin0" \
+  --agesex "$out/inputs/agesex.tsv" --ids "$out/inputs/candidates.txt" --kinship "$kin" \
+  --out "$out/families.tsv" --genotyped "$out/genotyped.tsv"
+while IFS=$'\t' read -r chrom vcf map scaffold; do
+  [[ "$chrom" == chrom ]] && continue
+  bash "$aou/call_chromosome.sh" "$manifest" "$chrom" "$out/genotyped.tsv" "$out/families.tsv" "$out/shards"
+done < "$manifest"
+"$py" "$aou/join_chromosomes.py" --manifest "$manifest" --shards "$out/shards" --out "$out/joined"
+[[ "$end" == segments ]] && exit 0
+hbd="$out/joined/hbd.tsv.gz"
+[[ -f "$hbd" ]] || { echo "The joint12 common-mask analysis requires HBD output on every chromosome" >&2; exit 2; }
+"$rdr" design --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
+  --segments "$out/joined/segments.tsv.gz" --mask "$out/joined/mask.tsv" \
+  --origins "$out/joined/origins.tsv" --out "$out/design.sqlite"
+cov=(age male)
+for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
+"$rdr" fit --design "$out/design.sqlite" --phenotypes "$out/inputs/phenotypes.tsv" \
+  --trait y --covariates "${cov[@]}" --out "$out/height"
+"$rdr" reml-grm --genotyped "$out/genotyped.tsv" --segments "$out/joined/segments.tsv.gz" \
+  --mask "$out/joined/mask.tsv" --hbd "$hbd" --out "$out/diploid.npz"
+"$rdr" joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+  --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
+  --jackknife-groups "${JACKKNIFE_GROUPS:-12}" --out "$out/height_joint12"

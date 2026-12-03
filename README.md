@@ -107,6 +107,8 @@ Junming Guan, T Tan, SM Nehzati, M Bennett, P Turley, DJ Benjamin, [Alexander St
 
 ## Documentation
 
+The [family segregation guide](docs/rdr.rst) describes the 12-component IBD heritability estimator for observed siblings, duos and trios. The [All of Us v9 example](examples/rdr_aou/README.md) runs the estimator from phased VCFs and includes a synthetic release for testing.
+
 The [guide](docs/guide.rst) explains how to choose a family model. The [command reference](docs/scripts.rst) and [output file reference](docs/output%20files.rst) describe flags and file contents for this checkout.
 
 To build the HTML documentation locally, run these commands from the repository root in an environment with SNIPar installed.
