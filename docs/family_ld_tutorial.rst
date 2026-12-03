@@ -219,6 +219,20 @@ Set ``--tmpdir`` to a disk with sufficient capacity. Signed split caches add abo
 :math:`8 M B` bytes per chromosome for :math:`M` retained markers and :math:`B`
 probes.
 
+In a pilot with 36,000 simulated probands (50% isolated duos), the installed
+score command took 50.1 seconds for 8,192 SNPs and 181.4 seconds for 16,384
+SNPs. Both runs used phased one-bit BGEN, 256 probes, two threads and a
+16-GiB Apple M2 Pro. In one paired run at 16,384 SNPs, increasing
+``--probe-block`` from 32 to 128 reduced elapsed time to 71.0 seconds. The
+maximum change in LD scores was below :math:`2\times10^{-15}`. Extrapolating
+the original 32-probe-block slope over 2,048 to 16,384 SNPs to
+22 serial autosomes gives about 3.3 hours for one million input SNPs all
+retained for scoring. Slopes across adjacent pilot sizes gave 1.8–4.5 hours
+for the same workload. When a scale manifest selects a subset, the duo HMM
+still scans the source chromosome's biallelic loci before the manifest is
+applied. Projection uses the retained SNPs. Scratch-disk throughput and
+memory pressure can change the elapsed time at biobank scale.
+
 For a hardware-specific wall-time estimate, time the actual ``score`` command
 on a representative chromosome, with the planned genotype format, proband
 composition, probe count and BLAS thread allocation. The projection work
