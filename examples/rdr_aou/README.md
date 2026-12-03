@@ -73,6 +73,8 @@ snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
   --jackknife-groups 12 --out "$out/bmi_joint12"
 ```
 
+Read `joint12_no_raw_tt` alongside the primary mixed-family estimate when present. It reweights all of the other scores with the same pilot and returns its own uncertainty. This comparison is especially relevant when most complete-trio families have a single child.
+
 If every participating nuclear family has a single genotyped offspring and only duos and complete trios contribute, read `joint12_strategy` in the QC JSON. The primary `joint12` fit then combines duo–duo, duo–trio and adjusted trio RDR scores. `joint12_raw` shows the unrestricted scores and `joint12_four` also uses the partial RDR slope. Each row has its own working and grouped standard errors. A typed sibling with a missing phenotype still contributes to the genotype design. [Design-specific derivation and bias comparison](../../docs/rdr.rst)
 
 ## 4. Check the measurements and uncertainty

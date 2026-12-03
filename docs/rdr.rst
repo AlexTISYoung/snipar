@@ -63,6 +63,17 @@ The remaining regional bias of 0.173 on this one pedigree matters when
 choosing geographic covariates. Monte Carlo coverage and variance gains from
 the mixed-family experiment below apply to that recruitment design.
 
+In a mixed roster, the complete-trio stratum can still consist predominantly
+of singletons. When a raw trio–trio score and other scores are informative,
+``joint12_no_raw_tt`` provides a sensitivity analysis. It removes just the raw
+trio–trio transmission score, keeps the same pilot, and recomputes the weights,
+working SE and whole-block interval from all remaining terms, including the
+sibling-difference REML component when estimable. On the 9,518-offspring
+mixed roster, this sensitivity estimate retained 98.6–99.5% of the primary
+estimate's information across five architectures. The change in the mean was
+less than 0.0002 in every case. Compare these rows and their weights if the
+complete-trio families contain few measured siblings.
+
 Preparing two reusable genotype caches
 --------------------------------------
 

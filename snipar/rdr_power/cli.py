@@ -151,6 +151,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                                  if name in chosen | {"trio_rdr", "rdr_fisher"}]
         reduced_groups = {"joint12", "joint12_four"}
         strategy = "singleton_duos_and_adjusted_trios"
+    elif joint12 and "trio_trio" in labels and len(group["joint12"]) > 1:
+        group["joint12_no_raw_tt"] = [j for j in group["joint12"] if labels[j] != "trio_trio"]
     estimates={}
     pilots={}
     totals=(1-rho)**2*g[0]+2*rho*(1-rho)*g[1]+rho**2*g[2]
@@ -225,7 +227,12 @@ def main(argv=None, joint12=False):
             except (ValueError,LinAlgError) as err:
                 gaps.append(dict(group=int(group),reason=str(err)));continue
             for k in loo:
-                if k in reduced: loo[k].append(reduced[k]['h2'])
+                if k in reduced:
+                    loo[k].append(reduced[k]['h2'])
+                elif k == "joint12_no_raw_tt" and "joint12" in reduced and "trio_trio" not in reduced["joint12"]["weights"]:
+                    # This deletion removed the entire raw TT channel. Its
+                    # usual mixed-design estimate already omits that score.
+                    loo[k].append(reduced["joint12"]["h2"])
         qc['jackknife_groups']=len(groups);qc['jackknife_group_sizes']=np.bincount(jk).tolist()
         qc['jackknife_failures']=gaps
         if joint12:
