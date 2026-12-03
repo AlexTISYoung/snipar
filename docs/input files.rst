@@ -91,8 +91,9 @@ columns are ignored. For example, two records in a chromosome map might read
 The IBD code assigns positions between anchors by interpolation. Outside
 the map it extends the slope of the first or last interval to cover the
 input markers. This preserves flanking variants when they pass the usual
-genotype and IBD filters. To supply this map to the duoHMM used by
-observed-family PGS, use ``pgs.py --parent-origin-map chr_@.map``.
+genotype and IBD filters. To supply this map to the duoHMM for phased
+observed-only GWAS or family PGS, use ``--parent-origin-map chr_@.map``
+with ``gwas.py`` or ``pgs.py``.
 
 Pedigree 
 ---------

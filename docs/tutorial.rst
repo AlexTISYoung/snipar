@@ -273,33 +273,20 @@ phenotype because they also include indirect genetic effects and other confoundi
 Family-based GWAS without imputed parental genotypes
 ----------------------------------------------------
 
-For GWAS on observed genotypes, supply the pedigree directly. The default
-uses individuals with two genotyped parents or a genotyped sibling.
-
-    ``gwas.py phenotype.txt --out trios_sibs --bgen chr_@_trios_sibs --pedigree pedigree.txt --cpus 1``
-
-The example also contains the corresponding KING relationships and ages
-and sexes. Run the same analysis with these two files as the relationship
-source. SNIPar uses full-sibling and parent–offspring pairs to reconstruct
-the pedigree. Phenotype and genotype IDs refer to the same individuals in
-both runs; the generated family labels can differ.
+For observed-only GWAS, supply a pedigree or KING relationships with ages
+and sexes. With consistently phased VCF or BGEN on every selected chromosome,
+the default robust estimator also includes offspring whose only genotyped
+relative is a parent. Run this example directly after unpacking the data.
 
 .. code-block:: sh
 
-   gwas.py phenotype.txt --out king_trios_@ --bgen chr_@_trios_sibs \
-       --king king.kin0 --agesex agesex.txt --cpus 1
-
-To include offspring whose only genotyped first-degree relative is a
-parent, use the phased VCF and request the robust estimator. This command
-can run immediately after unpacking the example data.
-
-.. code-block:: sh
-
-   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
        --parent-origin-map genetic_map.txt --out observed_@
 
 For phased BGEN, replace ``--vcf chr_1.vcf.gz`` with ``--bgen chr_@``.
-You can also substitute the KING and age/sex inputs above for the pedigree.
+You can also substitute ``--king king.kin0 --agesex agesex.txt`` for the pedigree.
+Adding ``--robust`` explicitly requests the same estimates and requires
+phased genotypes on every selected chromosome. The genetic map is optional.
 Offspring with two typed parents enter the trio regression. In one-parent
 sibships, duoHMM identifies the allele from the typed parent. The joint
 regression also uses the difference between each child's other allele and
@@ -330,6 +317,22 @@ finite estimates at all 1,000 SNPs. Their allele-aligned DGEs correlated
 at 0.945. Mean SNP standard errors were 0.02293 for the observed-only
 joint estimator and 0.02285 with imputation. Both files report the effect
 of ``A1``.
+
+To reproduce the trio and sibling-difference design on the tutorial subset,
+use ``--trios-sibs``. This design is the default for unphased input.
+
+    ``gwas.py phenotype.txt --out trios_sibs --bgen chr_@_trios_sibs --pedigree pedigree.txt --trios-sibs --cpus 1``
+
+The example also contains the corresponding KING relationships and ages
+and sexes. Run the same analysis with these two files as the relationship
+source. SNIPar uses full-sibling and parent–offspring pairs to reconstruct
+the pedigree. Phenotype and genotype IDs refer to the same individuals in
+both runs; the generated family labels can differ.
+
+.. code-block:: sh
+
+   gwas.py phenotype.txt --out king_trios_@ --bgen chr_@_trios_sibs \
+       --king king.kin0 --agesex agesex.txt --trios-sibs --cpus 1
 
 Two further options are available for observed genotypes:
 

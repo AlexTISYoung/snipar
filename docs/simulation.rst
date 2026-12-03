@@ -93,11 +93,11 @@ direct genetic effects is substantially larger from the trio design than the sib
 Note that both designs use the same number of phenotype observations in a generalized least-squares regression, but the trio design uses more information from the parents.
 In this simulation, the effective sample size from the trio design should be about 45% larger than for the sib-differences design.
 
-By default, the :ref:`gwas.py <gwas.py>` script will perform a meta-analysis of samples with genotyped siblings but without both parents genotyped —
-using the sib-difference estimator — and samples with both parents genotyped — using the trio design — when
-imputed parental genotypes are not provided. This should achieve something close to optimal power for family-GWAS
-without imputed parental genotypes. However, improved power can be achieved by using designs that take advantage of
-imputed parental genotypes. 
+With these unphased BED files, observed-only GWAS uses the trio design for
+offspring with both parents genotyped and the sibling-difference design for
+the remaining genotyped sibships. It combines the estimates when both
+designs are available. The same analysis can be requested on phased data
+using ``--trios-sibs``.
 
 Inferring IBD between siblings
 ------------------------------
@@ -188,13 +188,15 @@ Checking a phased robust GWAS against simulated effects
 
 The bundled simulated chromosome has phased genotypes, a quantitative
 phenotype and known SNP effects. From a fresh directory, run the following
-commands to compare the observed-only robust estimate with the true DGE.
+commands to compare the default observed-only estimate with the true DGE.
+Phased VCF or BGEN on all selected chromosomes automatically selects the
+robust family model when you omit ``--imp``.
 
 .. code-block:: sh
 
    snipar_example_data.py --dest phased_example
    cd phased_example
-   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
        --parent-origin-map genetic_map.txt --out observed_@
    python estimate_sim_effects.py observed_1.sumstats.hdf5 phenotype.effects.txt
 
@@ -206,9 +208,9 @@ people, genotype file, map and phenotype and repeat the fit.
 
 .. code-block:: sh
 
-   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
        --map genetic_map.txt --no-sibling-transmissions --out sibling_only_@
-   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+   gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
        --map genetic_map.txt --sibling-transmission-model overlap --out overlap_@
 
 For each shared SNP, compare ``direct_Beta`` to the simulated effect and

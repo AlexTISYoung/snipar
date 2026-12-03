@@ -10,6 +10,8 @@ haplotypes and export them.
 
 For GWAS or polygenic scoring directly from observed relatives, supply either
 a pedigree or :ref:`KING relationships with ages and sexes <observed_king_input>`.
+The :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>` uses the
+default joint transmission model for one-parent sibships on phased genotypes.
 The :ref:`observed-only PGS walkthrough <tutorial_observed_pgs>` shows how the
 default direct-effect estimate uses different family members when the same
 genotypes are supplied as unphased BED or phased VCF.

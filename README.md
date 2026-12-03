@@ -37,14 +37,14 @@ The first analysis detects phase, uses duoHMM when a parent is genotyped, and in
 
 [![SNIPar workflow through sibling IBD, parental imputation, family GWAS and PGS. Observed-only analyses accept a pedigree or KING relationships with age and sex.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
 
-For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. With phased VCF or BGEN, `gwas.py --robust` uses trios, siblings and parent–offspring duos. In one-parent sibships it jointly uses transmission from the typed parent and differences between siblings in the alleles inherited from the untyped parent. This analysis runs directly on observed genotypes.
+For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. When all selected chromosomes have phased VCF or BGEN genotypes and you omit `--imp`, `gwas.py` defaults to the robust direct-effect estimator. It uses trios, siblings and parent–offspring duos. In one-parent sibships it jointly fits transmission from the typed parent and differences between siblings in the alleles inherited from the untyped parent.
 
 ```sh
-gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt --robust \
+gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
     --parent-origin-map genetic_map.txt --out observed_@
 ```
 
-For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)
+For unphased observed genotypes, GWAS defaults to combining trio and sibling-difference estimates. To request that design on phased data, use `--trios-sibs`. For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)
 
 | To do this | Use |
 | --- | --- |

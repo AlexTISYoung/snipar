@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 from contextlib import ExitStack
+from shutil import copyfile
 
 import h5py
 import numpy as np
@@ -158,11 +159,13 @@ def dense_oracle(cohort, designs, use_grm=False, model='joint'):
     return np.dot(precision, effects) / precision.sum(), 1 / precision.sum()
 
 
-def run_gwas(cohort, output, flag, source, extra=(), use_grm=False):
+def run_gwas(cohort, output, flag, source, extra=(), use_grm=False, robust=True):
     variance = ['--grm', str(cohort.grm), '--vc_list', '.7', '.4', '.6'] if use_grm else [
         '--vc_list', '.4', '.6']
     args = [str(cohort.phen), flag, str(source), '--pedigree', str(cohort.ped),
-            '--covar', str(cohort.covar), '--robust', *variance, '--threads', '1', '--out', str(output), *extra]
+            '--covar', str(cohort.covar), *variance, '--threads', '1', '--out', str(output), *extra]
+    if robust:
+        args.append('--robust')
     gwas.main(gwas.parser.parse_args(args))
     with h5py.File(str(output) + '.sumstats.hdf5') as result:
         bim = result['bim'].asstr()[:]
@@ -178,7 +181,7 @@ def test_each_design_matches_known_transmission_gls(cohort, tmp_path, design):
     keep = tmp_path / 'keep'
     keep.write_text(''.join(r[2] + '\n' for r in cohort.rows if r[0] == design))
     observed, _ = run_gwas(cohort, tmp_path / 'out', '--bgen', cohort.bgen,
-                           ['--keep', str(keep), '--batch_size', '7'])
+                           ['--keep', str(keep), '--batch_size', '7'], robust=False)
     np.testing.assert_allclose(observed, dense_oracle(cohort, [design]), rtol=3e-6, atol=1e-7)
 
 
@@ -202,30 +205,59 @@ def test_observed_robust_null_and_association_are_invariant_to_covariate_units(c
 @pytest.mark.parametrize('use_grm', [False, True])
 def test_mixed_design_meta_and_source_agreement(cohort, tmp_path, use_grm):
     expected = dense_oracle(cohort, GROUPS, use_grm)
-    sources = [('--bgen', cohort.bgen, '7', '1'), ('--vcf', cohort.vcf, '13', '2')]
+    genetic_map = tmp_path / 'map'
+    genetic_map.write_text('pposition gposition\n1000 0\n1350 0.00035\n')
+    sources = [('--bgen', cohort.bgen, '7', '1', False), ('--vcf', cohort.vcf, '13', '2', False),
+               ('--bgen', cohort.bgen, '7', '1', True)]
     outputs = []
-    for flag, source, batch, cpus in sources:
-        observed, tables = run_gwas(cohort, tmp_path / flag[2:], flag, source,
-                                    ['--batch_size', batch, '--cpus', cpus], use_grm=use_grm)
+    for flag, source, batch, cpus, robust in sources:
+        observed, tables = run_gwas(cohort, tmp_path / f'{flag[2:]}{robust}', flag, source,
+                                    ['--batch_size', batch, '--cpus', cpus, '--map', str(genetic_map)],
+                                    use_grm=use_grm, robust=robust)
         np.testing.assert_allclose(observed, expected, rtol=3e-6, atol=1e-7)
         outputs.append(tables)
-    np.testing.assert_allclose(*outputs, equal_nan=True)
+    for output in outputs[1:]:
+        np.testing.assert_allclose(output, outputs[0], equal_nan=True)
 
 
 @pytest.mark.parametrize('model,options', [('overlap', ['--sibling-transmission-model', 'overlap']),
                                            ('sibling', ['--no-sibling-transmissions'])])
 def test_alternative_one_parent_sibship_models(cohort, tmp_path, model, options):
-    fitted, _ = run_gwas(cohort, tmp_path / model, '--bgen', cohort.bgen, options)
+    fitted, _ = run_gwas(cohort, tmp_path / model, '--bgen', cohort.bgen, options, robust=False)
     np.testing.assert_allclose(fitted, dense_oracle(cohort, GROUPS, model=model), rtol=3e-6, atol=1e-7)
 
 
-def test_unphased_inputs_need_imputation(cohort, tmp_path):
+def test_unphased_default_matches_bed_and_rejects_explicit_observed_robust(cohort, tmp_path):
     vcf = tmp_path / 'unphased.vcf'
     vcf.write_text(cohort.vcf.read_text().replace('|', '/'))
     bed = convert_vcf(vcf, tmp_path / 'bed').bed
+    tables = []
     for flag, source in [('--bed', bed), ('--vcf', vcf)]:
         with pytest.raises(ValueError, match=r'(?i)phas|imput'):
             run_gwas(cohort, tmp_path / 'result', flag, source)
+        _, table = run_gwas(cohort, tmp_path / flag[2:], flag, source, robust=False)
+        tables.append(table)
+    assert np.isfinite(tables[0][0]).any()
+    np.testing.assert_allclose(*tables, equal_nan=True)
+
+
+def test_vcf_with_disconnected_phase_sets_uses_trios_and_siblings(cohort, tmp_path):
+    vcf = tmp_path / 'blocks.vcf'
+    with cohort.vcf.open() as src, vcf.open('w') as dst:
+        for line in src:
+            if line.startswith('#'):
+                if line.startswith('#CHROM'):
+                    dst.write('##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">\n')
+                dst.write(line)
+                continue
+            fields = line.rstrip().split('\t')
+            block = '1000' if int(fields[1]) < 1170 else '1170'
+            fields[8] = 'GT:PS'
+            fields[9:] = [gt + ':' + block for gt in fields[9:]]
+            dst.write('\t'.join(fields) + '\n')
+    _, auto = run_gwas(cohort, tmp_path / 'auto', '--vcf', vcf, robust=False)
+    _, expected = run_gwas(cohort, tmp_path / 'chosen', '--vcf', vcf, ['--trios-sibs'], robust=False)
+    np.testing.assert_array_equal(auto, expected)
 
 
 def test_missing_bgen_chromosome_uses_input_pattern_or_single_requested_chromosome(cohort, tmp_path):
@@ -254,16 +286,64 @@ def test_missing_bgen_chromosome_uses_input_pattern_or_single_requested_chromoso
         gwas.main(gwas.parser.parse_args([*base, '--bgen', str(bgen.with_suffix('')), '--out', str(tmp_path / 'out')]))
 
 
-def test_unphased_bgen_needs_imputation(cohort, tmp_path):
+def write_bgen_with_unphased_variants(cohort, prefix, *, unphased_marker=None, chrom='1'):
     bgen = pytest.importorskip('bgen')
     from snipar.utilities import open_bgen
 
     with open_bgen(cohort.bgen + '.bgen') as original:
         ids = list(original.samples)
+        phased_calls = original.read()
+        with bgen.BgenWriter(prefix.with_suffix('.bgen'), len(ids), ids, compression='zlib', layout=2) as writer:
+            for m, sid in enumerate(original.rsids):
+                phased = unphased_marker is not None and m != unphased_marker
+                p = phased_calls[:, m, :]
+                if not phased:
+                    aa = p[:, 0] * p[:, 2]
+                    ab = p[:, 0] * p[:, 3] + p[:, 1] * p[:, 2]
+                    bb = p[:, 1] * p[:, 3]
+                    p = np.column_stack((aa, ab, bb))
+                writer.add_variant(sid, sid, chrom, original.positions[m], ['A', 'G'], p,
+                                   ploidy=2, phased=phased, bit_depth=8)
+
+
+@pytest.mark.parametrize('unphased', [None, 1, 2], ids=['all-unphased', 'mixed-at-spot-check', 'mixed-between-checks'])
+def test_unphased_and_mixed_bgen_default_to_dosage(cohort, tmp_path, unphased):
     prefix = tmp_path / 'unphased'
-    with bgen.BgenWriter(prefix.with_suffix('.bgen'), len(ids), ids, compression='zlib', layout=2) as writer:
-        probabilities = np.tile([[0., 1., 0.]], (len(ids), 1))
-        writer.add_variant('v1', 'v1', '1', 100, ['A', 'G'], probabilities,
-                           ploidy=2, phased=False, bit_depth=8)
+    write_bgen_with_unphased_variants(cohort, prefix, unphased_marker=unphased)
     with pytest.raises(ValueError, match=r'(?i)requires phased'):
-        run_gwas(cohort, tmp_path / 'result', '--bgen', prefix)
+        run_gwas(cohort, tmp_path / 'strict', '--bgen', prefix)
+    _, auto = run_gwas(cohort, tmp_path / 'auto', '--bgen', prefix, robust=False)
+    bed = convert_vcf(cohort.vcf, tmp_path / 'bed').bed
+    _, dosage = run_gwas(cohort, tmp_path / 'dosage', '--bed', bed, robust=False)
+    np.testing.assert_allclose(auto, dosage, rtol=2e-6, atol=1e-8, equal_nan=True)
+
+
+def test_bgen_phase_default_is_shared_across_selected_chromosomes(cohort, tmp_path):
+    copyfile(cohort.bgen + '.bgen', tmp_path / 'study_1.bgen')
+    write_bgen_with_unphased_variants(cohort, tmp_path / 'study_2', chrom='2')
+    args = [str(cohort.phen), '--pedigree', str(cohort.ped), '--bgen', str(tmp_path / 'study_@'),
+            '--covar', str(cohort.covar), '--vc_list', '.4', '.6', '--threads', '1']
+    for flag in ([], ['--trios-sibs']):
+        name = 'dosage' if flag else 'auto'
+        gwas.main(gwas.parser.parse_args([*args, *flag, '--chr_range', '1-2', '--out', str(tmp_path / name)]))
+    for chromosome in (1, 2):
+        with (h5py.File(tmp_path / f'auto_chr_{chromosome}.sumstats.hdf5') as auto,
+              h5py.File(tmp_path / f'dosage_chr_{chromosome}.sumstats.hdf5') as expected):
+            np.testing.assert_array_equal(auto['estimate'][:], expected['estimate'][:])
+            np.testing.assert_array_equal(auto['estimate_ses'][:], expected['estimate_ses'][:])
+    gwas.main(gwas.parser.parse_args([*args, '--chr_range', '1', '--out', str(tmp_path / 'selected')]))
+    with h5py.File(tmp_path / 'selected_chr_1.sumstats.hdf5') as selected:
+        i, = np.flatnonzero(selected['bim'].asstr()[:, 1] == f'm{MARKER}')
+        np.testing.assert_allclose(-selected['estimate'][i, 0], dense_oracle(cohort, GROUPS)[0], rtol=3e-6)
+
+
+def test_filtered_unphased_bgen_variant_does_not_disable_joint_default(cohort, tmp_path):
+    mixed = tmp_path / 'mixed'
+    write_bgen_with_unphased_variants(cohort, mixed, unphased_marker=2)
+    quality = write_table(tmp_path / 'quality.tsv', 'ID INFO', [
+        (f'm{i}', 0.5 if i == 2 else 1.0) for i in range(36)])
+    options = ['--bgen-quality', str(quality)]
+    focal, auto = run_gwas(cohort, tmp_path / 'auto', '--bgen', mixed, options, robust=False)
+    _, expected = run_gwas(cohort, tmp_path / 'expected', '--bgen', cohort.bgen, options)
+    np.testing.assert_allclose(focal, dense_oracle(cohort, GROUPS), rtol=3e-6, atol=1e-7)
+    np.testing.assert_array_equal(auto, expected)

@@ -51,6 +51,9 @@ a consistent phase frame for each sample and chromosome. Imputation switches
 to the unphased algorithm for unphased heterozygotes or when phase sets
 differ within a sample and chromosome. The IBD flag ``--phased-ibd`` requires
 consistent phase and ``--unphased-ibd`` uses the dosage model.
+Observed-only ``gwas.py`` selects the robust direct-effect estimator when
+all selected chromosomes supply consistently phased genotypes. Otherwise
+its default combines trio estimates with sibling differences.
 Observed-only ``pgs.py`` uses consistently phased calls for its transmission
 designs and otherwise uses the unphased family designs.
 ``simulate.py`` requires phased founder haplotypes and accepts phased VCF
@@ -378,18 +381,23 @@ See the :ref:`relationship file formats <observed_king_input>`. When using
 parental genotypes to the complete-parent analysis cohort. A singleton
 with one available parent needs an imputation for the other parent to
 enter this model. ``--sib_diff`` requests sibling differences.
-With phased VCF or BGEN and no ``--imp``, ``--robust`` fits trios,
-siblings and isolated parent–offspring duos. By default, one-parent sibships
+With phased VCF or BGEN across all selected chromosomes and no ``--imp``,
+GWAS defaults to a robust analysis of trios, siblings and isolated
+parent–offspring duos. An explicit ``--robust`` requests the same fit
+and requires phased observed genotypes. By default, one-parent sibships
 use a joint regression combining transmission from the typed parent with
 sibling differences in alleles inherited from the untyped parent.
 ``--sibling-transmission-model overlap`` fits the two existing contrasts
 separately and accounts for their covariance. ``--no-sibling-transmissions``
 uses the ordinary sibling contrast alone in those families. The optional
-``--parent-origin-map`` supplies the genetic map for the duos.
+``--parent-origin-map`` (also ``--map``) supplies the genetic map for
+parent–offspring transmissions. Use ``--trios-sibs`` to restrict the analysis
+to trios and sibling differences. This is the observed-only default for
+unphased data or a mix of phased and unphased chromosomes.
 See the :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>`.
 With ``--robust --imp`` the script reads hard allele counts alongside the
 hard-state parental estimate in the imputation file. Choose at most one of
-``--sib_diff``, ``--robust``, and ``--impute_unrel``. These designs
+``--sib_diff``, ``--robust``, ``--trios-sibs``, and ``--impute_unrel``. These designs
 cannot be combined with ``--fit_sib``.
 
 gts_matrix.py

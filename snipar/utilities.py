@@ -135,19 +135,16 @@ def read_oxford_sample(filename):
 
 
 def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
-    """Use bgen-reader's alternate index path when the adjacent index cannot be written."""
+    """Open an appropriate bgen-reader index, using the cache for read-only inputs."""
     import bgen_reader
     from bgen_reader._environment import BGEN_READER_CACHE_HOME
 
     source = Path(filename).resolve()
-    suffix = '.complex.metadata2.mmm' if allow_complex else '.metadata2.mmm'
-    if lazy:
-        suffix = '.metafile'
 
-    def read(index):
+    def read(index, complex_index):
         if lazy:
             return bgen_reader.read_bgen(source, metafile_filepath=index, verbose=verbose)
-        return bgen_reader.open_bgen(source, metadata_filepath=index, allow_complex=allow_complex, verbose=verbose)
+        return bgen_reader.open_bgen(source, metadata_filepath=index, allow_complex=complex_index, verbose=verbose)
 
     stat = source.stat()
 
@@ -168,10 +165,10 @@ def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
             traceback = traceback.tb_next
         return False
 
-    def open_at(index):
+    def open_at(index, complex_index=False):
         if current(index):
             try:
-                return read(index)
+                return read(index, complex_index)
             except FileNotFoundError:
                 pass
             except Exception as error:
@@ -184,7 +181,7 @@ def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
             if lazy:
                 bgen_reader.create_metafile(source, temporary, verbose=verbose)
             else:
-                read(temporary).close()
+                read(temporary, complex_index).close()
             if temporary.stat().st_mtime_ns < stat.st_mtime_ns:
                 os.utime(temporary, ns=(stat.st_mtime_ns, stat.st_mtime_ns))
             try:
@@ -194,7 +191,7 @@ def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
                 if not current(index):
                     raise
                 try:
-                    return read(index)
+                    return read(index, complex_index)
                 except Exception:
                     raise error
         if lazy:
@@ -203,10 +200,26 @@ def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
             for module in (_genotype, _metafile):
                 with module.lock:
                     module.cache.clear()
-        return read(index)
+        return read(index, complex_index)
+
+    def open_index(prefix):
+        if lazy:
+            return open_at(prefix.with_name(prefix.name + '.metafile'))
+        complex_path = prefix.with_name(prefix.name + '.complex.metadata2.mmm')
+        if allow_complex or current(complex_path):
+            return open_at(complex_path, complex_index=True)
+        try:
+            return open_at(prefix.with_name(prefix.name + '.metadata2.mmm'))
+        except ValueError as error:
+            # bgen-reader explicitly rejects a simple index when the sampled
+            # phase flags or numbers of probability states differ. Preserve
+            # other input/index errors and publish the complex index once.
+            if str(error) != 'allow_complex is False but a spot check shows that file is complex':
+                raise
+        return open_at(complex_path, complex_index=True)
 
     try:
-        return open_at(source.with_name(source.name + suffix))
+        return open_index(source)
     except OSError as error:
         if error.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise
@@ -215,7 +228,7 @@ def _legacy_bgen(filename, *, lazy=False, allow_complex=False, verbose=False):
     # mapped index. Full paths distinguish identically named chromosomes.
     identity = os.fsencode(source) + f'\0{stat.st_size}:{stat.st_mtime_ns}'.encode()
     key = hashlib.sha256(identity).hexdigest()
-    return open_at(BGEN_READER_CACHE_HOME.resolve() / 'metafile' / (key + suffix))
+    return open_index(BGEN_READER_CACHE_HOME.resolve() / 'metafile' / key)
 
 
 def _checked_bgen_sample(filename, nsamples):

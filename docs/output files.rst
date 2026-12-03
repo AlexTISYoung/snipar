@@ -362,8 +362,8 @@ For a model with proband, maternal and paternal genotypes the columns include
 
 Parental-effect columns are present when the GWAS model estimates them.
 Sibling-difference and robust GWAS report the direct effect only.
-In an observed-only phased robust GWAS, ``direct_Beta`` and ``direct_SE``
-combine the informative family regressions at that SNP. In a one-parent
+For the default GWAS with phased observed genotypes, ``direct_Beta`` and
+``direct_SE`` combine the informative family regressions at that SNP. In a one-parent
 sibship the joint regression estimates one DGE shared by the two parental
 sides. ``direct_N`` is an effective sample size derived from the standard
 error. The chromosome log gives the number of offspring assigned to each

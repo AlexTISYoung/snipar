@@ -29,12 +29,16 @@ separately to each selected cohort. Starting in the bundled
 
 .. code-block:: sh
 
-   gwas.py phenotype.txt --bgen chr_1 --pedigree pedigree.txt --robust \
+   gwas.py phenotype.txt --bgen chr_1 --pedigree pedigree.txt \
        --map genetic_map.txt --threads 2 --cpus 1 --out observed
    family.py --bgen chr_@ --chr_range 1 --pedigree pedigree.txt --impute \
        --map genetic_map.txt --threads 2 --out family_@
    gwas.py phenotype.txt --bgen chr_1 --imp family_1 --robust \
        --threads 2 --cpus 1 --out imputed
+
+The first command uses the joint robust model by default with phased input
+and no imputation file. Adding ``--robust`` gives the same estimates. With
+an imputation file, the final command explicitly requests the robust estimator.
 
 The benchmark matches variant IDs and effect alleles to ``chr_1.bim`` before
 comparing estimated direct effects with the first column of

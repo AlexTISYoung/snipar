@@ -76,8 +76,8 @@ Workflow
    :width: 100%
 
    SNIPar family analysis workflow. Follow the dashed arrow to analyze observed
-   families directly. On this route, phased GWAS supports ``--robust``,
-   and quantitative PGS uses robust family designs by default. The imputation route saves IBD segments and posterior
+   families directly. On this route, phased GWAS defaults to robust family
+   contrasts, as does quantitative PGS. The imputation route saves IBD segments and posterior
    probabilities when siblings are available. On phased data with a genotyped
    parent, ``--parent-origin-out`` exports the child's ordered haplotypes for
    reuse with ``pgs.py --parent-origin``.
@@ -203,10 +203,17 @@ This script estimates direct genetic effects and (when using designs with observ
 The phenotype specified in the :ref:`phenotype file <phenotype>`. (If multiple phenotypes are present in the :ref:`phenotype file <phenotype>`,
 the phenotype to analyse can be specified by its column name using the '--phen' argument and by its column index using the '--phen_index' argument, where '--phen_index 1' corresponds to the first phenotype.)
 
-If imputed parental genotypes are not provided, the default behaviour of the :ref:`gwas.py <gwas.py>` is to perform a meta-analysis of samples with genotyped siblings but without both parents genotyped —
-using the sib-difference estimator — and samples with both parents genotyped — using the trio design.
+Without an imputation file, the genotype phase determines the default GWAS.
+When all selected inputs are consistently phased VCF or BGEN, GWAS estimates
+the direct effect using trios, siblings and parent–offspring duos. It fits
+parent-specific contrasts jointly in one-parent sibships. With BED, unphased
+genotypes, or a mix of phased and unphased chromosomes, GWAS combines
+trio estimates with sibling-difference estimates across all selected
+chromosomes. Use ``--trios-sibs`` to request this latter design explicitly
+on phased data. An explicit ``--robust`` requests the transmission model
+and requires phased inputs throughout an observed-only analysis.
 
-When imputed parental genotypes are provided, the default behaviour of the :ref:`gwas.py <gwas.py>` the script performs a regression of an individual's phenotype onto their genotype,
+When imputed parental genotypes are provided, the default GWAS regresses an individual's phenotype onto their genotype,
 their (imputed/observed) father's genotype, and their (imputed/observed) mother's genotype. This estimates
 the direct genetic effect of the variant, and the paternal and maternal non-transmitted coefficients (NTCs). See
 `Young et al. 2022 <https://www.nature.com/articles/s41588-022-01085-0>`_ for more details. 

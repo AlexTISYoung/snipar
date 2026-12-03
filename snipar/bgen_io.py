@@ -33,7 +33,14 @@ class BgenFile:
 
     @cached_property
     def ids(self):
-        return np.asarray(self._reader.varids())
+        try:
+            return np.asarray(self._reader.varids())
+        except ValueError as error:
+            if str(error) != "can't load varids when using an index file":
+                raise
+        # A bgenix index has rsIDs but omits the primary SNPIDs. Read those
+        # identifiers from the variant headers in the index's record order.
+        return np.asarray([self._reader[i].varid for i in range(len(self._reader))])
 
     @cached_property
     def rsids(self):
@@ -69,6 +76,10 @@ class BgenFile:
 
     def is_phased(self, index):
         return self._reader[int(index)].is_phased
+
+    @property
+    def nvariants(self):
+        return len(self._reader)
 
     @contextmanager
     def _packed_subset(self, samples, sample_count):

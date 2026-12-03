@@ -3,8 +3,8 @@
 
 Minimally: the script requires observed genotypes on phenotyped individuals along with a phenotype file.
 Without imputed parental genotypes, provide a pedigree or a KING kinship file with ages and sexes.
-The default analysis uses genotyped siblings and trios.
-With phased BGEN or VCF, --robust also uses transmissions from a genotyped parent, including in one-parent sibships.
+Without --imp, phased BGEN and VCF use trios, siblings and parent–offspring transmissions by default.
+One-parent sibships use the joint parent-specific regression. Unphased inputs use the trio and sibling estimator.
 
 **Usage**
 
@@ -37,18 +37,21 @@ parser.add_argument('--grm', type=str, help='Path to GRM file giving pairwise re
 parser.add_argument('--grmgz', type=str, help='Path to GRM in GCTA grm.gz format (without .grm.gz suffix). Assumes .grm.id file with same root path also available.', default=None)
 parser.add_argument('--sparse_thresh', type=float, help='Threshold of GRM sparsity — elements below this value are set to zero', default=0.05)
 parser.add_argument('--impute_unrel', action='store_true', default=False, help='Whether to include unrelated individuals and impute their parental genotypes linearly or not. See Unified estimator in Guan et al.')
-parser.add_argument('--robust', action='store_true', help='Estimate direct effects from family contrasts. '
-                    'Supply phased BGEN or VCF and a pedigree or KING relationships for an observed-only '
-                    'analysis of trios, siblings and parent–offspring duos, or supply --imp for the imputed estimator.')
+observed_models = parser.add_mutually_exclusive_group()
+observed_models.add_argument('--robust', action='store_true', help='Estimate direct effects from family contrasts. '
+                    'This is the default for consistently phased observed genotypes without --imp. With --imp, '
+                    'select the imputation-based robust estimator.')
+observed_models.add_argument('--trios-sibs', action='store_true', help='Use the observed trio and sibling '
+                    'estimator even on phased input. This is the default for unphased input without --imp.')
 parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
                     help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
-                         'observed-only --robust GWAS. Use @ for chromosome numbers.')
+                         'phased observed-only GWAS. Use @ for chromosome numbers.')
 sib_transmission_options = parser.add_mutually_exclusive_group()
 sib_transmission_options.add_argument('--no-sibling-transmissions', action='store_true',
-                    help='Use only the sibling contrast in one-parent sibships in observed-only --robust GWAS. '
+                    help='Use only the sibling contrast in one-parent sibships in phased observed-only GWAS. '
                          'Isolated parent–offspring duos use transmissions in both modes.')
 sib_transmission_options.add_argument('--sibling-transmission-model', choices=('joint', 'overlap'),
-                    help='Observed-only --robust model for one-parent sibships. The default (joint) fits '
+                    help='Phased observed-only model for one-parent sibships. The default (joint) fits '
                          'transmission from the typed parent and within-sibship differences on the other '
                          'parental side with a common direct effect. The overlap model combines separate '
                          'whole-genotype sibling and typed-parent transmission estimates using their covariance.')
@@ -83,6 +86,13 @@ def _read_analysis_phenotype(args):
     return y
 
 
+def _reject_transmission_options(args):
+    if getattr(args, 'no_sibling_transmissions', False) or getattr(args, 'sibling_transmission_model', None):
+        raise ValueError('Sibling transmission options require the phased observed-only estimator and no --imp')
+    if getattr(args, 'parent_origin_map', None):
+        raise ValueError('--parent-origin-map requires the phased observed-only estimator and no --imp')
+
+
 def main(args):
     """Calling this function with args is equivalent to running this script from commandline with the same arguments.
     Args:
@@ -98,13 +108,18 @@ def main(args):
         raise ValueError('--batch_size must be a positive integer')
     threads = min(args.threads, available_cpus())
     cpus = min(args.cpus, max(1, available_cpus() // threads))
-    observed_robust = args.robust and args.imp is None
-    if ((getattr(args, 'no_sibling_transmissions', False) or getattr(args, 'sibling_transmission_model', None))
-            and not observed_robust):
-        raise ValueError('Sibling transmission options apply to --robust with observed genotypes and no --imp')
+    trios_sibs = getattr(args, 'trios_sibs', False)
+    other_design = args.sib_diff or args.impute_unrel or args.fit_sib or args.parsum
+    if trios_sibs and (args.imp is not None or args.robust or other_design):
+        raise ValueError('--trios-sibs requires observed genotypes and cannot be combined with another design')
+    auto_observed = args.imp is None and args.bed is None and not (args.robust or trios_sibs or other_design)
+    require_phased = args.robust and args.imp is None
+    if not (auto_observed or require_phased):
+        _reject_transmission_options(args)
     ped, excluded = load_analysis_pedigree(args)
-    if ped is not None:
-        _, ped = get_sibpairs_from_ped(ped, return_pairs=False, retain_incomplete=observed_robust)
+    if ped is not None and getattr(args, 'vcf', None) is not None:
+        # Keep isolated duos during VCF sample selection while phase is still unknown.
+        _, ped = get_sibpairs_from_ped(ped, return_pairs=False, retain_incomplete=require_phased or auto_observed)
     y = _read_analysis_phenotype(args)
     if excluded:
         y.filter_ids([iid for iid in y.ids if iid not in excluded])
@@ -113,14 +128,13 @@ def main(args):
         return family_vcf_samples(resolved, available, ids=y.ids, pedigree=ped,
                                   sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None)
 
-    if getattr(args, 'parent_origin_map', None) and not observed_robust:
-        raise ValueError('--parent-origin-map applies to --robust with observed genotypes and no --imp')
-    with genotype_inputs(args, output='phased' if observed_robust else 'bed',
+    vcf_output = 'phased' if require_phased else 'auto' if auto_observed else 'bed'
+    with genotype_inputs(args, output=vcf_output,
                          vcf_samples=vcf_samples) as resolved, worker_environment(threads):
-        _main(resolved, cpus, threads, ped, y)
+        _main(resolved, cpus, threads, ped, y, auto_observed=auto_observed)
 
 
-def _main(args, cpus, threads, ped, y):
+def _main(args, cpus, threads, ped, y, *, auto_observed=False):
     import os
     import time
     import numpy as np
@@ -186,7 +200,6 @@ def _main(args, cpus, threads, ped, y):
         if observed_robust and args.bgen is None:
             raise ValueError('Observed-only --robust requires phased BGEN or VCF. For unphased input, '
                              'supply --imp or omit --robust for the default trio and sibling analysis.')
-        trios_sibs = not (args.sib_diff or args.fit_sib or args.robust)
         if args.bed is not None:
             bedfiles, chroms = parse_obsfiles(args.bed, 'bed', chromosomes=args.chr_range)
             bgenfiles = [None for x in range(chroms.shape[0])]
@@ -195,7 +208,6 @@ def _main(args, cpus, threads, ped, y):
             bedfiles = [None for x in range(chroms.shape[0])]
         pargts_list = [None for x in range(chroms.shape[0])]
     else:
-        trios_sibs = False
         if args.bed is not None:
             bedfiles, pargts_list, chroms = parse_filelist(args.bed, args.imp, 'bed', chromosomes=args.chr_range)
             bgenfiles = [None for x in range(chroms.shape[0])]
@@ -204,15 +216,36 @@ def _main(args, cpus, threads, ped, y):
             bedfiles = [None for x in range(chroms.shape[0])]
     if chroms.shape[0]==0:
         raise(ValueError('No input genotype files found'))
+    if (auto_observed or observed_robust) and args.bgen is not None:
+        # VCF preparation has already checked phase on the retained genotypes.
+        phased = True
+        if getattr(args, 'vcf', None) is None:
+            from snipar.read.bgen import all_variants_phased
+            from snipar.utilities import open_bgen
+
+            for path in bgenfiles:
+                with open_bgen(path) as reader:
+                    if not all_variants_phased(reader):
+                        phased = False
+                        break
+        if observed_robust and not phased:
+            raise ValueError('Observed-only --robust requires phased BGEN or VCF on every chromosome.')
+        observed_robust = phased
+    if ped is not None and (getattr(args, 'vcf', None) is None or (auto_observed and not observed_robust)):
+        # VCF sample selection has already grouped its pedigree. Only regroup
+        # that input if automatic staging selected dosages and the legacy cohort.
+        from snipar.pedigree import get_sibpairs_from_ped
+        _, ped = get_sibpairs_from_ped(ped, return_pairs=False, retain_incomplete=observed_robust)
+    if auto_observed and not observed_robust:
+        _reject_transmission_options(args)
+    robust = args.robust or observed_robust
+    trios_sibs = args.imp is None and not (args.sib_diff or args.fit_sib or robust)
     def pedigree_for(index):
         # Read at most one chromosome's pedigree at a time.
         if args.imp is None:
             return ped, None
         return read.build_ped_from_par_gts(pargts_list[index])
     if observed_robust:
-        from snipar.pgs_family_scores import all_bgen_phased
-        if not all_bgen_phased(bgenfiles):
-            raise ValueError('Observed-only --robust requires phased BGEN or VCF on every chromosome.')
         print('== Observed-only robust DGE from trios, siblings and parent–offspring duos.')
     elif args.robust:
         print('== The robust estimator will be used.')
@@ -221,7 +254,7 @@ def _main(args, cpus, threads, ped, y):
     elif args.impute_unrel:
         print('== The unified estimator will be used.')
     elif trios_sibs:
-        print('== Defaulting to meta-analyzing trios and siblings using genetic differences between siblings.')
+        print('== Meta-analyzing trios and siblings using genetic differences between siblings.')
     else:
         print('== The Young estimator will be used.')
 
@@ -315,7 +348,7 @@ def _main(args, cpus, threads, ped, y):
     # Every chromosome uses the same phenotype, covariance and fixed effects.
     # Share one reusable model for in-process SNP regressions.
     inference_model = None
-    if cpus == 1 or (family_only and args.bed is not None and not args.robust and not trios_sibs):
+    if cpus == 1 or (family_only and args.bed is not None and not robust and not trios_sibs):
         inference_model = _fit_model(y.gts.data.reshape(-1), varcomp_lst, sigmas,
                                      None if covariates is None else covariates.gts.data,
                                      family_labels, False)
@@ -337,7 +370,7 @@ def _main(args, cpus, threads, ped, y):
                            chromosome_ped, imp_fams, sigmas, args.out, covariates,
                            bedfile=bedfiles[i], bgenfile=bgenfiles[i],
                            par_gts_f=pargts_list[i], fit_sib=args.fit_sib, sib_diff=args.sib_diff, parsum=args.parsum, standard_gwas=False,
-                           impute_unrel=args.impute_unrel, robust=args.robust, trios_sibs=trios_sibs,
+                           impute_unrel=args.impute_unrel, robust=robust, trios_sibs=trios_sibs,
                            max_missing=args.max_missing, min_maf=args.min_maf,  
                            no_hdf5_out=args.no_hdf5_out, no_txt_out=False, cpus=cpus, add_jitter=False,
                            batch_size=args.batch_size, threads=threads, family_labels=family_labels,

@@ -99,7 +99,9 @@ def family_inputs(tmp_path_factory):
     ('unified_observed', False, ['--impute_unrel'], {'paternal_Beta', 'maternal_Beta'}),
     ('robust', True, ['--robust'], {'direct_Beta'}),
     ('parental_sum', True, ['--parsum'], {'avg_NTC_Beta'}),
+    ('parental_sum_observed', False, ['--parsum'], {'direct_Beta'}),
     ('sibling_effect', True, ['--fit_sib'], {'sib_Beta'}),
+    ('sibling_effect_observed', False, ['--fit_sib'], {'sib_Beta'}),
     ('grm_only', True, ['--no_sib_var', '--vc_list', '.4', '.6'], {'direct_Beta'}),
 ])
 def test_gwas_modes_agree_between_vcf_and_bed(family_inputs, tmp_path, capsys,
@@ -114,8 +116,11 @@ def test_gwas_modes_agree_between_vcf_and_bed(family_inputs, tmp_path, capsys,
     outputs = []
     for genotype in ('bed', 'vcf'):
         out = tmp_path / genotype
+        # Phased VCF uses the joint observed-family estimator by default.
+        # Request the dosage-only trio/sibling comparison explicitly on VCF.
+        select_meta = ['--trios-sibs'] if mode == 'meta' and genotype == 'vcf' else []
         gwas.main(gwas.parser.parse_args([*common, f'--{genotype}', str(bed if genotype == 'bed' else vcf),
-                                         '--out', str(out)]))
+                                         *select_meta, '--out', str(out)]))
         log = capsys.readouterr().out
         if mode in ('unified', 'unified_observed'):
             expected = 86 if with_imputation else 30
@@ -156,7 +161,7 @@ def test_gwas_vcf_stages_only_selected_families(family_inputs, tmp_path, capsys)
     root, vcf, bed = family_inputs
     keep = tmp_path / 'keep'
     keep.write_text(''.join(f'f{i}_0\n' for i in range(12)))
-    common = [str(root / 'phenotype.txt'), '--pedigree', str(root / 'pedigree.txt'), '--keep', str(keep),
+    common = [str(root / 'phenotype.txt'), '--pedigree', str(root / 'pedigree.txt'), '--keep', str(keep), '--trios-sibs',
               '--vc_list', '.4', '.6', '--threads', '1', '--batch_size', '20', '--no_hdf5_out']
     for flag, source in [('--bed', bed), ('--vcf', vcf)]:
         gwas.main(gwas.parser.parse_args([*common, flag, str(source), '--out', str(tmp_path / flag[2:])]))

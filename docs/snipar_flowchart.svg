@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720" role="img" aria-labelledby="title description">
   <title id="title">From observed genotypes to family GWAS and polygenic scores</title>
-  <desc id="description">Family genotypes and relationships enter family.py. Unphased data use a dosage HMM and phased data use a haplotype HMM. GWAS and PGS can use imputed parental dosages or analyze observed genotypes directly with a pedigree or KING relationships and age and sex. GWAS requires a phenotype. PGS uses variant weights to compute scores. With a phenotype, observed-only PGS defaults to robust family designs and imputed PGS defaults to generation models.</desc>
+  <desc id="description">Family genotypes and relationships enter family.py. Unphased data use a dosage HMM and phased data use a haplotype HMM. GWAS and PGS can use imputed parental dosages or analyze observed genotypes directly with a pedigree or KING relationships and age and sex. GWAS requires a phenotype. With phased observed genotypes, its default uses trios, siblings and parent–offspring duos. PGS uses variant weights to compute scores. With a phenotype, observed-only PGS defaults to robust family designs and imputed PGS defaults to generation models.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L9 5 L0 10 Z" fill="#48647a"/>
@@ -75,9 +75,9 @@
 
   <rect class="output" x="14" y="604" width="315" height="103" rx="8"/>
   <text x="32" y="630" class="command">gwas.py</text>
-  <text x="32" y="652" class="small">Add a phenotype. With phased genotypes,</text>
-  <text x="32" y="674" class="small"><tspan class="code">--robust</tspan> uses trios, siblings and duos</text>
-  <text x="32" y="696" class="small">directly to estimate SNP effects.</text>
+  <text x="32" y="652" class="small">Add a phenotype. With phased genotypes</text>
+  <text x="32" y="674" class="small">and no <tspan class="code">--imp</tspan>, the default uses trios,</text>
+  <text x="32" y="696" class="small">siblings and parent–offspring duos.</text>
   <rect class="output" x="350" y="604" width="314" height="103" rx="8"/>
   <text x="368" y="630" class="command">pgs.py</text>
   <text x="368" y="652" class="small">Add weights for scores. With a phenotype,</text>

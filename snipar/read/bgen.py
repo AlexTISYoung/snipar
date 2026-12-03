@@ -82,6 +82,33 @@ def bgen_is_phased(reader, variant):
     return bool(reader.phased[variant])
 
 
+def all_variants_phased(reader):
+    """Check the phase of every retained record, stopping at the first unphased one."""
+    if hasattr(reader, 'is_phased'):
+        return reader.nvariants > 0 and all(reader.is_phased(i) for i in range(reader.nvariants))
+    if getattr(reader, '_allow_complex', False) or not hasattr(reader, '_vaddr'):
+        # A complex bgen-reader index stores the actual phase of every variant.
+        flags = reader.phased
+        return len(flags) > 0 and bool(np.all(flags))
+
+    # A simple bgen-reader index spot-checks a few records and broadcasts
+    # the first record's phase across the file. Inspect the genotype headers
+    # at the retained offsets without allocating any sample probability arrays.
+    from cbgen._ffi import ffi, lib
+
+    offsets = reader._vaddr
+    for offset in offsets:
+        genotype = lib.bgen_file_open_genotype(reader._cbgen._bgen_file, int(offset))
+        if genotype == ffi.NULL:
+            raise ValueError(f'Could not open BGEN genotype at offset {offset}')
+        try:
+            if not lib.bgen_genotype_phased(genotype):
+                return False
+        finally:
+            lib.bgen_genotype_close(genotype)
+    return len(offsets) > 0
+
+
 def read_diploid_probabilities(reader, samples, variants, phased, *, num_threads=1):
     """Read a hard-call tile and validate the genotype layout without scanning the file."""
     if hasattr(reader, 'is_phased'):
