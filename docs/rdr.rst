@@ -1,7 +1,7 @@
 .. _rdr_joint12:
 
 Heritability from observed segregation in relatives
-==================================================
+===================================================
 
 Use ``snipar-rdr joint12`` to estimate the direct additive variance of a
 quantitative trait from IBD in genotyped siblings, parent–offspring duos and
@@ -37,7 +37,7 @@ can contribute. Check the actual names, weights and unavailable components in
 the QC file for your phenotype.
 
 Preparing two reusable genotype caches
----------------------------------------
+--------------------------------------
 
 Build both caches from the same common mask, allele-copy IBD and within-person
 IBD (HBD). Haplotypes use copy indices 0 and 1. Each table is tab-separated
@@ -118,7 +118,7 @@ additional eigendecompositions. Pilot the design and a complete fit on a
 representative subset before allocating memory for a biobank-sized analysis.
 
 Simulation results and a runnable example
-----------------------------------------
+-----------------------------------------
 
 In a pedigree-based experiment with 9,518 measured offspring and 768 outcomes
 per architecture, joint12 gained 27% information over combined conventional
