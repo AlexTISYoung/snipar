@@ -5,7 +5,8 @@ include docs/scripts.rst
 include snipar/scripts/pgs.R
 include snipar/tests/test_pgs_binary.R
 recursive-include tests test_*.py
-recursive-include docs *.txt
+recursive-include docs *.txt *.rst *.py *.sh *.zip *.svg *.png Makefile make.bat
+include benchmarks/calibrate_ibd_posteriors.py
 recursive-include snipar util_data/**
 recursive-include snipar tests/test_data/*
 recursive-include snipar example/example_data/*

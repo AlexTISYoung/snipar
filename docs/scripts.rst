@@ -4,6 +4,15 @@
 Command Line Scripts
 ====================
 
+Family LD from direct-effect GWAS
+---------------------------------
+
+``family_ld.py score`` builds a reusable transmission LD reference.
+``h2`` and ``rg`` fit direct-effect segregation moments from native snipar
+summary statistics, and ``meta`` combines multiple cohorts. See the
+:doc:`command reference <family_ld>` and
+:ref:`worked tutorial <family_ld_tutorial>`.
+
 Large datasets
 --------------
 
@@ -35,7 +44,7 @@ VCF and BGEN input
 
 ``family.py``, ``ibd.py``, ``impute.py``, ``gwas.py``, ``gts_matrix.py``, and ``pgs.py``
 accept ``--vcf FILE`` in place of the observed BED or BGEN input.
-``correlate.py`` accepts it for computing LD scores. Plain VCF, gzip, and
+``correlate.py`` and ``family_ld.py`` accept it for computing LD scores. Plain VCF, gzip, and
 BGZF are supported. Supply one file with one or more autosomes or use
 ``@`` in the path for chromosome-specific files. ``--chr_range`` limits
 which chromosomes are read into the prepared files.

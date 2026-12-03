@@ -46,6 +46,13 @@ extensions = [
     'sphinx.ext.viewcode',
     'sphinx_rtd_theme',
 ]
+# Render equations to bundled SVGs for a self-contained local manual.
+# Use "sphinx-build -t offline -b html docs html" with LaTeX and dvisvgm.
+if tags.has('offline'):
+    extensions.append('sphinx.ext.imgmath')
+    html_math_renderer = 'imgmath'
+    imgmath_image_format = 'svg'
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = []
 

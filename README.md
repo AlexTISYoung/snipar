@@ -52,7 +52,7 @@ For unphased observed genotypes, GWAS defaults to combining trio and sibling-dif
 | Obtain mutually consistent sharing calls for three or four genotyped full siblings | Add `--joint` to `--ibd` or `--impute`. It derives all pair segments from one family inheritance path. Pairs are fitted independently by default. |
 | Export offspring haplotypes in paternal–maternal order | Add `--parent-origin-out offspring_@.vcf.gz` to a phased analysis with a genotyped parent, or use this option on its own. BGEN export is also supported. |
 | Reuse existing sibling segments to impute parents | Use `family.py --impute --ibd-input PREFIX` with observed genotypes and a pedigree. For larger sibships, supply joint segments to retain consistent hard calls. |
-| Estimate direct-effect heritability or genetic correlation | Use `family_ld.py h2` or `family_ld.py rg` with observed family genotypes and robust GWAS summary statistics. [Family LD guide](docs/family_ld.rst) |
+| Estimate direct-effect heritability or genetic correlation | Use `family_ld.py h2` or `family_ld.py rg` with observed family genotypes and robust GWAS summary statistics. [Command reference](docs/family_ld.rst) · [Worked tutorial](docs/family_ld_tutorial.rst) |
 
 The simulation exercise uses families with three or four siblings and known parental transmissions. Fit independent pairs and a joint model to the same families, then check which calls are compatible with a single set of transmissions and how well they recover the masked parental genotypes. [Simulation exercise](docs/simulation.rst#checking-sibling-ibd-and-parental-imputation-against-truth)
 

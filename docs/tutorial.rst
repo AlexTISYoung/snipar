@@ -667,3 +667,9 @@ status means that the one-generation
 coefficient is too close to zero for a reliable ratio approximation.
 See :ref:`binary_pgs_outputs` for the covariance files and
 :ref:`binary_pgs_ratio` for details of the ratio calculation.
+
+Heritability and genetic correlation from robust GWAS
+-----------------------------------------------------
+
+Continue with the :ref:`family LD tutorial <family_ld_tutorial>` to reuse
+your direct-effect summary files with a genotype-only LD reference.

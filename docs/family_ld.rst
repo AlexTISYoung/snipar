@@ -7,6 +7,9 @@ reference can be reused across traits analyzed with SNIPar's robust
 observed-family GWAS. All commands work with quantitative traits on the scale
 of the supplied summary statistics.
 
+Follow the :ref:`worked two-trait tutorial <family_ld_tutorial>` to run these
+commands on downloadable simulated families and inspect the expected results.
+
 Single-cohort analyses
 ----------------------
 
@@ -133,6 +136,8 @@ jackknife holds the reference, probe seed, background size and conversion
 factor fixed. Single-chromosome input defaults to up to 20 contiguous
 equal-count blocks. ``--blocks`` sets an alternative count. These standard
 errors exclude reference estimation and phenotype-scale uncertainty.
+
+.. _family_ld_meta:
 
 Combining cohorts
 -----------------

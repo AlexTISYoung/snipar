@@ -23,6 +23,10 @@ transmissions. The :ref:`workflow figure <family_workflow_figure>` in the guide
 shows how input phase and available relatives determine the route from observed
 genotypes to family GWAS and polygenic scores.
 
+The :ref:`family LD tutorial <family_ld_tutorial>` estimates direct-effect
+heritability and genetic correlation from existing robust GWAS files, then
+combines two cohorts using their own transmission LD.
+
 .. toctree::
    :maxdepth: 2
    :caption: Contents:
@@ -33,6 +37,7 @@ genotypes to family GWAS and polygenic scores.
    output files
    scripts
    family_ld
+   family_ld_tutorial
    simulation
    pgs
    pgs_binary
