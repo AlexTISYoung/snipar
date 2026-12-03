@@ -11,6 +11,44 @@ coverage and end-to-end timings on the phased tutorial data.
 
 The baseline is ``154573ad189021692418c6a4422e1bdb1fead6d3`` on ``master``.
 
+Family LD score construction
+----------------------------
+
+The `family LD timing series <results/family_ld_reference_timings.tsv>`_ contains 33 runs of
+``family_ld.py score``. The synthetic pedigree has 45% sibling rows, 50% isolated duos and
+5% complete trios. At 36,000 probands the phased BGEN contains 57,600 genotyped individuals.
+The BED comparison uses the same genotypes and retains 18,000 probands because isolated duos
+require phase. ``source_sites`` counts loci available to the duo HMM; ``n_causal`` counts loci
+retained for the LD calculation. Each row records the input size and total wall time. Profiled
+rows also separate the duo HMM, dosage reads and the projection kernel.
+
+With 256 probes and two threads, the 16,384-site BGEN took 181.4 s with the default probe
+block of 32, and 71.0 s with a block of 128. The two calculations agreed to within
+:math:`2\times10^{-15}` for the full LD scores. These single-chromosome measurements used a
+16-GiB Apple M2 Pro and local storage. Available memory, BLAS, genotype encoding and working
+disk throughput affect extrapolation. The `run environment <results/family_ld_reference_timings.json>`_
+records the package versions and timing conventions. Wall times include CLI startup and exclude
+the synthetic file generation. The first run may include JIT compilation.
+
+From the repository root on Linux or macOS, use the Python environment where ``family_ld.py``
+is installed. ``--work`` keeps fixtures, score caches and logs for the comparisons. Use a fresh
+timing table when starting a new series. These commands reproduce the configurations above.
+
+.. code-block:: sh
+
+   run_dir="${TMPDIR:-/tmp}/snipar-family-ld-benchmark"
+   bench() { python benchmarks/benchmark_reference_cli.py --work "$run_dir" --out "$run_dir/timings.tsv" "$@"; }
+   bench
+   bench --rows 36000 --sites 8192 16384 --formats bgen --repeats 1
+   bench --rows 36000 --sites 8192 --formats bgen --score-sites 2048 --repeats 1
+   bench --rows 36000 --sites 2048 --formats bgen --bits 8 --repeats 1
+   bench --rows 36000 --sites 2048 --formats bgen --extra-people 144000 --repeats 1
+   bench --rows 36000 --sites 16384 8192 --formats bgen --probe-block 128 --repeats 1
+   bench --rows 36000 --sites 2048 --direct-only --repeats 1
+
+For a quick installation check, run ``bench --rows 400 --sites 128 --probes 16 --repeats 1``.
+Repeat it with ``--direct-only`` to compare every cached array with the uninstrumented CLI.
+
 Reproducing the command profiles
 --------------------------------
 

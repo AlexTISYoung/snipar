@@ -25,7 +25,9 @@ genotypes to family GWAS and polygenic scores.
 
 The :ref:`family LD tutorial <family_ld_tutorial>` estimates direct-effect
 heritability and genetic correlation from existing robust GWAS files, then
-combines two cohorts using their own transmission LD.
+combines two cohorts using their own transmission LD. The
+:ref:`all-ancestry biobank walkthrough <family_ld_biobank>` applies the same
+commands to 22 autosomes for height and BMI.
 
 .. toctree::
    :maxdepth: 2
@@ -38,6 +40,7 @@ combines two cohorts using their own transmission LD.
    scripts
    family_ld
    family_ld_tutorial
+   family_ld_biobank
    simulation
    pgs
    pgs_binary

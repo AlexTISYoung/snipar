@@ -9,6 +9,8 @@ of the supplied summary statistics.
 
 Follow the :ref:`worked two-trait tutorial <family_ld_tutorial>` to run these
 commands on downloadable simulated families and inspect the expected results.
+The :ref:`biobank walkthrough <family_ld_biobank>` takes native height and BMI
+GWAS files through a timed pilot and an analysis of all 22 autosomes.
 
 Single-cohort analyses
 ----------------------

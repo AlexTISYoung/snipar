@@ -198,8 +198,13 @@ signed projections. Deduplicate participants across cohorts or supply
 measured sampling-error correlations as documented under
 :ref:`family_ld_meta`. The example cohorts have disjoint participants.
 
+.. _family_ld_runtime:
+
 Running on a biobank
 --------------------
+
+See the :ref:`height and BMI walkthrough <family_ld_biobank>` for a runnable
+22-autosome analysis using native robust GWAS files.
 
 Use one cache per autosome, with ``@`` in the output path. The underlying
 file readers support ``--bed``, ``--bgen`` and ``--vcf``. Full trios and

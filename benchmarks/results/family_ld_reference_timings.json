@@ -1,0 +1,34 @@
+{
+  "platform": "macOS-26.6.2-arm64-arm-64bit",
+  "machine": "arm64",
+  "logical_cpus": 12,
+  "memory_gib": 16.0,
+  "cli_sha256": "b3c2c2a993f91c05ff7bfdcfa89331bca87e879bdac1837f7829c1078ffdfa0e",
+  "package_versions": {
+    "snipar": "0.0.24",
+    "numpy": "2.5.5",
+    "numba": "0.68.1",
+    "scipy": "1.18.1",
+    "bed-reader": "1.2.1",
+    "bgen-reader": "4.0.9"
+  },
+  "experimental_sample_mix": "45% sibship probands, 50% isolated duo probands, 5% full-trio probands",
+  "input": "zlib layout-2 phased BGEN hard calls and/or SNP-major BED with matching people and sites",
+  "scratch": "Peak logical bytes of named temporary files sampled every 150 ms; excludes inputs, metadata index, named results, JIT cache and unlinked temp files",
+  "command_time": "Starting after importing timing hooks. Parent wall_s includes Python startup, imports and polling.",
+  "numba": "Initial benchmark command can include JIT compilation. Repeats use disk cache.",
+  "cpu_model": "Apple M2 Pro",
+  "numpy_blas": {
+    "name": "accelerate",
+    "found": true,
+    "version": "unknown",
+    "detection method": "system",
+    "include directory": "unknown",
+    "lib directory": "unknown",
+    "openblas configuration": "unknown",
+    "pc file directory": "unknown"
+  },
+  "python": "3.12.16",
+  "software_commit": "b209df7",
+  "measurement": "Each row corresponds to a timed process. Empty fields denote quantities that were not recorded or do not apply. All runs used 256 probes and 2 threads."
+}
