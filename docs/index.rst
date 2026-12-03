@@ -32,6 +32,7 @@ genotypes to family GWAS and polygenic scores.
    input files
    output files
    scripts
+   family_ld
    simulation
    pgs
    pgs_binary
