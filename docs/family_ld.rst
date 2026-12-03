@@ -171,13 +171,44 @@ entry and target weight for every contributing cohort::
       ]
     }
 
-Paths are relative to the JSON file. Trait definitions, effect units and
-per-allele direct effects are assumed compatible across cohorts. Cohort
-precision weights can vary by SNP and trait. ``target_weights`` define the
-population mixture for reporting segregation variance. For sample overlap
-across cohorts, supply a ``sampling_correlations`` matrix per trait and,
-when known, a ``cross_trait_sampling_correlation`` matrix with rows for
-trait 1 and columns for trait 2. The default uses independent cohorts within
-each trait. At least three autosomal caches are required for a meta-analysis
-jackknife standard error. Heterogeneity in underlying effects or in their
-environmental expression changes the interpretation of a pooled estimate.
+Paths are relative to the JSON file. Use one explicit file list per phenotype
+in the same order in every cohort, and a common set of autosome keys for
+``caches``. Use a single nested file list per cohort for a one-trait analysis.
+Define the target population with nonnegative ``target_weights`` summing to
+one in cohort order. ``phenotype_variances`` gives one positive target
+variance per trait in its GWAS units. Omitting the variances requests
+segregation (co)variances and the genetic correlation alone. Ratios require
+compatible phenotype definitions and measurement units across cohorts.
+
+The default ``--combine both`` returns two analyses.
+
+* The top-level ``estimate`` pools aligned allelic effects with per-SNP,
+  per-trait precision weights. A shared set of underlying per-allele effects is
+  assumed. The signed projections supply the cross-cohort terms for this
+  regression. ``--combine signed`` selects this mode alone. For overlap
+  between cohorts, ``sampling_correlations`` takes a list of positive-definite
+  cohort-by-cohort correlation matrices with unit diagonal, one matrix per
+  phenotype. Independent cohorts within each phenotype are the default.
+  A known ``cross_trait_sampling_correlation`` matrix can be supplied with
+  rows in trait 1 cohort order and columns in trait 2 cohort order. This
+  subtracts the expected cross-trait sampling term before the intercept fit.
+  The default leaves correlated cross-trait noise to the fitted intercept.
+* The ``cohort_first`` result fits a separate set of slopes and intercepts to
+  each cohort's diagonal LD scores. It multiplies each slope by the cohort's
+  segregation factor and averages these (co)variances with the target
+  weights. It then forms heritability and correlation from these pooled
+  components. This defines a mixture of within-cohort segregation covariances
+  and allows cohort-specific effects. It omits covariance from differences
+  in cohort means. ``by_cohort`` reports the individual fitted components
+  and marker counts. A positive-weight cohort with an unidentified component
+  leaves the corresponding mixture quantity unidentified. The
+  ``--combine cohort`` mode can use scalar LD caches created without
+  ``--save-projections``, including exact caches. It checks the common causal
+  panel, effect scales and reference mode, and permits cohort-specific
+  probe counts or seeds.
+
+The chromosome jackknife deletes the same autosome across every cohort,
+including when recomputing the cohort-first ratios. At least three autosomal
+caches are required for a meta-analysis jackknife standard error. Uncertainty
+conditions on the genotype references, target weights and externally
+specified phenotype variances or sampling correlations.
