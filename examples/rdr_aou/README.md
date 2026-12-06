@@ -94,6 +94,20 @@ Standalone duoHMM models transmission along the two typed parental homologs and 
 
 Inspect `shards/chr*/chr*.family_phase.json` for the number of typed edges, genotype checks, parent–child opposite homozygotes and trio Mendelian inconsistencies. A change in heterozygote order also includes whole-chromosome orientation and is **not** a switch-error count. The origin caller uses homozygous-parent/heterozygous-child anchors, smooths their evidence along the genetic map and omits unsupported bins and bins contradicting the pedigree-phased orientation. Its probability threshold is a working threshold. The full-trio `joined/trio_origin_check.tsv` now measures agreement after both parents were available to the phaser. For an independent test of the downstream family correction, physically remove one parent **before** duoHMM and reveal that parent only at evaluation sites. Report both coverage and concordance and stratify by ancestry, marker density and tract length. The original population-phasing inputs to a real v9 release may have used relatives, so this masks the additional pedigree step. Check both parental roles.
 
+### Siblings with one genotyped parent
+
+For a full sibship with one genotyped parent, the corrected phase links one local copy of each child to that parent. On the typed side, subtract the mean of the parent’s two haplotypes from the child’s transmitted haplotype. On the untyped side, subtract the mean of those other child copies across **all genotyped full siblings**, including the focal child and any sibling without a phenotype. For two siblings the first child’s untyped-side term is half the difference of their untyped-side transmissions, and the second child’s term has the opposite sign.
+
+The design adds the two deviations before calculating signed IBD across families. This includes typed–typed, typed–untyped, untyped–typed and untyped–untyped comparisons wherever both homes support them. The twelve-component fit estimates one common direct additive variance. The same family also contributes its measured sibling pairs to the within-family components.
+
+Origin support is intersected across the genotyped siblings on the common genetic map. Under the default `--origin-policy partial`, unsupported intervals contribute the child's diploid deviation from the sibship mean. A singleton then contributes zero on that interval. With `fallback`, incomplete joint coverage uses diploid sibling centering across the whole map. With `strict`, incomplete joint coverage stops the design build. For a newly built cache, inspect the child-weighted coverage with
+
+```bash
+sqlite3 "$out/design.sqlite" "select json_extract(json,'$.one_parent_sibship_split') from metadata"
+```
+
+The 22-chromosome synthetic Workbench fixture contained 16 such families and 32 children. The split covered **98.46% of their child-weighted callable map** under the default policy. The 96 informative cross-family rows and all 60 sibling rows exactly reproduced the earlier design.
+
 The masked-phase command below compares order and switch errors with and without pedigree correction on identical informative loci. Its small disjoint-trio sample isolates the named edge at the refinement stage. The computed phase and IBD files are tied to the same VCF and copy ordering. For a full A/B pilot, rerun in fresh output directories with `FAMILY_PHASE=release` and the default `FAMILY_PHASE=duohmm`, keeping the starting SNP set, people and map fixed. Compare signed transmissions and their first-stage information, IBD lengths and fragmentation by relationship, as well as final estimates. The historical release-only path calls IBD on the released phase and labels origin afterward.
 
 ```bash

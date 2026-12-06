@@ -25,6 +25,24 @@ the original RDR covariance separates the child's IBD from the corresponding
 midparent and child–midparent sharing. None of these quantities requires a
 genome for an untyped parent.
 
+For full siblings who share one typed parent, orient each child's two copies on
+the local phase block. For child *i*, the typed-side deviation is its transmitted
+haplotype minus the average of the typed parent's two haplotypes. The other
+child copy can be assigned to the untyped side. Subtract the mean of those
+copies over all genotyped full siblings, including the focal child and any
+sibling without a phenotype. Add the two deviations before computing signed
+IBD across homes. For a pair, the untyped-side contribution for the first child
+is half the difference between the two untyped-side transmissions. It is zero
+for a singleton. Both parental roles follow the same calculation.
+
+Under the default partial-coverage policy the split applies where every
+genotyped full sibling has a supported origin assignment. Elsewhere the code
+centers each child's diploid genome on the observed sibling mean. All measured
+sibling pairs also enter the separate within-sibship components. New designs
+record the number of these one-parent sibships, their genotyped children and
+the child-weighted fraction of the callable map using the split under
+``one_parent_sibship_split`` in SQLite ``metadata``.
+
 The twelve components are two sibling IBD regressions (phenotype sum and
 difference), six across-home transmission regressions (sib–sib, sib–duo,
 sib–trio, duo–duo, duo–trio and trio–trio), a partial RDR slope, two
@@ -157,6 +175,17 @@ representative subset before allocating memory for a biobank-sized analysis.
 
 Simulation results and a runnable example
 -----------------------------------------
+
+To use the sum of squared transmission IBD for the duo--trio component,
+pass ``--duo-trio-denominator q2`` to ``snipar-rdr joint12``. Running the same
+command with ``qr`` (the default) uses the measured cross-product of transmission
+IBD and offspring IBD. Each command returns the full fit with its own component
+weights, working SE, and group-deletion refits. Both sums and their ratio on the
+measured roster appear in ``duo_trio_first_stage`` in the QC JSON. Phenotyped
+rosters without duo--trio comparisons give the same estimates under both choices.
+The squared normalization assumes calibrated transmission IBD. With inferred
+tracts, examine held-out-parent calibration, particularly on intervals with
+uncertain origin. The All of Us example accepts ``DUO_TRIO_DENOMINATOR=q2``.
 
 In a pedigree-based experiment with 9,518 measured offspring and 768 outcomes
 per architecture, joint12 gained 27% information over combined conventional

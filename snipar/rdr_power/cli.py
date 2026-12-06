@@ -57,7 +57,8 @@ def read_trios(path,design):
                 excluded=np.asarray(pairs,dtype=int).reshape(-1,2))
 
 
-def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False):
+def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
+             duo_trio_denominator="qr"):
     # IDs include phenotyped singletons with an observed parent.
     n=len(y); x=np.column_stack((np.ones(n),x))
     if n<3 or np.linalg.matrix_rank(x)<x.shape[1]:
@@ -66,7 +67,10 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     e=y-x@beta
     vp=float(e@e/n)
     if vp<=0:raise ValueError("Zero residual phenotype variance")
-    kernels,den,counts,(si,sj)=bank(edges,trios,ids,strict=False)
+    duo_trio_stage = {}
+    kernels,den,counts,(si,sj)=bank(edges,trios,ids,strict=False,
+                                   duo_trio_denominator=duo_trio_denominator,
+                                   duo_trio_summary=duo_trio_stage)
     notes={}
     sib=None
     if len(si):
@@ -175,6 +179,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         estimates[name]=dict(h2=h,additive_variance=h*vp,working_se=work_se,weights=dict(zip([labels[k] for k in ix],w.tolist())))
     return estimates,dict(people=n,sibling_pairs=len(si),reference_variance=vp,rho=rho,h_pilot=h0,
                           components=dict(zip(labels,values.tolist())),derivatives=dict(zip(BASIC,den.tolist())),
+                          duo_trio_first_stage=duo_trio_stage,
                           pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if joint12 else [])) if nm not in labels],
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
@@ -197,6 +202,9 @@ def main(argv=None, joint12=False):
     if joint12:
         p.add_argument('--grm', type=Path, help='Observed IBD from reml-grm; optional on all-singleton duo/trio designs')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
+        p.add_argument('--duo-trio-denominator', choices=('qr', 'q2'), default='qr',
+                       help='Duo–trio score only: sum Q*R (qr, default) or sum Q squared (q2). '
+                            'For q2, check transmission IBD scale and parent-of-origin calibration.')
     p.add_argument('--trait',default='y');p.add_argument('--covariates',nargs='*',default=[])
     p.add_argument('--sib-working',nargs=3,type=float,default=[.4,.1,.5],metavar=('A','HOME','E'))
     p.add_argument('--rdr-working',nargs=4,type=float,default=[.4,0,0,.6],metavar=('R','B','C','I'))
@@ -215,9 +223,11 @@ def main(argv=None, joint12=False):
     data,fam=read_edges(args.design,des);trio=read_trios(args.trio_grms,des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
     def run(mask):
-        return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,grm,joint12=joint12)
+        return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
+                        grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"))
     result,qc=run(np.ones(len(y),bool))
     qc['working_sib']=args.sib_working;qc['working_rdr']=args.rdr_working
+    qc['duo_trio_first_stage']['families_using_partial_origin_in_design'] = des.metadata.get('families_using_partial_origin')
     jk=jackknife_groups(np.asarray(des.blocks)[valid],args.jackknife_groups)
     if jk is not None:
         groups=np.unique(jk);loo={k:[] for k in result}; gaps=[]

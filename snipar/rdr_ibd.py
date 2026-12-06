@@ -96,6 +96,7 @@ class Family:
     def __init__(self, name, kids, parents, block, known, origins, mask, genome, policy):
         self.name, self.kids, self.parents, self.block = name, tuple(kids), parents, block
         self.known = list(known)
+        self.n_typed_parents = len(known)
         self.covered = {}
         self.origin_fraction = 1.
         self.origin_fallback = False
@@ -129,6 +130,13 @@ class Family:
         if prev<hi: yield prev,hi,False
 
     def coeff(self, person, side, chrom, lo, hi):
+        """Weights of a single observed haplotype in each focal child's Z and G.
+
+        For one parent and k siblings the split is T_i - (P_0+P_1)/2
+        on the typed side and U_i - sum_j U_j/k on the other side. Origin
+        is local to each child's phased copies. All k genotyped full siblings
+        enter the mean, irrespective of phenotype availability.
+        """
         n=len(self.kids)
         if person not in self.kids and person not in self.known:
             # Masked genotyped parent retained only for validation kernels.
@@ -151,7 +159,9 @@ class Family:
             for l,u,ok in self.coverage_parts(chrom,lo,hi):
                 if ok:
                     for a,b,h in self.origins[person,self.known[0],chrom].clips(l,u):
-                        yield a,b,raw if side==h else raw-1/n,raw
+                        # Only the untyped side gets a sibship-mean subtraction.
+                        deviation = raw if side == h else raw - 1 / n
+                        yield a,b,deviation,raw
                 else:
                     yield l,u,raw-1/n,raw
 
@@ -215,6 +225,20 @@ def family_input(args,masks,genome,origins,qc, *, allow_empty=False):
         for p in (*f.kids,*f.known):
             nodes[p].append(i)
     return families,nodes
+
+
+def split_sibship_coverage(families):
+    """Report what part of one-parent sibships actually used separate origins."""
+    homes = [family for family in families if len(family.kids) >= 2
+             and family.n_typed_parents == 1]
+    children = sum(len(family.kids) for family in homes)
+    supported = [family for family in homes if family.known]
+    supported_child_fraction = sum(
+        len(family.kids) * family.origin_fraction for family in supported
+    ) / children if children else None
+    return dict(families=len(homes), genotyped_children=children,
+                families_with_any_split=len(supported),
+                fraction_of_child_map_split=supported_child_fraction)
 
 
 def ingest_segments(con, path, masks, nodes, qc, calibration=False):

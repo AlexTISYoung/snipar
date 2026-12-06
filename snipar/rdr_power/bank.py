@@ -4,7 +4,9 @@ from scipy import sparse
 from .quadratic import Quadratic
 
 BASIC=["within","sib_sib","sib_duo","sib_trio","duo_duo","duo_trio","trio_trio","within_sum","trio_rdr"]
-def bank(data, trio, ids, strict=True):
+def bank(data, trio, ids, strict=True, *, duo_trio_denominator="qr", duo_trio_summary=None):
+    if duo_trio_denominator not in {"qr", "q2"}:
+        raise ValueError("duo_trio_denominator must be qr or q2")
     n=len(ids)
     ix={v:k for k,v in enumerate(ids)}
     mapper=np.array([ix.get(k,-1) for k in data["ids"]],dtype=np.int32)
@@ -29,12 +31,22 @@ def bank(data, trio, ids, strict=True):
         mat=sym(si,sj,w*.5)+sparse.diags(diag,format="csr")
         kernels[column]=Quadratic(mat/d);den[column]=d;counts[column]=len(w)
     for column in range(1,7):
-        s=chan==column; d=q[s]@r[s]
+        s = chan == column
+        signed = q[s]
+        d = signed @ r[s]
+        if BASIC[column] == "duo_trio":
+            squared = signed @ signed
+            if duo_trio_summary is not None:
+                duo_trio_summary.update(method=duo_trio_denominator, sum_qr=float(d),
+                                        sum_q2=float(squared),
+                                        qr_over_q2=float(d / squared) if squared > 0 else None)
+            if duo_trio_denominator == "q2":
+                d = squared
         if abs(d)<1e-14:
             if strict: raise ValueError(f"No first stage for channel {column}")
             kernels[column]=None
             continue
-        kernels[column]=Quadratic(sym(i[s],j[s],q[s]/(2*d)))
+        kernels[column]=Quadratic(sym(i[s],j[s],signed/(2*d)))
         den[column]=d;counts[column]=s.sum()
     ti=np.array([ix.get(k,-1) for k in trio["ids"].astype(str)],dtype=int) if trio is not None else np.array([],dtype=int)
     if (ti>=0).sum()<3:

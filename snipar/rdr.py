@@ -105,6 +105,7 @@ def build_design(args):
                                 yield ix[a],ix[b],float(value[0]),float(value[1]),int(np.isfinite(value[1]))
                 dest.executemany("INSERT INTO sib_pairs VALUES(?,?,?,?,?)",sibling_rows())
                 coverage = qc.pop("one_parent_origin_fractions")
+                qc["one_parent_sibship_split"] = ibd.split_sibship_coverage(families)
                 qc.update(schema=SCHEMA,joint_design_version=1, people=len(roster), blocks=len(block_names),
                           nuclear_families=len({row[2] for row in roster}), mask_cm=length,
                           origin_policy=args.origin_policy,
