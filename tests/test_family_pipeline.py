@@ -223,8 +223,13 @@ def test_phased_imputation_chunks_match_single_slice(tmp_path):
     main(parser.parse_args(common + ["--out", str(chunked), "--chunks", "4",
                                     "--output_compression", "gzip"]))
     with h5py.File(f"{whole}.hdf5") as a, h5py.File(f"{chunked}.hdf5") as b:
-        assert a.keys() == b.keys()
-        for key in a:
+        def datasets(file):
+            paths = []
+            file.visititems(lambda key, obj: paths.append(key) if isinstance(obj, h5py.Dataset) else None)
+            return paths
+
+        assert datasets(a) == datasets(b)
+        for key in datasets(a):
             if a[key].dtype.kind in "fc":
                 np.testing.assert_allclose(a[key][:], b[key][:], atol=1e-14, equal_nan=True, err_msg=key)
             else:
