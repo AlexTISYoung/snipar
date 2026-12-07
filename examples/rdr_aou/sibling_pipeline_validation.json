@@ -1,0 +1,83 @@
+{
+  "sibling_pipeline_checks": {
+    "mask_cm": 2420.0,
+    "checked_hbd_diagonals": 144,
+    "checked_nonsibling_grm_entries": 10236,
+    "checked_sibling_grm_and_design_entries": 60,
+    "correct_sibling_state_fraction_cm": 0.9987967060124462,
+    "true_by_called_sibling_state_cm": [
+      [
+        36690.04250693775,
+        73.22637120914251,
+        0.07334555708334989
+      ],
+      [
+        14.989998493275229,
+        71553.24887449284,
+        70.63177212134768
+      ],
+      [
+        0.0,
+        15.796799611962262,
+        36781.99033157661
+      ]
+    ]
+  },
+  "primary_method": "joint12",
+  "pilot": null,
+  "joint_measured_sibling_dyads": 47,
+  "joint_jackknife_groups": 12,
+  "regression_estimator": "joint_gmm",
+  "measured_sibling_dyads": 47,
+  "all_data": "synthetic",
+  "observed_genomes": 144,
+  "offspring_by_typed_parent_count": {
+    "0": 32,
+    "1": 32,
+    "2": 32
+  },
+  "target_phenotyped_offspring": 95,
+  "chromosomes": 22,
+  "phased_release_shards": 23,
+  "hap_ibd_segment_records": 13969,
+  "total_map_cm": 2420.0,
+  "truth_checks": {
+    "sibling": {
+      "pairs": 60,
+      "mean_true_R": 0.500118611940374,
+      "mean_called_R": 0.5005084812115151,
+      "mean_absolute_error_R": 0.00038986927114120957,
+      "hap_only_mean_absolute_error_R": 0.00046469234778203267,
+      "correlation": 0.9999949611087952
+    },
+    "cousin": {
+      "pairs": 96,
+      "mean_true_R": 0.11903676654442408,
+      "mean_called_R": 0.11860239017100982,
+      "mean_absolute_error_R": 0.0004552526431755304,
+      "hap_only_mean_absolute_error_R": 0.0004552526431755297,
+      "correlation": 0.9998780084954296
+    }
+  },
+  "trio_marker_calls": 1013761,
+  "trio_validation_markers": 1026164,
+  "trio_called_fraction": 0.9879132380399235,
+  "trio_marker_concordance": 1.0,
+  "terminal_cross": "cross_pooled",
+  "paired_hap_only_control": {
+    "cross_pair_rows_unchanged": 96,
+    "complete_trio_kin_changes_all_verified_siblings": 20,
+    "changed_grm_dyads_all_verified_siblings": 60,
+    "all_hbd_diagonals_identical": true,
+    "new_synthetic_height_fit": {
+      "h2": 4.534230145062818,
+      "working_se": 2.71660163875765,
+      "jackknife_se": 2.2276294107013626
+    },
+    "hap_only_synthetic_height_fit": {
+      "h2": 4.501607142593679,
+      "working_se": 2.7133238685269006,
+      "jackknife_se": 2.2109396017021696
+    }
+  }
+}

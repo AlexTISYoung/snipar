@@ -36,13 +36,13 @@ hbd="$out/joined/hbd.tsv.gz"
 [[ -f "$hbd" ]] || { echo "The joint12 common-mask analysis requires HBD output on every chromosome" >&2; exit 2; }
 "$rdr" design --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
   --segments "$out/joined/segments.tsv.gz" --mask "$out/joined/mask.tsv" \
-  --origins "$out/joined/origins.tsv" --out "$out/design.sqlite"
+  --sibling-states "$out/joined/sibling_states.tsv.gz" --origins "$out/joined/origins.tsv" --out "$out/design.sqlite"
 cov=(age male)
 for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
 "$rdr" fit --design "$out/design.sqlite" --phenotypes "$out/inputs/phenotypes.tsv" \
   --trait y --covariates "${cov[@]}" --out "$out/height"
 "$rdr" reml-grm --genotyped "$out/genotyped.tsv" --segments "$out/joined/segments.tsv.gz" \
-  --mask "$out/joined/mask.tsv" --hbd "$hbd" --out "$out/diploid.npz"
+  --mask "$out/joined/mask.tsv" --hbd "$hbd" --sibling-design "$out/design.sqlite" --out "$out/diploid.npz"
 "$rdr" joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
   --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
   --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" \

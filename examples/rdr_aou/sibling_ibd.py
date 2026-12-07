@@ -1,0 +1,176 @@
+"""Run phased snipar on verified siblings and tile their IBD counts on the Workbench map."""
+
+import argparse
+import csv
+import gzip
+import json
+import subprocess
+from collections import defaultdict
+from itertools import combinations, groupby
+from pathlib import Path
+
+import numpy as np
+
+from workbench_inputs import genetic_map, read_text
+
+
+def prepare_pedigree(source, observed, destination):
+    families = defaultdict(list)
+    children = set()
+    with read_text(source) as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            child = row["child_id"]
+            if child not in observed or child in children:
+                raise ValueError(f"Absent or repeated pedigree child {child}")
+            children.add(child)
+            families[row["family_id"]].append(row)
+    expected = set()
+    with destination.open("w") as f:
+        print("FID", "IID", "FATHER_ID", "MOTHER_ID", sep="\t", file=f)
+        for index, rows in enumerate(families.values()):
+            if len(rows) < 2:
+                continue
+            parents = []
+            for role in ("father_id", "mother_id"):
+                ids = {r[role] for r in rows}
+                if len(ids) != 1:
+                    raise ValueError("Conflicting parental identities in a full sibship")
+                parent = ids.pop()
+                if parent not in observed:
+                    # Native snipar groups by parental IDs. An untyped side must
+                    # distinguish this verified sibship from other half-sibships.
+                    parent = f"missing_sibling_parent_{index}_{role}"
+                    while parent in observed:
+                        parent += "_"
+                parents.append(parent)
+            ids = [r["child_id"] for r in rows]
+            for child in ids:
+                print(index + 1, child, *parents, sep="\t", file=f)
+            expected.update(combinations(sorted(ids), 2))
+    return expected
+
+
+def native_grid(ld_path, chrom, map_bp, map_cm):
+    # --ld_out records precisely the marker grid retained by this native fit.
+    with gzip.open(ld_path, "rt") as f:
+        if f.readline().split() != ["CHR", "SNP", "BP", "L2"]:
+            raise ValueError("Unrecognized native LD output")
+        positions = []
+        for line in f:
+            contig, _, pos, _ = line.split()
+            if contig != chrom:
+                raise ValueError("Unexpected chromosome in native LD output")
+            positions.append(int(pos))
+    bp = np.asarray(positions, dtype=np.int64)
+    if (len(bp) < 2 or np.any(np.diff(bp) <= 0) or bp[0] < map_bp[0]
+            or bp[-1] > map_bp[-1]):
+        raise ValueError("Need at least two ordered native sibling markers inside the shared map")
+    return bp, np.interp(bp, map_bp, map_cm)
+
+
+def support_ranges(cm, max_gap):
+    stops = np.flatnonzero(np.diff(cm) > max_gap) + 1
+    bounds = np.r_[0, stops, len(cm)]
+    return [(cm[i], cm[j-1]) for i, j in zip(bounds, bounds[1:]) if cm[i] < cm[j-1]]
+
+
+def write_states(native, out, chrom, expected, bp, edges):
+    """Validate contiguous marker coverage; transfer calls at adjacent SNP midpoints."""
+    seen = set()
+    intervals = 0
+    with gzip.open(out, "wt") as dest:
+        print("id1", "id2", "chrom", "start_cm", "end_cm", "state", sep="\t", file=dest)
+        if not expected:
+            return intervals
+        with gzip.open(native, "rt") as f:
+            data = csv.DictReader(f, delimiter="\t")
+            def pair(row):
+                return tuple(sorted((row["ID1"], row["ID2"])))
+            for key, segments in groupby(data, key=pair):
+                if key not in expected or key in seen:
+                    raise ValueError(f"Unexpected or repeated native full-sibling pair {key}")
+                seen.add(key)
+                start_index = 0
+                for row in segments:
+                    state = int(row["IBDType"])
+                    if (row["Chr"] != chrom.removeprefix("chr") or state not in (0, 1, 2)
+                            or start_index >= len(bp) or bp[start_index] != int(row["start_coordinate"])):
+                        raise ValueError(f"Invalid native state, chromosome or coverage for {key}")
+                    last = int(row["stop_coordinate"])
+                    end_index = int(bp.searchsorted(last))
+                    if end_index < start_index or end_index >= len(bp) or bp[end_index] != last:
+                        raise ValueError(f"Invalid native segment endpoint for {key}")
+                    lo, hi = edges[start_index], edges[end_index + 1]
+                    if hi > lo:
+                        print(*key, chrom, f"{lo:.9f}", f"{hi:.9f}", state, sep="\t", file=dest)
+                        intervals += 1
+                    start_index = end_index + 1
+                if start_index != len(bp):
+                    raise ValueError(f"Incomplete native sibling marker coverage for {key}")
+    if seen != expected:
+        raise ValueError(f"Missing {len(expected - seen)} verified full-sibling pairs")
+    return intervals
+
+
+def run(args):
+    prefix = str(args.out)
+    number = args.chrom.removeprefix("chr")
+    if number not in {str(c) for c in range(1, 23)}:
+        raise ValueError(f"Expected a mapped autosome, received {args.chrom}")
+    map_bp, map_cm = genetic_map(args.map, args.chrom)
+    sample = subprocess.check_output([args.bcftools, "query", "-l", args.vcf], text=True).splitlines()
+    if len(set(sample)) != len(sample):
+        raise ValueError("Duplicate VCF participant IDs")
+    raw = args.out.parent / "native_siblings"
+    raw.mkdir()
+    ped = raw / "pedigree.tsv"
+    expected = prepare_pedigree(args.pedigree, set(sample), ped)
+    bp = edges = np.empty(0)
+    native = raw / f"chr{number}.ibd.segments.gz"
+    # Without a sibling pair the native caller has no measurement to make
+    # and imposes no restriction on the ordinary VCF-callable mask.
+    ranges = [(map_cm[0], map_cm[-1])]
+    if expected:
+        from snipar.scripts import ibd
+
+        native_map = raw / "genetic_map.tsv"
+        np.savetxt(native_map, np.column_stack((map_bp, map_cm)), delimiter="\t",
+                   fmt=["%d", "%.17g"], header="pposition\tgposition", comments="")
+        np.random.seed(20261128)
+        opt = ["--vcf", str(args.vcf), "--pedigree", str(ped), "--phased-ibd",
+               "--p_error", "0.001", "--min_maf", str(args.min_maf), "--threads", str(args.threads),
+               "--no-quality-filter", "--ld_out", "--map", str(native_map), "--chr_range", number,
+               "--out", str(raw / "chr@")]
+        ibd.main(ibd.parser.parse_args(opt))
+        bp, cm = native_grid(raw / f"chr{number}.l2.ldscore.gz", number, map_bp, map_cm)
+        ranges = support_ranges(cm, args.max_gap_cm)
+        # The chromosome benchmark transferred a held-out state from the
+        # physically nearest retained SNP, then integrated using the shared map.
+        middle = (bp[:-1] + bp[1:]) / 2
+        edges = np.round(np.r_[cm[0], np.interp(middle, map_bp, map_cm), cm[-1]], 9)
+    ranges = [(lo, hi) for lo, hi in np.round(ranges, 9) if hi > lo]
+    if not ranges:
+        raise ValueError("No callable sibling-marker intervals on the shared genetic map")
+    intervals = write_states(native, prefix + ".sibling_states.tsv.gz", args.chrom, expected, bp, edges)
+    with open(prefix + ".sibling_support.tsv", "w") as f:
+        print("chrom", "start_cm", "end_cm", sep="\t", file=f)
+        for lo, hi in ranges:
+            print(args.chrom, f"{lo:.9f}", f"{hi:.9f}", sep="\t", file=f)
+    qc = dict(chromosome=args.chrom, caller="snipar_phased", sibling_pairs=len(expected),
+              retained_markers=len(bp), state_intervals=intervals, max_marker_gap_cm=args.max_gap_cm,
+              native_marker_support_cm=sum(b-a for a,b in ranges) if expected else None,
+              genotype_error=0.001, min_maf=args.min_maf, ld_sampling_seed=20261128,
+              input_phase="filtered_release", internal_parent_phasing=True)
+    Path(prefix + ".sibling_ibd.json").write_text(json.dumps(qc, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("vcf", "pedigree", "map", "out"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--chrom", required=True)
+    parser.add_argument("--bcftools", default="bcftools")
+    parser.add_argument("--threads", type=int, default=4)
+    parser.add_argument("--min-maf", type=float, default=0.01)
+    parser.add_argument("--max-gap-cm", type=float, default=0.5)
+    run(parser.parse_args())

@@ -22,6 +22,7 @@ def main(argv=None):
     for k in ("pedigree","genotyped","segments","mask","out"):
         d.add_argument("--"+k,required=True)
     d.add_argument("--hbd",help="observed within-person IBD tracts, complete on the same callable mask; enables self-adjusted sibling sum and difference")
+    d.add_argument("--sibling-states",help="complete phased full-sib IBD states in cM (id1,id2,chrom,start_cm,end_cm,state); use with --hbd")
     d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
     d.add_argument("--origin-policy",choices=("partial","fallback","strict"),default="partial")
     d.add_argument("--tmpdir",help="disk for sorting normalized haplotype segments")

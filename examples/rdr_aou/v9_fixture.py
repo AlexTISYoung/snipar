@@ -68,6 +68,7 @@ def make(args):
                     kin[min(ids[group,mi],ch),max(ids[group,mi],ch)]=.125
         for i,j in combinations([2,3,6,7],2):
             child_pairs.append((group,i,j))
+    truth_pairs=list(child_pairs) + [(g,0,4) for g in range(n) if keep[g,0] and keep[g,4]]
     selected=ids[keep]
     kin[9997,int(selected[0])]=.25;kin[9998,int(selected[0])]=.25
     write(aux/"relatedness/samples_relatedness.tsv","i.s j.s kin",[(a,b,v) for (a,b),v in kin.items()])
@@ -79,7 +80,13 @@ def make(args):
     bim=release/"microarray/plink/cohort.bim";bim.parent.mkdir(parents=True)
     bp=10000*(1+np.arange(sites));cm=110.
     true_r=np.zeros(len(child_pairs)); gtstrings=np.array(["0|0","0|1","1|0","1|1"])
-    with bim.open("w") as panel,zipfile.ZipFile(d/"maps.zip","w") as maps:
+    with bim.open("w") as panel, zipfile.ZipFile(d/"maps.zip","w") as maps, gzip.open(
+            d/"sharing_truth.tsv.gz", "wt") as truth_file:
+        writer = csv.writer(truth_file, delimiter="\t", lineterminator="\n")
+        writer.writerow(("id1", "id2", "relationship", "chrom", "start_cm", "end_cm", "state"))
+        # Crossovers are localized between markers. Score both callers on these
+        # midpoint-defined intervals, clipped to the actual common analysis mask.
+        boundaries = np.r_[0., (np.arange(1, sites) - .5) * cm / (sites - 1), cm]
         for chrom in range(1,23):
             contig=f"chr{chrom}"
             maps.writestr(f"chr{chrom}.map",f"{chrom} . 0 {bp[0]}\n{chrom} . {cm} {bp[-1]}\n")
@@ -98,6 +105,12 @@ def make(args):
             for t,(g,i,j) in enumerate(child_pairs):
                 matches=label[g,:,i,:,None]==label[g,:,j,None,:]
                 true_r[t]+=matches.sum()/(2*sites*22)
+            for g,i,j in truth_pairs:
+                state = (label[g,:,i,:,None] == label[g,:,j,None,:]).sum(axis=(1,2))
+                edges = np.r_[0, np.flatnonzero(np.diff(state)) + 1, sites]
+                kind = "sibling" if (i,j) == (0,4) or i//4 == j//4 else "cousin"
+                writer.writerows((ids[g,i], ids[g,j], kind, contig, boundaries[a], boundaries[b], state[a])
+                                 for a,b in zip(edges,edges[1:]))
             variants=rng.random((n,sites,8))<rng.uniform(.20,.48,(1,sites,1))
             obs=np.take_along_axis(variants[:,:,None,:],label,axis=3)
             # Phase orientation switches mid-chromosome on a subset of sample-chromosomes.

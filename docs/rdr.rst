@@ -207,9 +207,17 @@ The `All of Us v9 walkthrough
 <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
 contains progressively runnable commands, the release-shaped synthetic
 fixture, marker-level origin checks and a complete example from phased VCFs.
-The default runs standalone duoHMM on the observed parent--child edges before
-hap-IBD. Both segment calling and the supported origin labels use the same
-corrected VCF. The walkthrough includes a parent-masked calibration and the
+For verified full siblings, the workflow calls IBD0, IBD1 and IBD2 with
+phased snipar on the filtered v9 phase. A typed parent can inform its internal
+phase correction. For comparisons between families, standalone duoHMM refines
+the VCF on observed parent--child edges before hap-IBD calls haplotype segments
+and within-person HBD. The supported origin labels use that same corrected VCF.
+
+Pass the joined state intervals to ``design --sibling-states``. The design uses
+the common genetic map to average half the snipar state, with haplotype edge
+counts where either sibling has observed HBD. Pass that design to
+``reml-grm --sibling-design`` so the diploid matrix uses the same sibling
+entries. A new pipeline run builds both inputs together. The walkthrough includes a parent-masked calibration and the
 release-phase baseline. Siblings with no typed parent retain unlabelled
 sibling contrasts.
 The height outcome in the fixture checks program behavior and has too little
