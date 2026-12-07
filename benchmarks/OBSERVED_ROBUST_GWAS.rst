@@ -1,6 +1,10 @@
 Robust GWAS with phased family genotypes
 ========================================
 
+We reran both the chromosome 1 tutorial and the chromosome 9 precision
+benchmark after correcting the one-parent contrast in imputation-based
+robust GWAS. The observed-only analysis is unchanged.
+
 The packaged chromosome 1 tutorial has 8,014 genotyped people, 6,000
 phenotypes and 1,000 markers with known simulated direct effects.
 The observed-only command uses both genotyped parents for 1,496 offspring,
@@ -33,7 +37,7 @@ separately to each selected cohort. Starting in the bundled
        --map genetic_map.txt --threads 2 --cpus 1 --out observed
    family.py --bgen chr_@ --chr_range 1 --pedigree pedigree.txt --impute \
        --map genetic_map.txt --threads 2 --out family_@
-   gwas.py phenotype.txt --bgen chr_1 --imp family_1 --robust \
+   gwas.py phenotype.txt --bgen chr_1 --imp family_1 --robust --map genetic_map.txt \
        --threads 2 --cpus 1 --out imputed
 
 The first command uses the joint robust model by default with phased input
@@ -51,73 +55,60 @@ These estimates describe a single simulated phenotype and chromosome.
 Agreement and accuracy
 ----------------------
 
-Both routes used the same 5,014 offspring and returned a finite DGE at
-all 1,000 sites. The across-site correlation between their estimates was
-0.945. The imputation-based estimator had a 0.4% smaller mean SE and a
-2.3% smaller RMSE. The observed-only route recovered a slope closer to one.
-Empirical interval coverage of 93.0% and 94.2% was below 95% for both
-routes in this replicate.
+Both routes returned a direct effect at all 1,000 sites for each cohort.
+Across all 5,014 offspring, their allele-aligned estimates correlated
+at 0.99987. The mean standard errors were 0.022933 and 0.022932, and
+both routes covered the true effect at 930 of 1,000 markers. With
+imputation the one-parent contrast conditions on the allele inherited
+from the *untyped* parent using an explicit call for the typed parent's
+transmission. In 0.0.23 and 0.0.24, conditioning on the opposite
+transmission gave the wrong direct-effect contrast.
 
-In the phased tutorial BGEN, all 482,000 isolated-duo offspring–marker
-observations had a called transmission. All 1,036,000 one-parent
-sibship offspring–marker observations met the joint regression's
-requirement for calls in the proband and at least one sibling.
-
-.. csv-table::
+.. csv-table:: Matched tutorial cohorts after the one-parent correction
    :header: Cohort,Route,People,Finite SNPs,Slope (SE),Mean error,Mean SE,RMSE,95% coverage
 
-   All,Observed,5014,1000,1.023 (0.039),0.00009,0.02293,0.02437,93.0%
-   All,Imputed,5014,1000,1.071 (0.038),-0.00053,0.02285,0.02381,94.2%
-   Mixed background,Observed,3978,1000,0.999 (0.044),0.00036,0.02591,0.02770,93.4%
-   Mixed background,Imputed,3978,1000,1.047 (0.043),-0.00015,0.02540,0.02705,93.1%
+   All,Observed,5014,1000,1.023 (0.039),0.00009,0.022933,0.02437,93.0%
+   All,Imputed,5014,1000,1.022 (0.039),0.00009,0.022932,0.02438,93.0%
+   Mixed background,Observed,3978,1000,0.999 (0.044),0.00036,0.025913,0.02770,93.4%
+   Mixed background,Imputed,3978,1000,0.998 (0.044),0.00038,0.025914,0.02771,93.5%
+   Both parents,Observed,1496,1000,0.990 (0.068),-0.00054,0.040159,0.04271,93.1%
+   Both parents,Imputed,1496,1000,0.990 (0.068),-0.00054,0.040159,0.04271,93.1%
+   Siblings and one parent,Observed,1036,1000,1.098 (0.084),-0.00078,0.049087,0.05280,92.4%
+   Siblings and one parent,Imputed,1036,1000,1.099 (0.084),-0.00079,0.049096,0.05282,92.6%
+   Siblings only,Observed,2000,1000,0.991 (0.060),0.00074,0.035019,0.03741,93.9%
+   Siblings only,Imputed,2000,1000,0.991 (0.060),0.00074,0.035019,0.03741,93.9%
+   One parent only,Observed,482,1000,1.234 (0.204),0.00435,0.126355,0.12797,94.9%
+   One parent only,Imputed,482,1000,1.225 (0.204),0.00470,0.126604,0.12843,94.7%
 
-The mixed background excludes the 1,036 offspring with one typed parent
-and a typed sibling. Adding those families reduced mean SE from 0.02591
-to 0.02293 on the observed-only route and from 0.02540 to 0.02285 on the
-imputation route. The across-site correlation was 0.968 on the background
-cohort. The comparison includes the extra information imputation can
-recover about the missing parent and the difference between the two
-estimators' marker-specific designs.
-
-.. csv-table:: Observed-only GWAS restricted to each family type
-   :header: Typed relatives,People,Finite SNPs,Slope (SE),Mean error,Mean SE,RMSE,95% coverage
-
-   Both parents,1496,1000,0.990 (0.068),-0.00054,0.04016,0.04271,93.1%
-   Siblings and one parent,1036,1000,1.098 (0.084),-0.00078,0.04909,0.05280,92.4%
-   Siblings only,2000,1000,0.991 (0.060),0.00074,0.03502,0.03741,93.9%
-   One parent only,482,1000,1.234 (0.204),0.00435,0.12636,0.12797,94.9%
-
-The existing imputation-based robust command requires four identifiable
-allele-observation groups per marker. None of the four family types alone
-returned a finite imputation-based estimate. The sibling-only cohort
-produced 1,000 missing estimates. The other three single-type analyses
-stopped while constructing the required sibling design. Per-type
-correlations and imputation-based accuracy measures are consequently
-undefined. The mixed background provides a comparison on shared,
-estimable markers after removal of the one-parent sibling families.
+The mixed background removes the 1,036 offspring with one genotyped
+parent and a genotyped sibling. Adding them reduced mean SE from
+0.025913 to 0.022933 with observed genotypes and from 0.025914 to
+0.022932 with imputation. Within isolated duos, the route-to-route
+correlation was 0.99816. Offspring with both parents and siblings with
+neither parent gave identical estimates under the two routes.
 
 Runtimes and memory
 -------------------
 
-With one GWAS worker and two threads on an arm64 Mac (Python 3.12.16),
-observed-only BGEN took 2.71 seconds from startup to summary statistics.
-Starting from the same genotypes, the imputation-based route took 8.44
-seconds, the median of the three paired sums of stage times. When the
-parental genotype file is already available, its GWAS took 2.95 seconds.
+One GWAS worker and two threads on an arm64 Mac (Python 3.12.16)
+gave a median of 4.85 seconds from phased BGEN to observed-only
+summary statistics. The median paired sum of the imputation and GWAS
+times was 15.24 seconds. Individual stage medians appear below.
+The three paired runs varied from 11.51 to 15.48 seconds.
 
 .. csv-table::
    :header: Command and input,Median wall time (s),Median peak RSS (MiB)
 
-   Observed-only GWAS (BGEN and pedigree),2.71,468
-   Observed-only GWAS (VCF and pedigree),2.74,459
-   Observed-only GWAS (BGEN and KING with ages and sexes),2.62,474
-   Sibling IBD and parental imputation (BGEN and pedigree),5.60,541
-   GWAS with existing imputed parental genotypes,2.95,395
+   Observed-only GWAS (BGEN and pedigree),4.85,535
+   Observed-only GWAS (VCF and pedigree),4.75,480
+   Observed-only GWAS (BGEN and KING with ages and sexes),3.71,572
+   Sibling IBD and parental imputation (BGEN and pedigree),7.95,613
+   GWAS with existing imputed parental genotypes,4.00,387
 
 The observed-only effect estimates and SEs matched exactly across the VCF,
 BGEN and KING analyses. The `machine-readable results
-<results/observed_robust_gwas.json>`_ contain the three timings for each
-stage and the complete comparison statistics.
+<results/observed_robust_gwas.json>`_ contain all three timings for each
+stage and each cohort's accuracy measures.
 
 Reproduction
 ------------

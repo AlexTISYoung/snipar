@@ -18,48 +18,48 @@
   "timings": {
     "family": {
       "wall_s": [
-        5.488050875021145,
-        5.600808457937092,
-        5.7536595409037545
+        7.311791500076652,
+        11.240609875065275,
+        7.95402612502221
       ],
-      "median_s": 5.600808457937092,
-      "median_peak_mib": 541.234375
+      "median_s": 7.95402612502221,
+      "median_peak_mib": 613.109375
     },
     "observed": {
       "wall_s": [
-        2.7641802079742774,
-        2.709379959036596,
-        2.6375212920829654
+        4.850189040997066,
+        8.177290874999017,
+        3.6808014169801027
       ],
-      "median_s": 2.709379959036596,
-      "median_peak_mib": 467.640625
+      "median_s": 4.850189040997066,
+      "median_peak_mib": 534.640625
     },
     "imputed": {
       "wall_s": [
-        2.947528125019744,
-        2.60181287501473,
-        3.326917540980503
+        8.16485591698438,
+        3.9955927919363603,
+        3.5533695420017466
       ],
-      "median_s": 2.947528125019744,
-      "median_peak_mib": 395.28125
+      "median_s": 3.9955927919363603,
+      "median_peak_mib": 387.375
     },
     "observed_vcf": {
       "wall_s": [
-        2.743037708918564,
-        2.7429825419094414,
-        3.031573834014125
+        5.056190166040324,
+        4.128618374932557,
+        4.745805499958806
       ],
-      "median_s": 2.743037708918564,
-      "median_peak_mib": 458.53125
+      "median_s": 4.745805499958806,
+      "median_peak_mib": 480.15625
     },
     "observed_king": {
       "wall_s": [
-        2.5612897500395775,
-        2.6214609580347314,
-        2.7035804169718176
+        3.4791684579104185,
+        3.707503499928862,
+        3.7733787080505863
       ],
-      "median_s": 2.6214609580347314,
-      "median_peak_mib": 474.421875
+      "median_s": 3.707503499928862,
+      "median_peak_mib": 572.21875
     }
   },
   "analyses": {
@@ -79,12 +79,12 @@
         "eligible": 5014,
         "finite": 1000,
         "unavailable": 0,
-        "slope": 1.0713905473105343,
-        "slope_se": 0.03785485096737063,
-        "mean_error": -0.0005269335801431339,
-        "rmse": 0.02381062624909136,
-        "mean_se": 0.02284975333698094,
-        "coverage_95": 0.942
+        "slope": 1.0224909968646714,
+        "slope_se": 0.038834323239221105,
+        "mean_error": 9.376773566599489e-05,
+        "rmse": 0.024381607871075215,
+        "mean_se": 0.02293150718510151,
+        "coverage_95": 0.93
       },
       "observed_vcf": {
         "eligible": 5014,
@@ -123,8 +123,14 @@
       },
       "imputed": {
         "eligible": 2000,
-        "finite": 0,
-        "unavailable": 1000
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 0.9911057028763723,
+        "slope_se": 0.05958871839031895,
+        "mean_error": 0.0007399056172380256,
+        "rmse": 0.037413148613628204,
+        "mean_se": 0.03501890733838081,
+        "coverage_95": 0.939
       }
     },
     "one_parent_sibs": {
@@ -141,9 +147,14 @@
       },
       "imputed": {
         "eligible": 1036,
-        "finite": 0,
-        "unavailable": 1000,
-        "error": "No individuals with phenotype observations and genotype observations for this family design"
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.098822857636514,
+        "slope_se": 0.08407765623480097,
+        "mean_error": -0.0007915178674420644,
+        "rmse": 0.05282021544009297,
+        "mean_se": 0.0490955002643168,
+        "coverage_95": 0.926
       }
     },
     "isolated_duos": {
@@ -160,9 +171,14 @@
       },
       "imputed": {
         "eligible": 482,
-        "finite": 0,
-        "unavailable": 1000,
-        "error": "No individuals with phenotype observations and genotype observations for this family design"
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 1.2246086257615885,
+        "slope_se": 0.2043318248566669,
+        "mean_error": 0.004701064628769918,
+        "rmse": 0.12842818175540327,
+        "mean_se": 0.12660404283553361,
+        "coverage_95": 0.947
       }
     },
     "trios": {
@@ -179,9 +195,14 @@
       },
       "imputed": {
         "eligible": 1496,
-        "finite": 0,
-        "unavailable": 1000,
-        "error": "No individuals with phenotype observations and genotype observations for this family design"
+        "finite": 1000,
+        "unavailable": 0,
+        "slope": 0.9896759088728588,
+        "slope_se": 0.06804058080117847,
+        "mean_error": -0.000535164269448626,
+        "rmse": 0.0427147167329833,
+        "mean_se": 0.040159251753240824,
+        "coverage_95": 0.931
       }
     },
     "background": {
@@ -200,39 +221,39 @@
         "eligible": 3978,
         "finite": 1000,
         "unavailable": 0,
-        "slope": 1.0465689045503133,
-        "slope_se": 0.04306738490040762,
-        "mean_error": -0.0001524067444725119,
-        "rmse": 0.027050797134797633,
-        "mean_se": 0.02540271323733032,
-        "coverage_95": 0.931
+        "slope": 0.9978788463845304,
+        "slope_se": 0.04413396681028957,
+        "mean_error": 0.0003792619150108183,
+        "rmse": 0.027706685743450567,
+        "mean_se": 0.02591429888084531,
+        "coverage_95": 0.935
       }
     }
   },
   "comparisons": {
     "all": {
       "common": 1000,
-      "correlation": 0.9447168318711582
+      "correlation": 0.999868306980872
     },
     "zero_parent_sibs": {
-      "common": 0,
-      "correlation": null
+      "common": 1000,
+      "correlation": 1.0
     },
     "one_parent_sibs": {
-      "common": 0,
-      "correlation": null
+      "common": 1000,
+      "correlation": 0.9998888302012452
     },
     "isolated_duos": {
-      "common": 0,
-      "correlation": null
+      "common": 1000,
+      "correlation": 0.9981550523678148
     },
     "trios": {
-      "common": 0,
-      "correlation": null
+      "common": 1000,
+      "correlation": 1.0
     },
     "background": {
       "common": 1000,
-      "correlation": 0.9681333405923526
+      "correlation": 0.9999346569156993
     },
     "observed_vcf": {
       "max_abs_beta_se_diff": [
@@ -247,5 +268,5 @@
       ]
     }
   },
-  "imputed_pipeline_median_s": 8.435579000040889
+  "imputed_pipeline_median_s": 15.236202667001635
 }

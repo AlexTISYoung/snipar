@@ -320,9 +320,12 @@ run the imputation and association in sequence.
 
 On the bundled phenotype, both routes used 5,014 offspring and returned
 finite estimates at all 1,000 SNPs. Their allele-aligned DGEs correlated
-at 0.945. Mean SNP standard errors were 0.02293 for the observed-only
-joint estimator and 0.02285 with imputation. Both files report the effect
-of ``A1``.
+at 0.99987. Mean SNP standard errors were 0.022933 for the observed-only
+joint estimator and 0.022932 with corrected imputation. Both files report
+the effect of ``A1``. Earlier imputation-based robust estimates from versions
+0.0.23 and 0.0.24 used the wrong one-parent adjustment. Regenerate the
+parental file with the phased command above to store which allele each
+typed parent transmitted, then rerun GWAS.
 
 To reproduce the trio and sibling-difference design on the tutorial subset,
 use ``--trios-sibs``. This design is the default for unphased input.
