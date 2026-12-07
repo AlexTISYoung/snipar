@@ -63,6 +63,8 @@ def association(source, work, phenotype, mode, out, log, *, bgen=None, keep=None
         '--robust',
         '--bgen',
         str(bgen or source / 'observed_9'),
+        '--map',
+        str(source / 'map.txt'),
         '--vc_list',
         '.3',
         '.7',
@@ -76,7 +78,7 @@ def association(source, work, phenotype, mode, out, log, *, bgen=None, keep=None
     if mode == 'imputed':
         args += ['--imp', str(source / 'allele_9')]
     else:
-        args += ['--pedigree', str(source / 'pedigree.txt'), '--map', str(source / 'map.txt')]
+        args += ['--pedigree', str(source / 'pedigree.txt')]
         if mode == 'sibling':
             args.append('--no-sibling-transmissions')
         elif mode == 'overlap':
@@ -162,7 +164,7 @@ def compare(source, out, archived=None):
         for cohort, response, panel, subset, modes in [
             ('all', realized, None, None, ['sibling', 'imputed', 'overlap', 'joint']),
             ('one_parent', realized, None, keep, ['sibling', 'overlap', 'joint']),
-            ('conditional_mean', mean, None, None, ['overlap', 'joint']),
+            ('conditional_mean', mean, None, None, ['imputed', 'overlap', 'joint']),
             ('isolated_marker', realized, focal.with_suffix(''), None, ['sibling', 'overlap', 'joint']),
         ]:
             all_cases[cohort] = {}
@@ -174,14 +176,12 @@ def compare(source, out, archived=None):
                 all_cases[cohort][mode] = stats
                 times[name] = wall
                 print(f'{name}: {len(stats)} SNPs in {wall:.2f}s', flush=True)
-        # The old and imputed designs have no chromosome-wide transmission inference at GWAS time.
-        for mode in ['sibling', 'imputed']:
-            name = 'conditional_mean_' + mode
-            stats, elapsed = association(
-                source, work, mean, mode, name, out / (name + '.log'), bgen=focal.with_suffix('')
-            )
-            times[name] = elapsed
-            all_cases['conditional_mean'][mode] = stats
+        # Only the plain sibling contrast is independent of flanking transmissions.
+        name = 'conditional_mean_sibling'
+        stats, times[name] = association(
+            source, work, mean, 'sibling', name, out / (name + '.log'), bgen=focal.with_suffix('')
+        )
+        all_cases['conditional_mean']['sibling'] = stats
         diagnostics = callable_transmissions(source, offspring, present, sids)
     primary = all_cases['all']['sibling']
     result = primary[['BP', 'A1', 'A2']].copy()
@@ -195,15 +195,29 @@ def compare(source, out, archived=None):
     np.testing.assert_array_equal(result.index, sids)
     if not (result[['called_heterozygotes', 'called_transmissions', 'frac_complete_one_parent']].notna().all().all()):
         raise ValueError('Transmission or parental recovery diagnostics are missing for some loci')
+    comparison = {}
     if archived:
         legacy = pd.read_csv(archived, sep='\t', index_col='SNP').loc[result.index]
-        for mode, tag in [('sibling', 'obs'), ('imputed', 'imp')]:
-            np.testing.assert_array_equal(result.A1, legacy['a1_' + tag])
-            np.testing.assert_array_equal(result.A2, legacy['a2_' + tag])
-            for col in ['beta', 'se']:
-                np.testing.assert_allclose(
-                    result[col + '_' + mode], legacy[col + '_' + tag].to_numpy(np.float32), atol=5e-8, rtol=1e-6
-                )
+        if 'beta_joint' in legacy:
+            modes = {'sibling': 'sibling', 'overlap': 'overlap', 'joint': 'joint', 'imputed': 'imputed'}
+            np.testing.assert_array_equal(result.A1, legacy.A1)
+            np.testing.assert_array_equal(result.A2, legacy.A2)
+        else:
+            modes = {'sibling': 'obs', 'imputed': 'imp'}
+            for tag in modes.values():
+                np.testing.assert_array_equal(result.A1, legacy['a1_' + tag])
+                np.testing.assert_array_equal(result.A2, legacy['a2_' + tag])
+        for mode, tag in modes.items():
+            for column in ['beta', 'se']:
+                previous = legacy[column + '_' + tag].to_numpy(np.float32)
+                current = result[column + '_' + mode].to_numpy(np.float32)
+                if mode == 'imputed':
+                    result[column + '_imputed_previous'] = previous
+                    comparison['imputed_' + column + '_changed'] = int(np.count_nonzero(current != previous))
+                    comparison['imputed_' + column + '_max_abs_change'] = float(np.max(np.abs(current - previous)))
+                else:
+                    np.testing.assert_array_equal(current, previous)
+                    comparison[mode + '_' + column + '_unchanged'] = len(current)
     result.to_csv(out / 'chr9_robust_models.tsv.gz', sep='\t')
     digests = {}
     for filename in ('observed_9.bgen', 'allele_9.hdf5', 'pedigree.txt', 'map.txt'):
@@ -231,12 +245,12 @@ def compare(source, out, archived=None):
         'one_parent_only': {},
         'diagnostics': {},
         'seconds': times,
-        'timing': 'Single CLI invocation per job, 1 process, 1 thread. Full 24,000-marker BGEN except isolated marker and conditional means of sibling/imputed routes.',
+        'timing': 'Single CLI invocation per job, 1 process, 1 thread. Full 24,000-marker BGEN except isolated marker and sibling-only conditional mean.',
         'platform': platform.platform(),
         'python': platform.python_version(),
     }
     if archived:
-        summary['checked_old_and_imputed_against_archive'] = True
+        summary['archive_comparison'] = comparison
     causal_row = result.loc[causal]
     for mode in ['sibling', 'imputed', 'overlap', 'joint']:
         stats = all_cases['conditional_mean'][mode].loc[causal]
@@ -297,7 +311,7 @@ if __name__ == '__main__':
     parser.add_argument('--data', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument(
-        '--previous', type=Path, help='Optional prior chr9_comparison.tsv.gz for independent verification'
+        '--previous', type=Path, help='Prior two- or four-estimator per-marker results for matched comparison'
     )
     args = parser.parse_args()
     compare(args.data.resolve(), args.output.resolve(), args.previous)

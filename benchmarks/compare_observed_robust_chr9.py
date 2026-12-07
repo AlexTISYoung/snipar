@@ -143,17 +143,17 @@ def compare(source, output, target_count, seed):
         # The SNP weights are fixed by genotypes and the supplied covariance.
         # Fitting E[y | genotypes] at the causal locus therefore gives the
         # exact conditional expectation over infinitely many residual draws.
-        for trait, response, markers in (('realized', y, panel), ('expected', expected_y, focal)):
+        for trait, response in (('realized', y), ('expected', expected_y)):
             phen = work / 'phenotype.txt'
             offspring[['FID', 'IID']].assign(y=response).to_csv(phen, sep='\t', index=False)
             for mode in ['observed', 'imputed']:
-                extra = ['--pedigree', str(source / 'pedigree.txt'), '--map', str(source / 'map.txt'),
-                         '--no-sibling-transmissions']
+                markers = focal if trait == 'expected' and mode == 'observed' else panel
+                extra = ['--pedigree', str(source / 'pedigree.txt'), '--no-sibling-transmissions']
                 if mode == 'imputed':
                     extra = ['--imp', str(source / 'allele_9')]
                 command = [sys.executable, '-m', 'snipar.scripts.gwas', str(phen), '--robust',
                            '--bgen', str(markers.with_suffix('')), '--out', str(work / mode), '--vc_list', '.3', '.7',
-                           '--threads', '1', '--cpus', '1', *extra]
+                           '--threads', '1', '--cpus', '1', '--map', str(source / 'map.txt'), *extra]
                 start = perf_counter()
                 with (output / f'chr9_{trait}_{mode}.log').open('w') as stream:
                     subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, check=True)
@@ -165,8 +165,9 @@ def compare(source, output, target_count, seed):
                         tables[mode] = pd.DataFrame({'a1': bim[:, 3], 'a2': bim[:, 4],
                             'beta': stats['estimate'][:, 0], 'se': stats['estimate_ses'][:, 0]}, index=bim[:, 1])
                     else:
-                        assert bim[0, 1] == variants[causal] and bim[0, 3] == alleles[0]
-                        expectations[mode] = float(stats['estimate'][0, 0])
+                        signal, = np.flatnonzero(bim[:, 1] == variants[causal])
+                        assert bim[signal, 3] == alleles[0]
+                        expectations[mode] = float(stats['estimate'][signal, 0])
     matched = tables['observed'].join(tables['imputed'], how='inner', lsuffix='_obs', rsuffix='_imp')
     a = matched.a1_obs == matched.a1_imp
     flip = (matched.a1_obs == matched.a2_imp) & (matched.a2_obs == matched.a1_imp)

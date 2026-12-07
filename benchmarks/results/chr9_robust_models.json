@@ -26,31 +26,31 @@
       "sibling": 0.05004616029622654,
       "overlap": 0.04870992920361459,
       "joint": 0.047033247533409546,
-      "imputed": 0.04561936052097008
+      "imputed": 0.047152965417752664
     },
     "summed_information": {
       "sibling": 11325036.432691505,
       "overlap": 11950934.12715823,
       "joint": 12822086.228301484,
-      "imputed": 13641054.759873591
+      "imputed": 12772771.21539484
     },
     "comparisons": {
       "overlap": {
         "relative_to_sibling": 1.0552667267948006,
-        "relative_to_imputed": 0.8761004436631246,
-        "gap_closed": 0.2702472977527162,
+        "relative_to_imputed": 0.9356571041336699,
+        "gap_closed": 0.43232897485407873,
         "median_sibling_over_method_se": 1.027136551256671,
-        "median_method_over_imputed_se": 1.0684588687763743,
-        "fraction_more_precise_than_imputed": 0.00025,
+        "median_method_over_imputed_se": 1.033655382017911,
+        "fraction_more_precise_than_imputed": 0.0,
         "min_relative_information_gain": 0.016267545221334334
       },
       "joint": {
         "relative_to_sibling": 1.1321894021716794,
-        "relative_to_imputed": 0.939962961370027,
-        "gap_closed": 0.6463894426221786,
+        "relative_to_imputed": 1.0038609485815582,
+        "gap_closed": 1.034063568476651,
         "median_sibling_over_method_se": 1.0639961143929582,
-        "median_method_over_imputed_se": 1.0315252801438475,
-        "fraction_more_precise_than_imputed": 0.016958333333333332,
+        "median_method_over_imputed_se": 0.9982670403325107,
+        "fraction_more_precise_than_imputed": 0.9533333333333334,
         "min_relative_information_gain": 0.07302957359619855
       }
     },
@@ -61,24 +61,24 @@
       "beta_sibling": 1.0,
       "beta_overlap": 0.9712044753764992,
       "beta_joint": 0.9353688113191108,
-      "beta_imputed": 0.7795035665819737
+      "beta_imputed": 0.9322027914623646
     },
     "beta_overlap": {
       "beta_sibling": 0.9712044753764992,
       "beta_overlap": 1.0,
       "beta_joint": 0.9631174970850056,
-      "beta_imputed": 0.7471943889138762
+      "beta_imputed": 0.9602182732485388
     },
     "beta_joint": {
       "beta_sibling": 0.9353688113191108,
       "beta_overlap": 0.9631174970850056,
       "beta_joint": 1.0,
-      "beta_imputed": 0.7929323833864051
+      "beta_imputed": 0.9966444192840865
     },
     "beta_imputed": {
-      "beta_sibling": 0.7795035665819737,
-      "beta_overlap": 0.7471943889138762,
-      "beta_joint": 0.7929323833864051,
+      "beta_sibling": 0.9322027914623646,
+      "beta_overlap": 0.9602182732485388,
+      "beta_joint": 0.9966444192840865,
       "beta_imputed": 1.0
     }
   },
@@ -95,15 +95,15 @@
       "conditional_bias_in_se": 7.074969624234811e-08
     },
     "imputed": {
-      "beta": 0.1281515508890152,
-      "se": 0.038368355482816696,
+      "beta": 0.1271003931760788,
+      "se": 0.0396106094121933,
       "interval_95": [
-        0.05295095540349186,
-        0.20335214637453852
+        0.049465024710118766,
+        0.20473576164203883
       ],
       "covers_true_effect": true,
-      "conditional_mean_beta": 0.20016436278820038,
-      "conditional_bias_in_se": 0.004283811128521715
+      "conditional_mean_beta": 0.20017516613006592,
+      "conditional_bias_in_se": 0.00442220235096877
     },
     "overlap": {
       "beta": 0.1294790655374527,
@@ -154,25 +154,36 @@
     "median_called_het_per_marker": 677.0
   },
   "seconds": {
-    "all_sibling": 6.975904582999647,
-    "all_imputed": 24.79317020799499,
-    "all_overlap": 20.970402500010096,
-    "all_joint": 29.24818450002931,
-    "one_parent_sibling": 5.128915667068213,
-    "one_parent_overlap": 17.308743458939716,
-    "one_parent_joint": 23.733178666909225,
-    "conditional_mean_overlap": 21.46641354204621,
-    "conditional_mean_joint": 28.792396874981932,
-    "isolated_marker_sibling": 1.9507636250928044,
-    "isolated_marker_overlap": 1.9404637919506058,
-    "isolated_marker_joint": 2.2642314999829978,
-    "conditional_mean_sibling": 2.001520917052403,
-    "conditional_mean_imputed": 2.2584053749451414
+    "all_sibling": 7.975387791986577,
+    "all_imputed": 37.56745750003029,
+    "all_overlap": 29.58649062504992,
+    "all_joint": 30.78936616599094,
+    "one_parent_sibling": 6.694955957937054,
+    "one_parent_overlap": 26.17323687497992,
+    "one_parent_joint": 27.70171620801557,
+    "conditional_mean_imputed": 39.47202483389992,
+    "conditional_mean_overlap": 29.34322133299429,
+    "conditional_mean_joint": 32.56659416598268,
+    "isolated_marker_sibling": 4.790928749949671,
+    "isolated_marker_overlap": 2.731736582936719,
+    "isolated_marker_joint": 4.044351457967423,
+    "conditional_mean_sibling": 7.509134750114754
   },
-  "timing": "Single CLI invocation per job, 1 process, 1 thread. Full 24,000-marker BGEN except isolated marker and conditional means of sibling/imputed routes.",
+  "timing": "Single CLI invocation per job, 1 process, 1 thread. Full 24,000-marker BGEN except isolated marker and sibling-only conditional mean.",
   "platform": "macOS-26.6.2-arm64-arm-64bit",
   "python": "3.12.16",
-  "checked_old_and_imputed_against_archive": true,
+  "archive_comparison": {
+    "sibling_beta_unchanged": 24000,
+    "sibling_se_unchanged": 24000,
+    "overlap_beta_unchanged": 24000,
+    "overlap_se_unchanged": 24000,
+    "joint_beta_unchanged": 24000,
+    "joint_se_unchanged": 24000,
+    "imputed_beta_changed": 24000,
+    "imputed_beta_max_abs_change": 0.14030484855175018,
+    "imputed_se_changed": 24000,
+    "imputed_se_max_abs_change": 0.007892236113548279
+  },
   "maf": {
     "(-0.001, 0.05]": {
       "markers": 90,
@@ -180,31 +191,31 @@
         "sibling": 0.08531185918384128,
         "overlap": 0.08294997852709558,
         "joint": 0.08017767171065013,
-        "imputed": 0.07778119924995634
+        "imputed": 0.08050630448593034
       },
       "summed_information": {
         "sibling": 12394.285793394827,
         "overlap": 13100.349235328642,
         "joint": 14022.321620556593,
-        "imputed": 14902.253674526179
+        "imputed": 13909.19164031274
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.0569668517979545,
-          "relative_to_imputed": 0.8790851049410264,
-          "gap_closed": 0.2815281037870818,
+          "relative_to_imputed": 0.9418483528086675,
+          "gap_closed": 0.4660774419547632,
           "median_sibling_over_method_se": 1.0285584080967882,
-          "median_method_over_imputed_se": 1.0670567340667838,
+          "median_method_over_imputed_se": 1.030004457044254,
           "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.02721180071730167
         },
         "joint": {
           "relative_to_sibling": 1.1313537427085456,
-          "relative_to_imputed": 0.9409530884933374,
-          "gap_closed": 0.6491454054935323,
+          "relative_to_imputed": 1.0081334690878778,
+          "gap_closed": 1.0746778953121194,
           "median_sibling_over_method_se": 1.0635322427835756,
-          "median_method_over_imputed_se": 1.0328068900196847,
-          "fraction_more_precise_than_imputed": 0.12222222222222222,
+          "median_method_over_imputed_se": 0.9959634197041678,
+          "fraction_more_precise_than_imputed": 0.9555555555555556,
           "min_relative_information_gain": 0.08825667458988473
         }
       },
@@ -216,31 +227,31 @@
         "sibling": 0.07159212992707621,
         "overlap": 0.06967953459197032,
         "joint": 0.0673061623984999,
-        "imputed": 0.0653450306357328
+        "imputed": 0.0675752629551542
       },
       "summed_information": {
         "sibling": 954141.42492027,
         "overlap": 1006735.7674096826,
         "joint": 1078917.0184811489,
-        "imputed": 1145344.8050348621
+        "imputed": 1070727.8523887224
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.05512216650043,
-          "relative_to_imputed": 0.8789805157225465,
-          "gap_closed": 0.2750701502133056,
+          "relative_to_imputed": 0.9402349674230687,
+          "gap_closed": 0.45111891350855887,
           "median_sibling_over_method_se": 1.0272189652396824,
-          "median_method_over_imputed_se": 1.0669050443224317,
-          "fraction_more_precise_than_imputed": 0.0012581253931641854,
+          "median_method_over_imputed_se": 1.0315482661580808,
+          "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.016267545221334334
         },
         "joint": {
           "relative_to_sibling": 1.1307726405142775,
-          "relative_to_imputed": 0.9420019314168965,
-          "gap_closed": 0.6525804799376365,
+          "relative_to_imputed": 1.007648223658474,
+          "gap_closed": 1.0702411616021295,
           "median_sibling_over_method_se": 1.0634145821799323,
-          "median_method_over_imputed_se": 1.0305613230618085,
-          "fraction_more_precise_than_imputed": 0.07024533445166702,
+          "median_method_over_imputed_se": 0.9966768505499723,
+          "fraction_more_precise_than_imputed": 0.9503040469700147,
           "min_relative_information_gain": 0.07302957359619855
         }
       },
@@ -252,31 +263,31 @@
         "sibling": 0.053175057742759275,
         "overlap": 0.051754696564605775,
         "joint": 0.049969702957938254,
-        "imputed": 0.048474429948039355
+        "imputed": 0.05009207663747265
       },
       "summed_information": {
         "sibling": 2400246.4345725044,
         "overlap": 2532872.7688217233,
         "joint": 2717033.919429243,
-        "imputed": 2887659.6987847895
+        "imputed": 2704253.887754915
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.0552552989305202,
-          "relative_to_imputed": 0.8771368627292299,
-          "gap_closed": 0.2721024313188482,
+          "relative_to_imputed": 0.9366253591390885,
+          "gap_closed": 0.43626014053556944,
           "median_sibling_over_method_se": 1.0269480377953526,
-          "median_method_over_imputed_se": 1.067898270307672,
+          "median_method_over_imputed_se": 1.0333305789056757,
           "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.02432144930171387
         },
         "joint": {
           "relative_to_sibling": 1.131981233382463,
-          "relative_to_imputed": 0.9409120889738667,
-          "gap_closed": 0.6499361181085276,
+          "relative_to_imputed": 1.0047258993440658,
+          "gap_closed": 1.042038547215025,
           "median_sibling_over_method_se": 1.0637706843907844,
-          "median_method_over_imputed_se": 1.0308658435607119,
-          "fraction_more_precise_than_imputed": 0.009189514914130762,
+          "median_method_over_imputed_se": 0.9979970964496745,
+          "fraction_more_precise_than_imputed": 0.9581199156372401,
           "min_relative_information_gain": 0.08999935695501549
         }
       },
@@ -288,31 +299,31 @@
         "sibling": 0.04303449067579103,
         "overlap": 0.041881286971362376,
         "joint": 0.040433102552395725,
-        "imputed": 0.03919108421827182
+        "imputed": 0.04050324624648967
       },
       "summed_information": {
         "sibling": 2480508.566358828,
         "overlap": 2618445.849394628,
         "joint": 2809427.3772878284,
-        "imputed": 2990204.250077983
+        "imputed": 2799756.328734122
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.0556084687255403,
-          "relative_to_imputed": 0.875674579529589,
-          "gap_closed": 0.27062674345071375,
+          "relative_to_imputed": 0.9352406216645747,
+          "gap_closed": 0.4320696941131465,
           "median_sibling_over_method_se": 1.027388180709571,
-          "median_method_over_imputed_se": 1.068734815209428,
+          "median_method_over_imputed_se": 1.0341075897160847,
           "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.02769324584128041
         },
         "joint": {
           "relative_to_sibling": 1.1326013606201024,
-          "relative_to_imputed": 0.9395436372664375,
-          "gap_closed": 0.6453239088252442,
+          "relative_to_imputed": 1.003454246519403,
+          "gap_closed": 1.0302932383354884,
           "median_sibling_over_method_se": 1.0642857935874912,
-          "median_method_over_imputed_se": 1.0318165376671513,
-          "fraction_more_precise_than_imputed": 0.0,
+          "median_method_over_imputed_se": 0.9986082538537822,
+          "fraction_more_precise_than_imputed": 0.9518388791593695,
           "min_relative_information_gain": 0.09975555031900663
         }
       },
@@ -324,31 +335,31 @@
         "sibling": 0.038929290218538935,
         "overlap": 0.03789335793650931,
         "joint": 0.03658087254491518,
-        "imputed": 0.03544998436668895
+        "imputed": 0.03663758373138931
       },
       "summed_information": {
         "sibling": 2674588.571662122,
         "overlap": 2822247.664232198,
         "joint": 3028502.715859631,
-        "imputed": 3224461.990836668
+        "imputed": 3019144.5220125457
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.0552081520629222,
-          "relative_to_imputed": 0.8752615699153876,
-          "gap_closed": 0.26853287942475523,
+          "relative_to_imputed": 0.9347838911503656,
+          "gap_closed": 0.4285489553145214,
           "median_sibling_over_method_se": 1.0271970942401194,
-          "median_method_over_imputed_se": 1.0690437614556143,
+          "median_method_over_imputed_se": 1.0342717508560824,
           "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.027974841990054955
         },
         "joint": {
           "relative_to_sibling": 1.132324705170474,
-          "relative_to_imputed": 0.9392272957368029,
-          "gap_closed": 0.6436283912919356,
+          "relative_to_imputed": 1.0030996177158313,
+          "gap_closed": 1.0271601574071432,
           "median_sibling_over_method_se": 1.0641734866467156,
-          "median_method_over_imputed_se": 1.0319468380439165,
-          "fraction_more_precise_than_imputed": 0.0,
+          "median_method_over_imputed_se": 0.9987733283165181,
+          "fraction_more_precise_than_imputed": 0.9488257107540173,
           "min_relative_information_gain": 0.10207625145814148
         }
       },
@@ -360,31 +371,31 @@
         "sibling": 0.03727001195969802,
         "overlap": 0.036280481957837674,
         "joint": 0.0350210621416722,
-        "imputed": 0.03394359074590445
+        "imputed": 0.03507200869465855
       },
       "summed_information": {
         "sibling": 2803157.149384333,
         "overlap": 2957531.728064747,
         "joint": 3174182.8756229556,
-        "imputed": 3378481.7614648575
+        "imputed": 3164979.43286427
       },
       "comparisons": {
         "overlap": {
           "relative_to_sibling": 1.055071681840713,
-          "relative_to_imputed": 0.8754026029675551,
-          "gap_closed": 0.2683260466159361,
+          "relative_to_imputed": 0.9344552755555238,
+          "gap_closed": 0.42665857170450955,
           "median_sibling_over_method_se": 1.0269864996277722,
-          "median_method_over_imputed_se": 1.0686399692683959,
+          "median_method_over_imputed_se": 1.0345161125838769,
           "fraction_more_precise_than_imputed": 0.0,
           "min_relative_information_gain": 0.02504041181921557
         },
         "joint": {
           "relative_to_sibling": 1.1323599450427217,
-          "relative_to_imputed": 0.9395293802760323,
-          "gap_closed": 0.6448980600654237,
+          "relative_to_imputed": 1.002907899704851,
+          "gap_closed": 1.0254363624875962,
           "median_sibling_over_method_se": 1.0641892779131852,
-          "median_method_over_imputed_se": 1.031655554736277,
-          "fraction_more_precise_than_imputed": 0.0,
+          "median_method_over_imputed_se": 0.9988469433869249,
+          "fraction_more_precise_than_imputed": 0.9552699228791773,
           "min_relative_information_gain": 0.10041968901254883
         }
       },
@@ -399,31 +410,31 @@
           "sibling": 0.05010854431938886,
           "overlap": 0.04873954306200635,
           "joint": 0.047051955017292854,
-          "imputed": 0.04557629401436148
+          "imputed": 0.04717522641492429
         },
         "summed_information": {
           "sibling": 3091095.0009030905,
           "overlap": 3266038.600464187,
           "joint": 3505211.763615889,
-          "imputed": 3739417.1722553046
+          "imputed": 3491026.7768787304
         },
         "comparisons": {
           "overlap": {
             "relative_to_sibling": 1.0565959957587798,
-            "relative_to_imputed": 0.8734084618043257,
-            "gap_closed": 0.2698405319013145,
+            "relative_to_imputed": 0.9355524346290746,
+            "gap_closed": 0.43743360760549455,
             "median_sibling_over_method_se": 1.0277602077281573,
-            "median_method_over_imputed_se": 1.070066790037345,
-            "fraction_more_precise_than_imputed": 0.000758495145631068,
+            "median_method_over_imputed_se": 1.0337235636416244,
+            "fraction_more_precise_than_imputed": 0.0,
             "min_relative_information_gain": 0.022143395351404083
           },
           "joint": {
             "relative_to_sibling": 1.1339708946479519,
-            "relative_to_imputed": 0.9373684727189284,
-            "gap_closed": 0.6387515050566136,
+            "relative_to_imputed": 1.0040632706775858,
+            "gap_closed": 1.0354685163552062,
             "median_sibling_over_method_se": 1.0648226535409795,
-            "median_method_over_imputed_se": 1.0328639934544739,
-            "fraction_more_precise_than_imputed": 0.017900485436893203,
+            "median_method_over_imputed_se": 0.9981623195618381,
+            "fraction_more_precise_than_imputed": 0.9579793689320388,
             "min_relative_information_gain": 0.08133561396382705
           }
         },
@@ -435,31 +446,31 @@
           "sibling": 0.049915345730360515,
           "overlap": 0.04864271310556912,
           "joint": 0.04698952919156929,
-          "imputed": 0.045653862605988256
+          "imputed": 0.047106562612194584
         },
         "summed_information": {
           "sibling": 2950805.7116519944,
           "overlap": 3105781.5486527,
           "joint": 3329683.0465987865,
-          "imputed": 3529834.370868344
+          "imputed": 3317232.477880528
         },
         "comparisons": {
           "overlap": {
             "relative_to_sibling": 1.0525198376798395,
-            "relative_to_imputed": 0.8798660850165255,
-            "gap_closed": 0.2676479558204394,
+            "relative_to_imputed": 0.9362568253392569,
+            "gap_closed": 0.4229380910019278,
             "median_sibling_over_method_se": 1.0258587595318225,
-            "median_method_over_imputed_se": 1.0661943494473964,
+            "median_method_over_imputed_se": 1.0332996554725034,
             "fraction_more_precise_than_imputed": 0.0,
             "min_relative_information_gain": 0.01871997819754645
           },
           "joint": {
             "relative_to_sibling": 1.1283979265224748,
-            "relative_to_imputed": 0.9432972476211908,
-            "gap_closed": 0.6543326118944789,
+            "relative_to_imputed": 1.0037533000177947,
+            "gap_closed": 1.0339783276380337,
             "median_sibling_over_method_se": 1.0621385651865678,
-            "median_method_over_imputed_se": 1.0298278914947818,
-            "fraction_more_precise_than_imputed": 0.015944596553390238,
+            "median_method_over_imputed_se": 0.9983377846553894,
+            "fraction_more_precise_than_imputed": 0.9518440972781447,
             "min_relative_information_gain": 0.07399057226538841
           }
         },
@@ -473,31 +484,31 @@
           "sibling": 0.05398964849042869,
           "overlap": 0.05258105551602209,
           "joint": 0.05080380003699169,
-          "imputed": 0.04915137739985008
+          "imputed": 0.05095578336343839
         },
         "summed_information": {
           "sibling": 2597493.5720075304,
           "overlap": 2738047.892574194,
           "joint": 2933790.524776961,
-          "imputed": 3138790.4301745817
+          "imputed": 2921444.973431854
         },
         "comparisons": {
           "overlap": {
             "relative_to_sibling": 1.0541115181501808,
-            "relative_to_imputed": 0.8723258062252668,
-            "gap_closed": 0.2596621769478045,
+            "relative_to_imputed": 0.937223845553996,
+            "gap_closed": 0.4338747106778532,
             "median_sibling_over_method_se": 1.0265642038749756,
-            "median_method_over_imputed_se": 1.07087190356995,
-            "fraction_more_precise_than_imputed": 0.0004899559039686428,
+            "median_method_over_imputed_se": 1.032802432545492,
+            "fraction_more_precise_than_imputed": 0.0,
             "min_relative_information_gain": 0.0181526870291715
           },
           "joint": {
             "relative_to_sibling": 1.1294697921079035,
-            "relative_to_imputed": 0.934688246967091,
-            "gap_closed": 0.6212800752404241,
+            "relative_to_imputed": 1.0042258373706778,
+            "gap_closed": 1.0381092697572143,
             "median_sibling_over_method_se": 1.0626999088269709,
-            "median_method_over_imputed_se": 1.0345097408658956,
-            "fraction_more_precise_than_imputed": 0.01633186346562143,
+            "median_method_over_imputed_se": 0.9980313714529445,
+            "fraction_more_precise_than_imputed": 0.9528009145843541,
             "min_relative_information_gain": 0.07399057226538841
           }
         },
@@ -509,31 +520,31 @@
           "sibling": 0.0465357920149431,
           "overlap": 0.045262740143608676,
           "joint": 0.04368186499049875,
-          "imputed": 0.04247839088961311
+          "imputed": 0.04377488194417762
         },
         "summed_information": {
           "sibling": 3158378.567496828,
           "overlap": 3337417.877205387,
           "joint": 3584210.153807904,
-          "imputed": 3793038.28558882
+          "imputed": 3571378.716826938
         },
         "comparisons": {
           "overlap": {
             "relative_to_sibling": 1.0566870962053345,
-            "relative_to_imputed": 0.8798798287603617,
-            "gap_closed": 0.282102841262423,
+            "relative_to_imputed": 0.9344900504336829,
+            "gap_closed": 0.4335090677302725,
             "median_sibling_over_method_se": 1.027857623640429,
-            "median_method_over_imputed_se": 1.0660274385964494,
+            "median_method_over_imputed_se": 1.0344213035867371,
             "fraction_more_precise_than_imputed": 0.0,
             "min_relative_information_gain": 0.023187816176695186
           },
           "joint": {
             "relative_to_sibling": 1.1348260118952647,
-            "relative_to_imputed": 0.9449443648975724,
-            "gap_closed": 0.6709604756250706,
+            "relative_to_imputed": 1.003592852508335,
+            "gap_closed": 1.031068843441773,
             "median_sibling_over_method_se": 1.0652251589240649,
-            "median_method_over_imputed_se": 1.0288611976768305,
-            "fraction_more_precise_than_imputed": 0.01574286651361102,
+            "median_method_over_imputed_se": 0.9984356641659038,
+            "fraction_more_precise_than_imputed": 0.955723187930469,
             "min_relative_information_gain": 0.08972617398431693
           }
         },

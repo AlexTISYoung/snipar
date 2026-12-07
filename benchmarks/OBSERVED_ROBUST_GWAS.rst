@@ -139,15 +139,15 @@ all imputation-based subgroup runs. The script repeats observed-only GWAS with t
 pedigrees reconstructed from ``--king king.kin0 --agesex agesex.txt``.
 It also runs each robust estimator on identical family-type subsets.
 
-Sibling-only baseline on chromosome 9
--------------------------------------
+Chromosome 9 families and phenotype
+-----------------------------------
 
 We reused the 24,000-marker chromosome 9 storage benchmark generated from the
 haplotypes of 503 European 1000 Genomes participants. Both parents were hidden
 in 1,024 sibships. The remaining families had a typed father (512) or mother
 (512). All 4,096 children had a phenotype. This design tests the precision cost
 of using sibling differences throughout when sibling IBD could recover more
-parental information. This archived baseline uses ``--no-sibling-transmissions``
+parental information. The sibling-only baseline uses ``--no-sibling-transmissions``
 so every child contributes solely to the sibling stratum. The overlapping
 analysis below uses the same genotypes and phenotype.
 
@@ -155,41 +155,25 @@ At rs150986694, the conditional phenotype mean increased by 0.20 units per
 offspring T allele and by 0.25 units per observed parental T allele, centered
 among offspring with a genotyped parent.
 Independent shared-family and individual Gaussian terms had variances 0.3 and
-0.7, respectively. We supplied these variance components to both fits. The
-two estimates at that marker were 0.109 (SE 0.042) for observed-only GWAS
-and 0.128 (SE 0.038) with imputation. With the same genotypes and the
-conditional mean phenotype, they were 0.20000 and 0.20016. With fixed GLS
-weights, these last values give the conditional expectations over repeated
-phenotype draws. Linkage disequilibrium with the causal marker affects
-marginal associations elsewhere on the chromosome.
+0.7, respectively. All four estimators used these known variance components.
+Fitting the conditional mean phenotype gives the expected estimate over
+repeated draws of the residuals with these genotypes and GLS weights.
+Linked variants can show a marginal association with the trait. The simulation
+includes a typed-parent genotype effect and no untyped-parent-specific
+indirect effect.
 
-Both methods estimated all 24,000 SNPs. Their allele-aligned direct-effect
-estimates had correlation 0.780. Mean SE was 0.05005 for observed-only GWAS
-and 0.04562 with imputation. The median ratio of imputed to observed-only
-sampling variances was 0.830, so sibling differences retained 83% of the
-estimated information at the median SNP.
+The imputation recorded all four parental alleles in a median of 50.0%
+of one-parent sibships per SNP (range 47.3–53.1%). The phased BGEN,
+pedigree, map and imputed parental HDF5 were regenerated from the public
+source data. The SHA-256 digest of each file matched its archived input.
+An independent run of the pre-correction estimator reproduced every
+archived imputation-based estimate and SE at the precision stored in the
+GWAS output (24,000 of each).
 
-In the one-parent sibships, the hard-state imputation recorded all four
-parental alleles in a median of 50.0% of families per SNP (range 47.3–53.1%).
-Within each of six MAF intervals, we compared the bottom and top quartiles of
-this recovery fraction, including ties. Pooling the intervals gave median
-recovery fractions of 48.9% and 51.5%. Median observed-only to imputed SE
-ratios across all families were 1.100 and 1.094, respectively. The small
-variation in recovery across these SNPs limits what this comparison can say
-about its contribution to the overall precision difference.
-
-Single-worker, single-thread elapsed times from CLI startup through output
-were 7.07 seconds for observed-only GWAS and 24.18 seconds using the
-existing allele-count HDF5. Both used warm compilation caches on arm64 macOS.
-Earlier four-thread measurements on the full input recorded 38.25 seconds
-for phased sibling IBD and 34.71 seconds for imputation including writing
-(median of three imputation runs). These preprocessing times are separate
-from the GWAS comparison.
-
-Prepare the chromosome 9 data and fixed-seed IBD/posterior outputs following
-the `storage benchmark <IMPUTATION_STORAGE.rst>`_. Use the following commands
-from the installed checkout to create the compatible parental file and run
-the comparison. The phenotype seed is 473902 and the genotype seed is 20261202.
+For this matched comparison, generate the chromosome 9 cohort, fixed-seed
+IBD files and imputed parental HDF5 at commit ``56fd8aea``, following the
+`storage benchmark <IMPUTATION_STORAGE.rst>`_. The phenotype seed is
+473902 and the genotype seed is 20261202. For the last preparation step:
 
 .. code-block:: sh
 
@@ -198,13 +182,11 @@ the comparison. The phenotype seed is 473902 and the genotype seed is 20261202.
        --ibd-posterior simulated/fixed_@.ibd.posterior.hdf5 \
        --parent-origin simulated/fixed_@.ibd.origin.hdf5 --chunks 24 --threads 4 \
        --imputation-encoding allele-count --out simulated/allele_@
-   python benchmarks/compare_observed_robust_chr9.py --data simulated \
-       --output chromosome9_gwas --target-count 24000 --seed 473902
 
-The `chromosome 9 results <results/observed_robust_chr9.json>`_ include
-input checksums and the MAF-stratified recovery comparison. The script
-also writes one row per SNP with aligned estimates, SEs and recovery.
-
+The four-estimator driver below runs the corrected GWAS using this
+archived-format HDF5 and phased BGEN. The `historical two-estimator
+summary <results/observed_robust_chr9.json>`_ records the pre-correction
+baseline.
 
 Adding parental transmissions to the sibling regression
 -------------------------------------------------------
@@ -217,7 +199,7 @@ For heterozygous parents, the call rate was 15,818,543 of 15,837,864
 transmissions at the median SNP. The 2,048 offspring with neither parent
 genotyped contribute sibling information alone. We compared the original
 sibling-only analysis, the covariance-weighted combination of sibling and
-transmission regressions, the joint haplotype regression and the existing
+transmission regressions, the joint haplotype regression and the corrected
 imputation-based robust estimator on the same genotypes, map and phenotype.
 All four fits used the supplied family and residual variance components
 of 0.3 and 0.7.
@@ -232,6 +214,16 @@ estimates with their sampling covariance. For incomplete joint calls
 the default retains available sibling and typed-parent contrasts at that
 marker.
 
+For one-parent rows with three observed parental alleles, the corrected
+imputation-based fit uses the typed parent's dosage and the allele received
+from the untyped parent as nuisance covariates in the offspring dosage
+regression. It obtains the latter allele by subtracting the typed parent's
+transmission from the child's dosage. Flanking phased markers identify the
+transmission independently of the focal genotype. Unresolved one-parent
+rows with a genotyped sibling can supply a sibling contrast instead. Families
+where both parental dosages are recovered still contribute both parental
+covariates.
+
 We define information at a marker as the reciprocal of the squared DGE SE.
 The reported proportion of the gap closed is the difference in summed
 information between a method and the sibling-only fit, divided by the
@@ -244,16 +236,35 @@ of callable transmissions.
 .. csv-table:: Precision across all 4,096 offspring and all 24,000 markers
    :header: Robust estimator,Mean SE,Information relative to sibling only,Information relative to imputed,Gap closed
 
-   Sibling only,0.05005,1.000,0.830,0.0%
-   Covariance-weighted overlap,0.04871,1.055,0.876,27.0%
-   Joint haplotype regression,0.04703,1.132,0.940,64.6%
-   Imputation based,0.04562,1.205,1.000,100.0%
+   Sibling only,0.05005,1.000,0.887,0.0%
+   Covariance-weighted overlap,0.04871,1.055,0.936,43.2%
+   Joint haplotype regression,0.04703,1.132,1.004,103.4%
+   Corrected imputation based,0.04715,1.128,1.000,100.0%
 
-The joint regression recovered 64.6% of the additional precision available
-with imputation. Its median SE was 6.0% below the sibling-only SE, 3.45%
-below the overlap SE, and 3.15% above the imputation-based SE. All 24,000
-markers gained information relative to sibling-only regression; 1.70% had a
-smaller SE than the imputation-based estimator.
+The joint model gained 13.2% in summed information over sibling contrasts.
+The corrected imputation-based estimator gained 12.8%. The joint gain
+therefore accounted for 103.4% of the difference between imputation-based
+and sibling-only GWAS. In absolute terms the joint model had 0.39% more
+summed information than the corrected comparator. Its SE was smaller at
+95.3% of sites, with a median joint-to-imputed SE ratio of 0.9983.
+
+The previously reported 64.6% closure for the joint model and 27.0% for
+overlap used an incorrect one-parent contrast. The legacy comparator had
+a mean SE of 0.04562 and 6.8% more summed nominal information than the
+corrected comparator. Correcting the model changed the imputation-based
+direct-effect estimate and SE at every site. The correlation between
+the old and corrected imputation-based estimates was 0.796. For corrected
+imputation versus sibling-only GWAS it was 0.932.
+
+We regenerated the parental HDF5 using the corrected writer, the same
+phased BGEN and map, and the same sibling IBD and parent-of-origin
+sidecars. Its saved typed-parent transmissions gave identical estimates
+and SEs at every one of the 24,000 markers with either phased BGEN or
+matching unphased PLINK BED as the observed GWAS input. With BED and the
+archived HDF5, neither file supplies parental transmissions. The resulting
+sibling fallback for eligible three-allele rows gave a mean SE of 0.05169
+and 83.2% of the summed information of the phased comparator. These families
+all have a genotyped sibling; the benchmark contains no isolated duos.
 
 .. csv-table:: Causal marker rs150986694 (T allele; true direct effect 0.20)
    :header: Estimator,DGE,SE,DGE with conditional mean phenotype
@@ -261,13 +272,13 @@ smaller SE than the imputation-based estimator.
    Sibling only,0.10911,0.04212,0.20000
    Covariance-weighted overlap,0.12948,0.04105,0.19917
    Joint haplotype regression,0.12532,0.03960,0.20000
-   Imputation based,0.12815,0.03837,0.20016
+   Corrected imputation based,0.12710,0.03961,0.20018
 
 As a negative control, we kept only the causal marker in the BGEN, so neither
 child's inherited copy could be anchored by flanking data. Both
 transmission-enabled analyses reverted to the sibling estimate and SE
-at this marker. The conditional-mean comparison above used the full
-chromosome for both transmission-enabled estimators.
+at this marker. The conditional-mean comparison used the full
+chromosome for all three fits that use parental transmissions.
 
 Restricting both observed analyses to the 1,024 families with a genotyped
 parent isolates the change in the families that supply these transmissions.
@@ -276,32 +287,33 @@ regression on the same 2,048 offspring, summed information increased by
 13.5% under the overlap method and by 26.2% under the joint method.
 Mean SE was 0.07044, 0.06608 and 0.06270, respectively.
 
-Across six MAF bins, the joint model closed between 64.4% and 65.3% of
-the gap. Within each bin we also grouped SNPs by the number of callable
-transmissions from heterozygous parents, retaining ties at the quartile
-thresholds. Pooling the bottom and top quartiles across bins gave 62.1%
-and 67.1% of the gap closed, respectively. The corresponding bottom and
-top quartiles of imputed four-allele recovery gave 63.9% and 65.4%.
+Across six MAF bins the joint model closed 102.5–107.4% of the gap.
+Within each bin we grouped SNPs by the number of callable transmissions
+from heterozygous parents, retaining ties at the quartile thresholds.
+Pooling the bottom and top quartiles across bins gave 103.8% and 103.1%
+closure, respectively. For the corresponding quartiles of four-allele
+parental recovery the figures were 103.5% and 103.4%.
 Joint calls were available at 48,977,010 of 49,152,000 one-parent
 child–marker observations (99.64%), including 2,038 of 2,048 at the
 causal marker.
 
-Whole-chromosome GWAS took 6.98 seconds for sibling-only, 20.97 seconds
-for overlap, 29.25 seconds for the joint model, and 24.79 seconds for
-the imputation-based model using existing parental genotypes. These were
-single timed invocations including process startup, input and output, on
-arm64 macOS with one worker and one thread. The 38.25-second sibling
-IBD and 34.71-second imputation measurements above describe the separate
-four-thread preprocessing needed to create the parental file.
+Whole-chromosome GWAS took 8.0 seconds for sibling-only, 29.6 seconds for
+overlap, 30.8 seconds for the joint model and 37.6 seconds for the corrected
+imputation-based model using the archived HDF5. The last timed fit includes
+inferring transmissions from phased genotypes. Times include startup and
+I/O with one worker and one thread on arm64 macOS. They are single runs on
+a shared machine. Separate four-thread preprocessing in the storage
+benchmark took 38.25 seconds for sibling IBD and 34.71 seconds for imputation.
 
 To rerun all four fits, use the chromosome 9 inputs prepared above.
-The optional ``--previous`` argument checks all 24,000 sibling-only and
-imputed SNP estimates and SEs against the original per-marker results.
+The optional ``--previous`` argument verifies unchanged observed-only
+estimates and SEs and records the archived imputation-based estimates and
+SEs. It accepts the earlier two- or four-estimator per-marker file.
 
 .. code-block:: sh
 
    python benchmarks/compare_overlapping_robust_chr9.py --data simulated \
-       --previous chromosome9_gwas/chr9_comparison.tsv.gz --output chromosome9_joint
+       --previous archived/chr9_robust_models.tsv.gz --output chromosome9_joint
 
 The program writes ``chr9_robust_models.tsv.gz`` with effect alleles,
 estimates, SEs, and transmission diagnostics, plus
@@ -310,7 +322,9 @@ phenotype, timings and MAF-stratified comparisons. The ``causal_DGE``
 column is the simulated structural effect. Markers in LD with the causal
 site can have a nonzero marginal association. The `four-model results
 <results/chr9_robust_models.json>`_ include input checksums and the
-precision changes in each MAF bin.
+precision changes in each MAF bin. The `per-marker results
+<results/chr9_robust_models.tsv.gz>`_ include effect estimates and SEs
+before and after correction.
 
 Repeated-phenotype check of sampling covariance
 -----------------------------------------------
