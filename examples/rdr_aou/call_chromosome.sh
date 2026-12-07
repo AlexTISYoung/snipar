@@ -28,6 +28,11 @@ region=$(awk -v c="$chr" '$1==c {if(!n++)a=$4; b=$4} END {if(n<2)exit 1; print c
 "$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf" |
   "$bcf" view -q "${MIN_MAF:-0.01}:minor" -e 'F_MISSING>0' -Ou |
   "$bcf" norm -d all -Oz -o "$tmp/$chrom.vcf.gz"
+# Sibling states use the filtered release phase. Native snipar uses the typed
+# parents in its own parent-aware step; both callers see the same genotypes.
+"$py" "$here/sibling_ibd.py" --vcf "$tmp/$chrom.vcf.gz" --pedigree "$pedigree" \
+  --map "$map" --chrom "$chrom" --bcftools "$bcf" --threads "${THREADS:-4}" \
+  --min-maf "${MIN_MAF:-0.01}" --out "$tmp/$chrom" >"$tmp/$chrom.sibling_ibd.log"
 origin_args=()
 phase_mode="${FAMILY_PHASE:-duohmm}"
 analysis_vcf="$tmp/$chrom.vcf.gz"
@@ -50,7 +55,7 @@ mask_args=()
 if [[ -n "${CALLABLE_MASK:-}" ]]; then mask_args=(--callable-mask "$CALLABLE_MASK"); fi
 "$py" "$here/workbench_inputs.py" chromosome --vcf "$analysis_vcf" \
   ${origin_args[@]+"${origin_args[@]}"} --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
-  --bcftools "$bcf" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
+  --bcftools "$bcf" --sibling-support "$tmp/$chrom.sibling_support.tsv" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
 # Publish only complete per-chromosome directories, never combine old/new shards.
 if [[ -e "$dest/$chrom" ]]; then echo "Output $dest/$chrom exists. Use a new run directory." >&2; exit 1; fi
 "$py" -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$tmp" "$dest/$chrom"

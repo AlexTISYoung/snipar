@@ -21,10 +21,10 @@ def mask_signature(masks):
     return h.hexdigest()
 
 
-def load_hbd(path,idx,masks,genome):
+def load_hbd(path,idx,masks,genome,digest=None):
     """Union duplicate/overlapping positive HBD calls and intersect the common mask."""
     by=defaultdict(list)
-    for row in ibd.records(path,["id","chrom","start_cm","end_cm"]):
+    for row in ibd.records(path,["id","chrom","start_cm","end_cm"],digest):
         if row["id"] not in idx or row["chrom"] not in masks:
             continue
         a,b=ibd.interval(row)
@@ -51,7 +51,7 @@ def compatible(active,fa,fb):
     return len(active)==len({a for a,_ in active})==len({b for _,b in active})
 
 
-def local_sharing(rows,left,right,genome):
+def local_sharing(rows,left,right,genome,only_hbd=False):
     events=defaultdict(list)
     for _,_,ch,h,k,lo,hi in rows:
         pos=2*h+k
@@ -65,7 +65,7 @@ def local_sharing(rows,left,right,genome):
     for x in sorted(events):
         if before is not None:
             active={divmod(t,2) for t,v in enumerate(state[:4]) if v}
-            if active:
+            if active and (not only_hbd or state[4] or state[5]):
                 width=(x-before)/genome
                 r+=len(active)*width/2
                 delta2+=(len(active)==2 and not (state[4] or state[5]))*width
@@ -76,14 +76,15 @@ def local_sharing(rows,left,right,genome):
     return r,delta2,valid
 
 
-def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch):
+def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch,sibling_states=None):
     people=dest.execute("SELECT person,id,family FROM people ORDER BY person").fetchall()
     idx={who:i for i,who,_ in people}
     home={who:f for _,who,f in people}
     groups=defaultdict(list)
     for i,_,f in people:
         groups[f].append(i)
-    tracks,frac=load_hbd(hbd,idx,masks,genome)
+    hbd_digest = hashlib.sha256() if sibling_states else None
+    tracks,frac=load_hbd(hbd,idx,masks,genome,hbd_digest)
     sharing=defaultdict(lambda:[0.,0.,True])
     with sqlite3.connect(Path(scratch)/"within.sqlite") as con:
         con.execute("CREATE TABLE edge(i,j,ch,h,k,lo,hi)")
@@ -94,6 +95,8 @@ def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch):
                 if a==b or a not in idx or b not in idx or home[a]!=home[b] or ch not in masks:
                     continue
                 i,j=idx[a],idx[b];h,k=ibd.hap(row["hap1"]),ibd.hap(row["hap2"])
+                if sibling_states and (i,ch) not in tracks and (j,ch) not in tracks:
+                    continue
                 if j<i:
                     i,j,h,k=j,i,k,h
                 lo,hi=ibd.interval(row)
@@ -102,14 +105,23 @@ def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch):
         con.executemany("INSERT INTO edge VALUES(?,?,?,?,?,?,?)",relevant_rows())
         cur=con.execute("SELECT * FROM edge ORDER BY i,j,ch")
         for (i,j,ch),rs in groupby(cur,lambda v:v[:3]):
-            r,d,ok=local_sharing(rs,tracks.get((i,ch)),tracks.get((j,ch)),genome)
+            r,d,ok=local_sharing(rs,tracks.get((i,ch)),tracks.get((j,ch)),genome,only_hbd=bool(sibling_states))
             z=sharing[i,j];z[0]+=r;z[1]+=d;z[2]&=ok
+        if sibling_states:
+            from .rdr_sibling_states import integrate
+            metadata.update(integrate(con,sibling_states,idx,home,groups,masks,tracks,genome,sharing))
+            metadata["hbd_signature"] = hbd_digest.hexdigest()
+            metadata["sibling_ibd_signature"] = hashlib.sha256(
+                "".join(metadata[k] for k in ("mask_signature","sibling_states_signature","genotyped_signature",
+                                               "hbd_signature","segments_signature")).encode()
+            ).hexdigest()
     # When attaching HBD to an older cache, compare all previously accepted
     # raw sibling totals. A mismatch indicates a different mask or IBD source.
-    for i,j,r0,_ in dest.execute("SELECT i,j,r,ibd2 FROM sib_pairs"):
-        r=sharing[min(i,j),max(i,j)][0]
-        if not math.isclose(r,r0,rel_tol=1e-8,abs_tol=1e-9):
-            raise ValueError("supplied segments or mask differ from the cached sibling relatedness")
+    if not sibling_states:
+        for i,j,r0,_ in dest.execute("SELECT i,j,r,ibd2 FROM sib_pairs"):
+            r=sharing[min(i,j),max(i,j)][0]
+            if not math.isclose(r,r0,rel_tol=1e-8,abs_tol=1e-9):
+                raise ValueError("supplied segments or mask differ from the cached sibling relatedness")
     dest.execute("DROP TABLE sib_pairs")
     dest.execute("CREATE TABLE sib_pairs(i INTEGER,j INTEGER,r REAL,ibd2 REAL,r_self REAL,coherent INTEGER)")
     dest.execute("CREATE TABLE self_relatedness(person INTEGER PRIMARY KEY, f REAL)")

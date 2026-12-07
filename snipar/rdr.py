@@ -8,6 +8,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from itertools import combinations
 import json
+import hashlib
 import os
 from pathlib import Path
 import sqlite3
@@ -54,6 +55,10 @@ def build_design(args):
     if out.exists():
         raise FileExistsError(f"choose a new design path: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
+    sibling_states = getattr(args, "sibling_states", None)
+    if sibling_states and not getattr(args, "hbd", None):
+        raise ValueError("--sibling-states requires measured --hbd on the same mask")
+    segments_digest = hashlib.sha256() if sibling_states else None
     qc = defaultdict(int)
     qc["one_parent_origin_fractions"] = []
     mask, length, origins = ibd.mask_and_origins(args.mask, args.origins)
@@ -70,9 +75,10 @@ def build_design(args):
         scratch_path = Path(scratch)/"accumulate.sqlite"
         with sqlite3.connect(scratch_path) as con:
             con.execute("PRAGMA temp_store=FILE")
-            ibd.ingest_segments(con, args.segments, mask, nodes, qc)
+            ibd.ingest_segments(con, args.segments, mask, nodes, qc, digest=segments_digest)
             trio_kin=defaultdict(float)
-            sib = ibd.accumulate(con, families, nodes, length, ix, qc,trio_kin=trio_kin)
+            sib = ibd.accumulate(con, families, nodes, length, ix, qc, trio_kin=trio_kin,
+                                 within_from_segments=sibling_states is None)
             con.commit()
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".rdr-design-") as stage:
             publish = Path(stage)/"design.sqlite"
@@ -95,7 +101,6 @@ def build_design(args):
                     JOIN homes f ON f.f=x.f JOIN homes g ON g.f=x.g
                     JOIN categories c ON c.ma=f.mode AND c.mb=g.mode
                     WHERE ABS(x.q)>? ORDER BY edge,x.i,x.j""", (len(block_names),TOL))
-                rdr_trios.store(dest,families,ix,trio_kin,mask,length,getattr(args,"hbd",None))
                 dest.execute("CREATE TABLE sib_pairs(i INTEGER,j INTEGER,r REAL,ibd2 REAL,coherent INTEGER)")
                 def sibling_rows():
                     for f in families:
@@ -103,7 +108,8 @@ def build_design(args):
                             value = sib.get(tuple(sorted((a,b))),(0.,0.))
                             if value is not None:
                                 yield ix[a],ix[b],float(value[0]),float(value[1]),int(np.isfinite(value[1]))
-                dest.executemany("INSERT INTO sib_pairs VALUES(?,?,?,?,?)",sibling_rows())
+                if not sibling_states:
+                    dest.executemany("INSERT INTO sib_pairs VALUES(?,?,?,?,?)",sibling_rows())
                 coverage = qc.pop("one_parent_origin_fractions")
                 qc["one_parent_sibship_split"] = ibd.split_sibship_coverage(families)
                 qc.update(schema=SCHEMA,joint_design_version=1, people=len(roster), blocks=len(block_names),
@@ -114,8 +120,20 @@ def build_design(args):
                           sib_pairs=dest.execute("SELECT count(*) FROM sib_pairs").fetchone()[0])
                 qc["mask_signature"]=rdr_hbd.mask_signature(mask)
                 qc["within_predictor"]="r"
+                if sibling_states:
+                    qc["segments_signature"] = segments_digest.hexdigest()
+                    qc["genotyped_signature"] = ibd.roster_signature(
+                        row["id"] for row in ibd.records(args.genotyped, ["id"]))
                 if getattr(args,"hbd",None):
-                    rdr_hbd.update_siblings(dest,args.segments,args.hbd,mask,length,qc,scratch)
+                    rdr_hbd.update_siblings(dest,args.segments,args.hbd,mask,length,qc,scratch,sibling_states)
+                if sibling_states:
+                    # Siblings can also occur as parents of children in other trios.
+                    members = {s for f in families if len(f.known)==2 for s in (*f.kids,*f.known)}
+                    for a,b,r in dest.execute("""SELECT l.id,t.id,s.r FROM sib_pairs s
+                              JOIN people l ON s.i=l.person JOIN people t ON s.j=t.person"""):
+                        if a in members and b in members:
+                            trio_kin[tuple(sorted((a,b)))] = r
+                rdr_trios.store(dest,families,ix,trio_kin,mask,length,getattr(args,"hbd",None))
                 dest.execute("CREATE TABLE metadata(json TEXT)")
                 dest.execute("INSERT INTO metadata VALUES(?)",(json.dumps(dict(qc),allow_nan=False),))
             # Same filesystem. Existing output is never replaced, even in a race.

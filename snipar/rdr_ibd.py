@@ -2,6 +2,7 @@
 import bisect
 import csv
 import gzip
+import hashlib
 import itertools
 import math
 from collections import defaultdict
@@ -16,13 +17,25 @@ COMPONENT = {tuple(sorted((a,b))): j+1 for j,(a,b) in enumerate(itertools.combin
 M = len(LABELS)
 
 
-def records(path, required):
+def records(path, required, digest=None):
     opener = gzip.open if str(path).endswith(".gz") else open
     with opener(path, "rt", newline="") as handle:
-        reader = csv.DictReader(handle, delimiter="\t")
+        def signed_lines():
+            for line in handle:
+                digest.update(line.encode("utf-8"))
+                yield line
+        reader = csv.DictReader(handle if digest is None else signed_lines(), delimiter="\t")
         if not set(required).issubset(reader.fieldnames or ()):
             raise ValueError(f"{path} requires columns {', '.join(required)}")
         yield from reader
+
+
+def roster_signature(ids):
+    digest = hashlib.sha256()
+    for sample in sorted(ids):
+        value = sample.encode("utf-8")
+        digest.update(len(value).to_bytes(8, "big") + value)
+    return digest.hexdigest()
 
 
 def num(x):
@@ -241,13 +254,13 @@ def split_sibship_coverage(families):
                 fraction_of_child_map_split=supported_child_fraction)
 
 
-def ingest_segments(con, path, masks, nodes, qc, calibration=False):
+def ingest_segments(con, path, masks, nodes, qc, calibration=False, digest=None):
     con.execute("CREATE TABLE segments (p INTEGER,h INTEGER,t INTEGER,k INTEGER,c TEXT,a REAL,b REAL)")
     # Map long cohort IDs to compact integer keys for the disk sort/index.
     ids=sorted(nodes)
     ix={person:i for i,person in enumerate(ids)}
     buffer=[]
-    for row in records(path,["id1","hap1","id2","hap2","chrom","start_cm","end_cm"]):
+    for row in records(path,["id1","hap1","id2","hap2","chrom","start_cm","end_cm"],digest):
         qc["segment_rows_read"]+=1
         i,j,c=row["id1"],row["id2"],row["chrom"]
         if i not in nodes or j not in nodes or c not in masks or i==j:
@@ -302,7 +315,7 @@ def diploid_interval_sums(events,genome):
     return np.array([count,ibd2]),valid
 
 
-def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None):
+def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None,within_from_segments=True):
     buffer={}
     sib=defaultdict(lambda:np.zeros(2))
     invalid=set()
@@ -326,7 +339,8 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
             for b in nodes[other]:
                 A,B=families[a],families[b]
                 if a==b:
-                    siblings|=(person in A.kids and other in A.kids and person in elig and other in elig)
+                    siblings|=(within_from_segments and person in A.kids and other in A.kids
+                               and person in elig and other in elig)
                     continue
                 if not active[a] or not active[b] or A.members & B.members:
                     continue
@@ -368,7 +382,8 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
     flush()
     for key in invalid:
         sib[key][1]=np.nan
-    qc["within_dyads_incompatible_outbred_call"]=len(invalid)
+    if within_from_segments:
+        qc["within_dyads_incompatible_outbred_call"]=len(invalid)
     return sib
 
 

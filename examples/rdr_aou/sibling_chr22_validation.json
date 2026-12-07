@@ -1,0 +1,60 @@
+{
+  "cohort": "NYGC 30x 1000 Genomes (GRCh38), five real sibling-parent quads",
+  "chromosome": "chr22",
+  "data_reference": "https://doi.org/10.1016/j.cell.2022.08.004",
+  "method_reference": "https://doi.org/10.1038/s41588-022-01085-0",
+  "calibration": "Native phased HMM, within-roster AF and LD weights. Independent phasing with 191 unrelated participants after physical parent masking.",
+  "hap_ibd": "15Jun23.92f; 2 cM minimum seed/output, 100 markers; standalone duoHMM where one parent was available.",
+  "heldout_state_endpoint": "Both parents heterozygous and at least one child homozygous. Isolated discordant Mendelian labels were smoothed.",
+  "relatedness_endpoint": "Mean absolute error across families in cM-weighted relatedness, restricted to intervals independently labelled by agreeing parental transmission markers.",
+  "masks": {
+    "zero_parents": {
+      "heldout_family_sites": 7916,
+      "validated_pair_cm": 251.79058895547553,
+      "fraction_of_tested_map_validated": 0.6931433815181207,
+      "method": {
+        "snipar_phased": {
+          "correct": 7272,
+          "mean_absolute_error": 0.02287538542470787
+        },
+        "hap_ibd": {
+          "correct": 6366,
+          "mean_absolute_error": 0.09399041510515849
+        }
+      },
+      "pipeline_replay": {
+        "verified_native_marker_grid": 34350,
+        "verified_sibling_pairs": 5,
+        "identical_native_segments": 28,
+        "verified_marker_pair_states": 171750,
+        "common_map_cm": 72.651805,
+        "hbd_pair_fraction": 0.0,
+        "max_design_grm_or_ibd2_error": 1.1102230246251565e-16
+      }
+    },
+    "one_parent": {
+      "heldout_family_sites": 7916,
+      "validated_pair_cm": 251.79058895547553,
+      "fraction_of_tested_map_validated": 0.6931433815181207,
+      "method": {
+        "snipar_phased": {
+          "correct": 7727,
+          "mean_absolute_error": 0.008060414643707815
+        },
+        "hap_ibd_after_duohmm": {
+          "correct": 7238,
+          "mean_absolute_error": 0.035749272245670725
+        }
+      },
+      "pipeline_replay": {
+        "verified_native_marker_grid": 34350,
+        "verified_sibling_pairs": 5,
+        "identical_native_segments": 43,
+        "verified_marker_pair_states": 171750,
+        "common_map_cm": 72.651805,
+        "hbd_pair_fraction": 0.0,
+        "max_design_grm_or_ibd2_error": 1.1102230246251565e-16
+      }
+    }
+  }
+}

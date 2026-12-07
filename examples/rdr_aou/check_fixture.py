@@ -5,7 +5,9 @@ import gzip
 import json
 from pathlib import Path
 from collections import Counter, defaultdict
+import sqlite3
 import numpy as np
+from check_sibling_fixture import check_sibling_truth, compare_hap_only
 
 
 def rows(p):
@@ -49,32 +51,40 @@ def check(fixture,run):
                              ("informative_markers","called_markers","concordant_markers")]
     assert called>0 and correct/called>.98
     mask=sum(float(r["end_cm"])-float(r["start_cm"]) for r in rows(run/"joined/mask.tsv"))
-    truth={tuple(sorted((r["id1"],r["id2"]))):(r["relationship"],float(r["true_R"]))
-           for r in rows(fixture/"relationships_truth.tsv") if {r["id1"], r["id2"]} <= typed}
-    # On this genotyping fixture each phased homolog-pair call is disjoint.
-    # Merge before summing to make the comparison invariant to duplicated records.
-    tracts=defaultdict(list); total=0
-    for r in rows(run/"joined/segments.tsv.gz"):
-        total+=1
-        i,j=r["id1"],r["id2"]
-        a,b=r["hap1"],r["hap2"]
-        if i>j:
-            i,j=j,i; a,b=b,a
-        if (i,j) in truth: tracts[(i,j,a,b,r["chrom"])].append((float(r["start_cm"]),float(r["end_cm"])))
-    lengths=Counter()
-    for (i,j,_,__,___),t in tracts.items():
-        prev=-float("inf")
-        for lo,hi in sorted(t):
-            lengths[i,j]+=max(0,hi-max(prev,lo))
-            prev=max(prev,hi)
-    quality={}
-    for kind in ("sibling","cousin"):
-        pairs=[(v,lengths[k]/(2*mask)) for k,(rel,v) in truth.items() if rel==kind]
-        known,estimated=np.asarray(pairs).T
-        quality[kind]=dict(pairs=len(pairs),mean_true_R=float(known.mean()),mean_called_R=float(estimated.mean()),
-                           mean_absolute_error_R=float(np.mean(abs(estimated-known))),
-                           correlation=float(np.corrcoef(known,estimated)[0,1]))
-        assert quality[kind]["mean_absolute_error_R"]<.025,quality[kind]
+    with sqlite3.connect(run/"design.sqlite") as db:
+        design_info=json.loads(db.execute("SELECT json FROM metadata").fetchone()[0])
+    hybrid = {}
+    if design_info.get("sibling_ibd_source") == "snipar_phased":
+        hybrid = check_sibling_truth(fixture,run)
+        quality = hybrid.pop("truth_checks")
+        total = sum(1 for _ in rows(run/"joined/segments.tsv.gz"))
+    else:
+        truth={tuple(sorted((r["id1"],r["id2"]))):(r["relationship"],float(r["true_R"]))
+               for r in rows(fixture/"relationships_truth.tsv") if {r["id1"], r["id2"]} <= typed}
+        # On this genotyping fixture each phased homolog-pair call is disjoint.
+        # Merge before summing to make the comparison invariant to duplicated records.
+        tracts=defaultdict(list); total=0
+        for r in rows(run/"joined/segments.tsv.gz"):
+            total+=1
+            i,j=r["id1"],r["id2"]
+            a,b=r["hap1"],r["hap2"]
+            if i>j:
+                i,j=j,i; a,b=b,a
+            if (i,j) in truth: tracts[(i,j,a,b,r["chrom"])].append((float(r["start_cm"]),float(r["end_cm"])))
+        lengths=Counter()
+        for (i,j,_,__,___),t in tracts.items():
+            prev=-float("inf")
+            for lo,hi in sorted(t):
+                lengths[i,j]+=max(0,hi-max(prev,lo))
+                prev=max(prev,hi)
+        quality={}
+        for kind in ("sibling","cousin"):
+            pairs=[(v,lengths[k]/(2*mask)) for k,(rel,v) in truth.items() if rel==kind]
+            known,estimated=np.asarray(pairs).T
+            quality[kind]=dict(pairs=len(pairs),mean_true_R=float(known.mean()),mean_called_R=float(estimated.mean()),
+                               mean_absolute_error_R=float(np.mean(abs(estimated-known))),
+                               correlation=float(np.corrcoef(known,estimated)[0,1]))
+            assert quality[kind]["mean_absolute_error_R"]<.025,quality[kind]
     meta=json.loads((run/"height.qc.json").read_text())
     estimates=list(rows(run/"height.estimates.tsv"));assert any(r["estimator"]=="cross_pooled" for r in estimates)
     components=list(rows(run/"height.components.tsv"))
@@ -90,7 +100,7 @@ def check(fixture,run):
     primary = next(r for r in principal if r["method"] == "joint12")
     assert float(primary["working_se"]) > 0 and float(primary["jackknife_se"]) > 0
     assert len(joint_qc["jackknife_h2"]["joint12"]) == joint_qc["jackknife_groups"]
-    return dict(primary_method="joint12",pilot=audit.get("pilot"),joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
+    return dict(sibling_pipeline_checks=hybrid,primary_method="joint12",pilot=audit.get("pilot"),joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
                 joint_jackknife_groups=joint_qc["jackknife_groups"],regression_estimator=meta["primary"],measured_sibling_dyads=sibling_counts["within"],all_data="synthetic",observed_genomes=len(typed),offspring_by_typed_parent_count=count,
                 target_phenotyped_offspring=sum(1 for _ in rows(run/"inputs/phenotypes.tsv")),
                 chromosomes=22,phased_release_shards=23,hap_ibd_segment_records=total,
@@ -102,6 +112,9 @@ def check(fixture,run):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     for k in ("fixture","run","out"): p.add_argument("--"+k,type=Path,required=True)
+    p.add_argument("--hap-only-control",type=Path,help="Optional hap-IBD-only fit of identical inputs and map")
     a=p.parse_args(); ans=check(a.fixture,a.run)
+    if a.hap_only_control is not None:
+        ans["paired_hap_only_control"] = compare_hap_only(a.run,a.hap_only_control)
     a.out.write_text(json.dumps(ans,indent=2)+"\n")
     print(json.dumps(ans,indent=2))

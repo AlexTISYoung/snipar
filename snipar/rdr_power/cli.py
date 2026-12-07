@@ -212,12 +212,13 @@ def main(argv=None, joint12=False):
     p.add_argument('--jackknife-groups',type=int,default=12,help='Number of balanced groups of dependence blocks; 0 for point estimate and working-model SE only')
     args=p.parse_args(argv)
     if args.jackknife_groups in (1,2) or args.jackknife_groups<0:p.error("--jackknife-groups must be zero or at least 3")
+    des=load_design(args.design,memory=False)
     grm = None
     if joint12 and args.grm is not None:
-        from snipar.rdr_reml_grm import load
+        from snipar.rdr_reml_grm import load, validate_sibling_source
+        validate_sibling_source(args.grm, args.grm_ids, des.metadata)
         kin, kin_ids = load(args.grm, args.grm_ids)
         grm = (kin, {key: i for i, key in enumerate(kin_ids)})
-    des=load_design(args.design,memory=False)
     yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates)
     valid=np.isfinite(yy)&np.isfinite(xx).all(axis=1)
     data,fam=read_edges(args.design,des);trio=read_trios(args.trio_grms,des)

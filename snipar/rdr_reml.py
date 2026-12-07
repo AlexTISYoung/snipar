@@ -21,6 +21,7 @@ def grm_main(argv):
     )
     for k in ("genotyped", "segments", "mask", "hbd", "out"):
         p.add_argument("--" + k, type=Path, required=True)
+    p.add_argument("--sibling-design", type=Path, help="use the phased sibling relationships already integrated in this RDR design")
     p.add_argument("--tmpdir", type=Path)
     build(**vars(p.parse_args(argv)))
 

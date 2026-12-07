@@ -233,15 +233,19 @@ def chrom_inputs(args):
     if status or nmarker<2:
         raise ValueError(f"bcftools GT extraction failed or insufficient markers on {args.chrom}")
     ranges=[(lo,hi) for lo,hi in ranges if hi>lo]
-    if args.callable_mask:
-        with read_text(args.callable_mask) as f:
+    for mask_path in (args.callable_mask, getattr(args, "sibling_support", None)):
+        if not mask_path:
+            continue
+        with read_text(mask_path) as f:
             mask_rows=sorted((float(r["start_cm"]),float(r["end_cm"]))
                              for r in csv.DictReader(f,delimiter="\t") if r["chrom"]==args.chrom)
         if any(not (np.isfinite(a) and np.isfinite(b) and a<b) for a,b in mask_rows):
             raise ValueError("invalid common mask coordinates")
         if any(a<prev for (_,prev),(a,_) in zip(mask_rows,mask_rows[1:])):
             raise ValueError("overlapping common mask intervals")
-        ranges=[(max(a,c),min(b,d)) for a,b in ranges for c,d in mask_rows if max(a,c)<min(b,d)]
+        from snipar.rdr_ibd import Intervals
+        restriction = Intervals((lo, hi, None) for lo, hi in mask_rows)
+        ranges = [(lo, hi) for a, b in ranges for lo, hi, _ in restriction.clips(a, b)]
     if not ranges:
         raise ValueError("empty callable genetic map")
     with open(args.out+".mask.tsv","w") as f:
@@ -347,6 +351,7 @@ def main():
         q.add_argument("--"+k,required=True)
     q.add_argument("--hbd",help="raw hap-IBD within-person .hbd.gz file")
     q.add_argument("--bcftools",default="bcftools")
+    q.add_argument("--sibling-support",help="map intervals supported by native sibling IBD markers")
     q.add_argument("--callable-mask",help="additional common mask TSV chrom/start_cm/end_cm")
     q.add_argument("--bin-cm",type=float,default=.10)
     q.add_argument("--max-gap-cm",type=float,default=.5)
