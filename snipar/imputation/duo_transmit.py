@@ -23,7 +23,7 @@ def chromosome_names(names):
 
 
 def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=1, batch_size=None,
-                       flanking_only=False, chromosome_fallback=None):
+                       flanking_only=False, chromosome_fallback=None, memory_limit=None):
     """Yield phased calls, origin labels, and target columns/indices in reverse genomic order.
 
     Duos contain (parent, child) indices into the selected samples. The HMM
@@ -45,6 +45,8 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
     # the two label matrices and a four-state history per active HMM worker.
     threads = min(threads, available_cpus())
     budget = get_memory_budget()
+    if memory_limit is not None:
+        budget = min(budget, memory_limit)
     boundary_bytes = 128 * len(duos)
     # A legacy decoder can expand an entire source marker in each I/O
     # thread, even when a small subset of samples is selected. Preserve
@@ -181,7 +183,7 @@ class DuoTransmissions:
 
 @contextmanager
 def prepare_duo_transmissions(reader, children, parents, variant_indices, *, mapfile=None,
-                              threads=1, batch_size=None, chromosome_fallback=None, both=False):
+                              threads=1, batch_size=None, chromosome_fallback=None, both=False, memory_limit=None):
     """Infer the transmitted first allele in observed parent–offspring duos.
 
     Accept a BGEN filename or an open reader (including converted phased VCF).
@@ -221,7 +223,8 @@ def prepare_duo_transmissions(reader, children, parents, variant_indices, *, map
                 if stride and len(markers):
                     for phased, labels, columns, targets in iter_origin_blocks(
                             reader, samples, duos, markers, mapfile=mapfile, threads=threads,
-                            batch_size=batch_size, flanking_only=True, chromosome_fallback=chromosome_fallback):
+                            batch_size=batch_size, flanking_only=True, chromosome_fallback=chromosome_fallback,
+                            memory_limit=memory_limit):
                         packed = _pack_transmitted(phased, labels, duos, columns, both)
                         # Usually all target rows form one contiguous run. An
                         # unsorted source can instead interleave physical positions.

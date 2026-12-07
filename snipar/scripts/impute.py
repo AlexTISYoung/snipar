@@ -197,6 +197,49 @@ def _imputation_alleles(bim, markers):
     return bim[["allele1", "allele2"]].to_numpy()[markers]
 
 
+def _write_robust_transmissions(file, genotypes, pairs, identifiers, markers, *, mapfile,
+                                chromosome, threads, width, filters, budget):
+    """Persist focal-marker-excluded calls in the output BIM's order and allele coding."""
+    from snipar.imputation.duo_transmit import prepare_duo_transmissions
+
+    source_rows = np.full(genotypes.n_samples, -1, dtype=np.intp)
+    source_rows[genotypes.bgen_output_rows] = genotypes.bgen_indices
+    source_pairs = source_rows[pairs]
+    keep = np.flatnonzero((source_pairs >= 0).all(axis=1))
+    if not len(keep):
+        return
+    parents, children = source_pairs[keep].T
+    group = file.create_group('robust_transmissions')
+    for column, key in enumerate(('parent_ids', 'ids')):
+        write_metadata(group, key, np.asarray([identifiers[i][column] for i in keep], dtype='S'), filters)
+    raw = genotypes.bgen_markers[markers]
+    flip = genotypes.flipped[markers].astype(bool)
+    tile = min(2048, max(4, width - width % 4))
+    packed = create_matrix(group, 'packed', (len(keep), (len(raw) + 3) // 4),
+                           np.uint8, tile // 4, filters)
+    row_block = min(len(keep), max(1, (1 << 20) // tile))
+    with prepare_duo_transmissions(genotypes.bgen, children, parents, raw, mapfile=mapfile,
+                                   threads=threads, batch_size=width, chromosome_fallback=chromosome,
+                                   memory_limit=budget) as calls:
+        for j in range(0, len(raw), tile):
+            columns = slice(j, min(j + tile, len(raw)))
+            for i in range(0, len(keep), row_block):
+                rows = np.arange(i, min(i + row_block, len(keep)))
+                values = calls.read(raw[columns], rows)
+                code = np.where(np.isfinite(values), np.where(flip[columns], 1 - values, values), 2
+                                ).astype(np.uint8)
+                # Codes 0/1 are alleles, 2 is missing. Four variants per byte,
+                # ordered from the least significant two bits upwards.
+                output = np.full((len(rows), (code.shape[1] + 3) // 4), 0xaa, dtype=np.uint8)
+                for offset in range(4):
+                    part = code[:, offset::4]
+                    target = output[:, :part.shape[1]]
+                    shift = 2 * offset
+                    target &= np.uint8(255 ^ (3 << shift))
+                    target |= part << shift
+                packed[i:i + len(rows), j // 4:j // 4 + output.shape[1]] = output
+
+
 def _parent_origin_recombination(bim, markers, positions, mapfile):
     from snipar.imputation.duohmm import recombination_probabilities
 
@@ -430,7 +473,7 @@ def run_imputation(data):
                 if candidate.is_file():
                     source_path = str(candidate)
             pairs, pair_index, duo_ids = _parent_origin_pairs(
-                sibships, genotypes.id_rows, include_identifiers=source_path is not None,
+                sibships, genotypes.id_rows, include_identifiers=True,
             )
             n_duos = len(pairs)
             positions = bim["coordinate"].to_numpy(dtype=np.int64)[markers]
@@ -443,7 +486,6 @@ def run_imputation(data):
 
                 source_path = str(source_path).replace("@", str(chromosomes[0]))
                 saved_origin = stack.enter_context(OriginReader(source_path, chromosomes[0], duo_ids))
-                del duo_ids
                 matched_markers = saved_origin.align(positions, bim["id"].to_numpy()[markers],
                                                      _imputation_alleles(bim, markers))
                 if len(saved_origin.target_rows) and matched_markers:
@@ -557,6 +599,13 @@ def run_imputation(data):
                                  data.get("imputation_encoding", "float"), width)
                     # Do not carry the completed genotype planes into the next read.
                     del metadata
+                if n_duos:
+                    # Saved imputation origins include focal genotype evidence.
+                    # Re-evaluate the origin with each target masked for robust GWAS.
+                    _write_robust_transmissions(file, genotypes, pairs, duo_ids, np.sort(markers),
+                                                mapfile=data.get("parent_origin_map"),
+                                                chromosome=chromosomes[0], threads=threads,
+                                                width=width, filters=filters, budget=budget)
                 write_variant_index(file, filters=filters, memory_limit=budget)
             os.replace(temporary_output, output)
     return time() - start_time

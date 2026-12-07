@@ -405,7 +405,11 @@ to trios and sibling differences. This is the observed-only default for
 unphased data or a mix of phased and unphased chromosomes.
 See the :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>`.
 With ``--robust --imp`` the script reads hard allele counts alongside the
-hard-state parental estimate in the imputation file. Choose at most one of
+hard-state parental estimate in the imputation file. One-parent, three-allele
+rows require a child-specific typed-parent transmission for the parental
+contrast. Phased imputation saves these calls. GWAS can also obtain them
+from phased observed genotypes when analyzing older files. Unresolved
+one-parent rows use a genotyped sibling when available. Choose at most one of
 ``--sib_diff``, ``--robust``, ``--trios-sibs``, and ``--impute_unrel``. These designs
 cannot be combined with ``--fit_sib``.
 

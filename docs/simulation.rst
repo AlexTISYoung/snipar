@@ -152,7 +152,7 @@ Use ``chr_1_combined`` from the PLINK merge above. Keep every phenotyped
 offspring, then divide families into four equal groups. Retain both parents
 in the first, only the father in the second, only the mother in the third
 and neither in the fourth. This gives the robust estimator informative
-observations from trios, maternal and paternal duos, and sibling pairs.
+observations from trios, one-parent sibships and sibling pairs.
 Create the PLINK keep list with Python.
 
 .. code-block:: python
@@ -172,7 +172,11 @@ Create the PLINK keep list with Python.
 Create the subset, impute the missing parents using the simulator's true
 sibling IBD segments, and pass the matching observed and imputed file
 prefixes to GWAS. The robust fit uses the hard-state estimates and discrete
-counts of observed parental alleles. Inspect the ``direct_Beta`` and
+counts of observed parental alleles. In this BED-only example, a one-parent
+sibship contributes through siblings if only three parental alleles are
+observed. To use parent-specific transmissions at those sites, run imputation
+on phased input with parental-origin inference or provide phased genotypes to
+GWAS alongside the legacy imputation file. Inspect the ``direct_Beta`` and
 ``direct_SE`` columns in ``chr_1_robust.sumstats.gz``.
 
 .. code-block:: bash

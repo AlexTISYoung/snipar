@@ -8,7 +8,7 @@ import pandas as pd
 from numba import njit
 from scipy.special import log_ndtr
 import snipar.read as read
-from snipar.read.family import TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
+from snipar.read.family import NoEligibleFamilySamples, TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
 from snipar.read.variants import MatchedVariants
 import snipar.slmm as slmm
 from snipar.gtarray import impute_missing, impute_unrel_par_gts
@@ -382,7 +382,7 @@ def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None
     missing_pass = G.filter_missingness(max_missing, verbose=verbose)
     if G.sid.size == 0:
         return G.freqs, G.sid, None, None, None
-    if G.has_NAs:
+    if G.has_NAs and not robust:
         if sib_diff or fit_sib:
             G.fill_NAs()
         else:
@@ -410,13 +410,23 @@ def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None
     model = worker['model']
     if robust:
         sibling_reader = worker.get('sibling_reader')
-        if sibling_reader is None:
-            G_sib = read.get_gts_matrix(ped=ped, imp_fams=imp_fams, bedfile=bedfile, bgenfile=bgenfile,
-                                        snp_ids=G.sid, ids=pheno_ids, sib_diff=True, match_snp_ids=True)
-        else:
-            tested = matched_variants.subset(maf_pass).subset(missing_pass)
+        tested = None if matched_variants is None else matched_variants.subset(maf_pass).subset(missing_pass)
+        G_sib = None
+        if sibling_reader is not None:
             G_sib = sibling_reader.read(tested)
-        alpha, alpha_cov, alpha_ses = model.robust_est(G, G_sib)
+        elif reader is None:
+            try:
+                G_sib = read.get_gts_matrix(ped=ped, imp_fams=imp_fams, bedfile=bedfile, bgenfile=bgenfile,
+                                            snp_ids=G.sid, ids=pheno_ids, sib_diff=True, match_snp_ids=True)
+            except NoEligibleFamilySamples:
+                pass
+        transmitted = None
+        table = worker.get('transmissions')
+        if table is not None:
+            transmitted = table.read(tested.observed)
+        elif reader is not None and reader.has_saved_transmissions:
+            transmitted = reader.read_saved_transmissions(tested)
+        alpha, alpha_cov, alpha_ses = model.robust_est(G, G_sib, transmitted)
     elif sib_diff:
         alpha, alpha_cov, alpha_ses = model.sib_diff_est(G.gts.data)
     elif trios_sibs:
@@ -527,8 +537,25 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                     both=plan.joint_pairs is not None))
         elif robust:
             sibling_opts = dict(options, par_gts_f=None, sib_diff=True, robust=False)
-            sibling_reader = stack.enter_context(read.prepare_gts_matrix(ped=ped, ids=ids, **sibling_opts))
-            sibling_plans = sibling_reader.sample_plans
+            try:
+                sibling_reader = stack.enter_context(read.prepare_gts_matrix(ped=ped, ids=ids, **sibling_opts))
+                sibling_plans = sibling_reader.sample_plans
+            except NoEligibleFamilySamples:
+                sibling_reader = None
+            children, parents = reader.imputed_duos
+            if len(children) and not reader.has_saved_transmissions:
+                if bgenfile is not None and read.bgen.all_variants_phased(reader._observed):
+                    from snipar.imputation.duo_transmit import prepare_duo_transmissions
+
+                    print(f'Inferring flanking-marker transmissions for {len(children)} one-parent probands.')
+                    transmissions = stack.enter_context(prepare_duo_transmissions(
+                        reader._observed, children, parents, matched.observed, mapfile=mapfile, threads=threads,
+                        batch_size=batch_size, chromosome_fallback=chromosome_fallback))
+                else:
+                    print('No certified transmissions in the imputation file or phased observed genotypes. '
+                          'Three-allele one-parent rows use sibling contrasts when available; isolated '
+                          'duos are omitted. Supply phased BGEN/VCF or regenerate --imp with phased '
+                          'genotypes and parental-origin inference to use these transmissions.')
 
         if robust or sib_diff or standard_gwas or (trios_sibs and not trios_only):
             alpha_dim = 1
@@ -553,6 +580,9 @@ def process_chromosome(chrom_out, y, varcomp_lst,
                 per_variant += 48 * np.count_nonzero(plans[0].sibling_parent_roles >= 0)
             if plans[0].joint_pairs is not None:
                 per_variant += 4 * len(plans[0].joint_pairs) + 64 * len(plans[0].joint_targets)
+        elif robust:
+            # Transmitted alleles and packed-source conversion for this marker block.
+            per_variant += 12 * len(reader.imputed_duos[0])
         reader_fixed = reader.fixed_read_bytes
         if sibling_reader is not None:
             per_variant += sibling_reader.bytes_per_variant

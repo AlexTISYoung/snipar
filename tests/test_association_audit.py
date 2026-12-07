@@ -294,31 +294,66 @@ def test_robust_shared_covariance_matches_dense_group_regressions():
     status = np.repeat([[0, 0], [1, 1], [0, 1], [1, 0]], 10, axis=0)
     alleles = np.full((n, 3), 3)
     alleles[:10, :] = 4
-    alleles[20:30, 2] = 2  # Missing group makes this design unavailable.
+    alleles[20:30, 2] = 2
+    t = rng.integers(0, 2, (20, 3))
+    u = rng.integers(0, 2, (20, 3))
+    gts[20:, 0] = t + u
+    typed_parent = t + rng.integers(0, 2, (20, 3))
+    gts[20:30, 1] = typed_parent[:10]
+    gts[30:, 2] = typed_parent[10:]
     model = LinearMixedModel(phenotype, _sparse_component(kinship), (1, 1), covar_X=covariate,
                              add_intercept=True)
     g = gtarray(gts, ids, sid=snps, par_status=status, num_obs_par_al=alleles)
     sib = gtarray(sib_gts[::-1], ids[10:20][::-1], sid=snps)
-    estimates, variances, _ = model.robust_est(g, sib)
-    for locus in (0, 1):
-        paternal = gts[20:30, :, locus].copy()
-        maternal = gts[30:40, :, locus].copy()
-        paternal[:, 2] = paternal[:, 0] - np.floor(paternal[:, 2])
-        maternal[:, 1] = maternal[:, 0] - np.floor(maternal[:, 1])
-        designs = (gts[:10, :, locus], sib_gts[:, :, locus], paternal, maternal)
+    estimates, variances, _ = model.robust_est(g, sib, t)
+    for locus in range(3):
+        # Independent reference uses T as the direct predictor. Replacing T by
+        # G gives the same coefficient only when conditioning on U, not on T.
+        duo = np.column_stack((t[:, locus], typed_parent[:, locus], u[:, locus]))
+        designs = [gts[:10, :, locus], sib_gts[:, :, locus], duo[:10], duo[10:]]
         weights = np.zeros((n, 4))
         effects = []
         for i, design in enumerate(designs):
+            if i == 2 and locus == 2:
+                continue
             rows = slice(10 * i, 10 * (i + 1))
-            coef, _, w = _dense_gls(phenotype[rows],
-                                     np.column_stack((np.ones(10), covariate[rows])),
+            coef, _, w = _dense_gls(phenotype[rows], np.column_stack((np.ones(10), covariate[rows])),
                                      covariance[rows, rows], design)
-            weights[rows, i] = w
+            weights[rows, len(effects)] = w
             effects.append(coef[0])
-        combination = np.linalg.solve(weights.T @ covariance @ weights, np.ones(4))
+        w = weights[:, :len(effects)]
+        combination = np.linalg.solve(w.T @ covariance @ w, np.ones(len(effects)))
         assert_allclose(estimates[locus, 0], combination @ effects / combination.sum(), rtol=1e-12)
         assert_allclose(variances[locus, 0, 0], 1 / combination.sum(), rtol=1e-12)
-    assert np.isnan(estimates[2, 0])
+
+
+def test_robust_one_parent_ambiguous_legacy_dosages():
+    # Every typed parent is heterozygous. For isolated duos the focal marker
+    # alone resolves homozygous offspring, but retaining only these is biased.
+    rng = np.random.default_rng(1827)
+    n = 200
+    ids = np.arange(n).astype(str)
+    sid = np.array(['common'])
+    t, u = rng.integers(0, 2, (2, n))
+    genotype = t + u
+    status = np.tile([[0, 1]], (n, 1))
+    design = np.column_stack((genotype, np.ones(n), np.full(n, .84)))[:, :, None]
+    g = gtarray(design, ids, sid=sid, par_status=status, num_obs_par_al=np.full((n, 1), 3))
+    y = 1.5 * t - 2.7 * u + 4
+    model = LinearMixedModel(y, (), (0., 1.), family_labels=ids, add_intercept=True)
+    assert np.isnan(model.robust_est(g, None)[0]).all()
+    # The known transmitted allele identifies the DGE despite a large opposing
+    # unobserved-parent effect and nearly redundant nuisance predictors.
+    estimate, variance, _ = model.robust_est(g, None, t[:, None])
+    assert_allclose(estimate, [[1.5]])
+    assert variance[0, 0, 0] > 0
+    # Only unlabelled children with a sibling can enter the fallback. Its
+    # phenotype scores must exactly match a stand-alone sib-difference fit.
+    mean = rng.uniform(0, 2, n // 2)
+    sib = gtarray(np.column_stack((genotype[:n//2], mean))[:, :, None], ids[:n//2], sid=sid)
+    expected = np.linalg.lstsq(np.column_stack((genotype[:n//2], mean, np.ones(n//2))),
+                               y[:n//2], rcond=None)[0][0]
+    assert_allclose(model.robust_est(g, sib)[0], [[expected]])
 
 
 def test_gwas_aligns_shared_cohort_across_chromosomes(tmp_path):

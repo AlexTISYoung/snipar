@@ -34,9 +34,21 @@ def test_phased_imputation_across_a_phase_switch(tmp_path):
 
     with (h5py.File(tmp_path / "whole.hdf5") as whole, h5py.File(tmp_path / "blocks.hdf5") as blocks,
           h5py.File(tmp_path / "legacy.hdf5") as legacy, h5py.File(tmp_path / "shuffled.hdf5") as shuffled):
-        assert set(whole) == set(blocks) == set(legacy)
-        for key in whole:
+        assert set(whole) == set(blocks) == set(legacy) | {"robust_transmissions"}
+        for key in legacy:
             np.testing.assert_array_equal(whole[key][:], blocks[key][:], err_msg=key)
+        def transmitted(file):
+            data = file["robust_transmissions/packed"][0]
+            markers = np.arange(len(positions))
+            return (data[markers // 4] >> (2 * (markers % 4))) & 3
+
+        assert whole["robust_transmissions/ids"].asstr()[:].tolist() == ["c"]
+        assert whole["robust_transmissions/parent_ids"].asstr()[:].tolist() == ["p"]
+        calls = transmitted(whole)
+        assert np.count_nonzero(calls == 1) > .8 * len(positions)
+        assert not np.any(calls == 0)
+        np.testing.assert_array_equal(transmitted(blocks), calls)
+        np.testing.assert_array_equal(transmitted(shuffled), calls[perm])
         # The VCF converter counts REF alleles. The missing parent transmitted ALT,
         # and the other allele's expectation is the sample frequency of REF (0.5).
         near_switch = [switch - 1, switch + 1]

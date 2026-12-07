@@ -284,7 +284,16 @@ With ``--robust --imp``, the estimator uses the hard-state parental estimate
 and the discrete number of observed parental alleles. Sibling IBD can then
 recover both alleles of a missing parent at some SNPs in one-parent
 sibships, adding information beyond the sibling contrast. This route also
-supports unphased genotype input. See :ref:`imputation output <imputed_file>`
+supports unphased genotype input. When three parental alleles are observed
+and one parent is typed, the regression adjusts for that parent's genotype
+and the allele transmitted by the missing parent. To identify the latter,
+SNIPAR uses a child-specific transmission from the typed parent, with
+parental origin called at probability 0.99 or greater from flanking markers.
+Phased imputation files produced with parental-origin inference now save
+these calls. For an older file, supply phased observed BGEN or VCF and GWAS
+will infer them. Where calls are unavailable, one-parent offspring contribute
+through the sibling contrast if they have a genotyped sibling. An isolated
+duo contributes no estimate at that SNP. See :ref:`imputation output <imputed_file>`
 and `Guan et al. (2025) <https://www.nature.com/articles/s41588-025-02118-0>`_.
 
 By default the :ref:`gwas.py <gwas.py>` script estimates a variance component model that models the phenotypic correlation

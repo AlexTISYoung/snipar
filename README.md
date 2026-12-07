@@ -46,6 +46,8 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
 
 For unphased observed genotypes, GWAS defaults to combining trio and sibling-difference estimates. To request that design on phased data, use `--trios-sibs`. For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)
 
+With `gwas.py --robust --imp`, a one-parent family can contribute a fully recovered missing genotype, a parent-specific transmission, or a sibling contrast. Phased imputation now saves the transmissions in the HDF5 file so GWAS can use them with observed BED data. When using older imputation files, supply phased BGEN or VCF genotypes to infer transmissions. [Imputation-based robust GWAS](docs/guide.rst)
+
 | To do this | Use |
 | --- | --- |
 | Infer sibling sharing and relatedness in cM and Mb | `family.py --ibd` with the genotype and relationship inputs. Add `--posterior` for per-marker IBD0, IBD1 and IBD2 probabilities. |

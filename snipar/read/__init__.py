@@ -260,6 +260,48 @@ class _PreparedFamilyReader:
         return self._imputation['num_observed_parental_alleles'] if self._robust else None
 
     @cached_property
+    def imputed_duos(self):
+        """Raw observed-file sample indices for each one-parent proband and parent."""
+        plan = self.sample_plans[0]
+        typed = plan.parent_status == 0
+        duos = np.flatnonzero(typed.sum(axis=1) == 1)
+        parent = np.where(typed[duos, 0], 1, 2)
+        return (plan.observed[plan.genotype_rows[duos, 0]],
+                plan.observed[plan.genotype_rows[duos, parent]])
+
+    @property
+    def has_saved_transmissions(self):
+        return self._imputation is not None and 'robust_transmissions' in self._imputation
+
+    @cached_property
+    def _transmission_rows(self):
+        group = self._imputation['robust_transmissions']
+        keys = pd.MultiIndex.from_arrays([_read_hdf_strings(group[key]) for key in ('ids', 'parent_ids')])
+        n_variants = self._num_al.shape[1]
+        packed = group['packed']
+        if (not keys.is_unique or packed.dtype != np.uint8 or
+                packed.shape != (len(keys), (n_variants + 3) // 4)):
+            raise ValueError('Invalid robust_transmissions IDs or packed dimensions in imputation file')
+        ids = (bed._read_iids(self._bedfile, self._observed) if self._is_bed
+               else np.asarray(self._observed.samples, dtype=str))
+        children, parents = self.imputed_duos
+        return keys.get_indexer(pd.MultiIndex.from_arrays([ids[children], ids[parents]]))
+
+    def read_saved_transmissions(self, variants):
+        """Gather child/parent pairs and orient their transmission to observed allele 1."""
+        if not self.imputed_duos[0].size:
+            return np.empty((0, len(variants.sid)), dtype=np.float32)
+        rows = self._transmission_rows
+        present = rows >= 0
+        result = np.full((len(rows), len(variants.sid)), np.nan, dtype=np.float32)
+        if np.any(present):
+            packed = _read_imputed(self._imputation['robust_transmissions/packed'],
+                                   rows[present], variants.imputed // 4, dtype=np.uint8)
+            code = (packed >> (2 * (variants.imputed % 4)).astype(np.uint8)) & 3
+            result[present] = np.where(code < 2, code ^ variants.flipped, np.nan)
+        return result
+
+    @cached_property
     def _metadata(self):
         source = self._observed
         if self._is_bed:

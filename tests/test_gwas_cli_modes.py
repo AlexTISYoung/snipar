@@ -127,7 +127,6 @@ def test_gwas_modes_agree_between_vcf_and_bed(family_inputs, tmp_path, capsys,
             assert f'Using {expected} individuals eligible' in log
         stats = pd.read_csv(f'{out}.sumstats.gz', sep=r'\s+')
         assert columns <= set(stats)
-        # The robust estimate requires four identifiable design-specific fits.
         assert len(stats) == 64 and stats.direct_Beta.notna().sum() >= (20 if mode == 'robust' else 50)
         outputs.append(out)
     with h5py.File(f'{outputs[0]}.sumstats.hdf5') as bed_result, h5py.File(f'{outputs[1]}.sumstats.hdf5') as vcf_result:
@@ -204,6 +203,34 @@ def test_robust_gwas_uses_the_separate_hard_imputation_channel(family_inputs, tm
         tables.append(pd.read_csv(target.with_suffix('.sumstats.gz'), sep=r'\s+'))
     assert tables[0].direct_Beta.notna().any()
     pd.testing.assert_frame_equal(*tables)
+
+
+def test_legacy_robust_uses_phased_input_or_warns_about_sibling_fallback(family_inputs, tmp_path, capsys):
+    root, vcf, bed = family_inputs
+    with h5py.File(root / 'parents.hdf5') as src, h5py.File(tmp_path / 'legacy.hdf5', 'w') as old:
+        for key in src:
+            if key != 'robust_transmissions':
+                src.copy(key, old)
+    # Restrict to a non-contiguous subset of the original phenotype cohort.
+    cohort = pd.read_csv(root / 'phenotype.txt', sep=r'\s+').IID
+    keep = tmp_path / 'keep'
+    keep.write_text('\n'.join(cohort.iloc[::2]))
+    common = [str(root / 'phenotype.txt'), '--keep', str(keep), '--robust', '--vc_list', '.4', '.6']
+    def run(name, genotype, prefix):
+        out = tmp_path / name
+        gwas.main(gwas.parser.parse_args([*common, *genotype, '--imp', str(prefix), '--out', str(out)]))
+        log = capsys.readouterr().out
+        with h5py.File(str(out) + '.sumstats.hdf5') as result:
+            return result['estimate'][:], result['estimate_ses'][:], log
+
+    fresh, fresh_se, _ = run('saved', ['--bed', bed], root / 'parents')
+    inferred, inferred_se, log = run('inferred', ['--vcf', str(vcf)], tmp_path / 'legacy')
+    assert 'Inferring flanking-marker transmissions' in log
+    np.testing.assert_allclose(fresh, inferred, equal_nan=True)
+    np.testing.assert_allclose(fresh_se, inferred_se, equal_nan=True)
+    fallback, _, log = run('fallback', ['--bed', bed], tmp_path / 'legacy')
+    assert 'isolated duos are omitted' in log
+    assert np.isfinite(fallback).any() and not np.allclose(fallback, fresh, equal_nan=True)
 
 
 def test_pc_adjusted_dosages_match_between_storage_encodings(family_inputs, tmp_path):

@@ -7,6 +7,10 @@ import numpy as np
 from numba import njit, prange
 
 
+class NoEligibleFamilySamples(ValueError):
+    """No phenotyped proband can contribute to the requested family design."""
+
+
 class IdIndex:
     """Sorted ID lookup with compact row indices and last-occurrence semantics."""
 
@@ -276,7 +280,7 @@ def _sample_plan(ped, observed_ids, observed_index, imp_fams, ids, *, parsum=Fal
             elif n_observed_parents < 100 and verbose:
                 print('Warning: few individuals have observed parental genotypes. Consider --parsum.')
     if not len(cohort):
-        raise ValueError('No individuals with phenotype observations and genotype observations for this family design')
+        raise NoEligibleFamilySamples('No individuals with phenotype observations and genotype observations for this family design')
 
     if select_only:
         return ids[cohort], families[cohort], statuses[cohort], trio_count

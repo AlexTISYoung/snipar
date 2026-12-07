@@ -45,7 +45,7 @@ observed_models.add_argument('--trios-sibs', action='store_true', help='Use the 
                     'estimator even on phased input. This is the default for unphased input without --imp.')
 parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
                     help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
-                         'phased observed-only GWAS. Use @ for chromosome numbers.')
+                         'phased GWAS when transmissions are inferred. Use @ for chromosome numbers.')
 sib_transmission_options = parser.add_mutually_exclusive_group()
 sib_transmission_options.add_argument('--no-sibling-transmissions', action='store_true',
                     help='Use only the sibling contrast in one-parent sibships in phased observed-only GWAS. '
@@ -86,11 +86,11 @@ def _read_analysis_phenotype(args):
     return y
 
 
-def _reject_transmission_options(args):
+def _reject_transmission_options(args, *, allow_map=False):
     if getattr(args, 'no_sibling_transmissions', False) or getattr(args, 'sibling_transmission_model', None):
         raise ValueError('Sibling transmission options require the phased observed-only estimator and no --imp')
-    if getattr(args, 'parent_origin_map', None):
-        raise ValueError('--parent-origin-map requires the phased observed-only estimator and no --imp')
+    if getattr(args, 'parent_origin_map', None) and not allow_map:
+        raise ValueError('--parent-origin-map requires phased observed BGEN or VCF for robust GWAS')
 
 
 def main(args):
@@ -115,7 +115,7 @@ def main(args):
     auto_observed = args.imp is None and args.bed is None and not (args.robust or trios_sibs or other_design)
     require_phased = args.robust and args.imp is None
     if not (auto_observed or require_phased):
-        _reject_transmission_options(args)
+        _reject_transmission_options(args, allow_map=args.robust and args.bed is None)
     ped, excluded = load_analysis_pedigree(args)
     if ped is not None and getattr(args, 'vcf', None) is not None:
         # Keep isolated duos during VCF sample selection while phase is still unknown.
@@ -128,7 +128,7 @@ def main(args):
         return family_vcf_samples(resolved, available, ids=y.ids, pedigree=ped,
                                   sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None)
 
-    vcf_output = 'phased' if require_phased else 'auto' if auto_observed else 'bed'
+    vcf_output = 'phased' if require_phased else 'auto' if auto_observed or args.robust else 'bed'
     with genotype_inputs(args, output=vcf_output,
                          vcf_samples=vcf_samples) as resolved, worker_environment(threads):
         _main(resolved, cpus, threads, ped, y, auto_observed=auto_observed)

@@ -1348,50 +1348,79 @@ class LinearMixedModel:
             return _FamilyFactor(partition, sibling, residual + self.jitter)
         return splu(self.V[rows, :][:, rows])
 
-    def robust_est(self, G: gtarray, G_sib: gtarray):
-        """Combine design-specific direct effects using their sampling covariance."""
-        if G.shape[0] != self.n or not np.array_equal(G.sid, G_sib.sid):
+    def robust_est(self, G: gtarray, G_sib: gtarray | None, transmitted=None):
+        """Combine full-parent, sibling and certified one-parent direct effects.
+
+        The transmission matrix contains the typed parent's transmitted allele
+        for one-parent rows, in cohort order, or NaN for an unresolved origin.
+        A three-allele count alone does not identify which allele was inherited.
+        """
+        if G.shape[0] != self.n or (G_sib is not None and not np.array_equal(G.sid, G_sib.sid)):
             raise ValueError('Genotype matrices must match the phenotype and SNPs.')
         alpha = np.full(G.shape[-1], np.nan)
         variance = np.full_like(alpha, np.nan)
-        num_observed = G.num_obs_par_al
-        par_status = G.par_status
-        sibling_rows = np.array([G_sib.id_dict.get(iid, -1) for iid in G.ids])
-        both_imputed = np.all(par_status == 1, axis=1)
-        observed_father = par_status[:, 0] == 0
-        observed_mother = par_status[:, 1] == 0
+        sibling_rows = (np.full(self.n, -1) if G_sib is None else
+                        np.array([G_sib.id_dict.get(iid, -1) for iid in G.ids]))
+        typed = G.par_status == 0
+        duos = np.flatnonzero(typed.sum(axis=1) == 1)
+        parent_column = np.where(typed[duos, 0], 1, 2)
+        if transmitted is not None and transmitted.shape != (len(duos), G.shape[-1]):
+            raise ValueError('Expected one transmitted allele per one-parent proband and SNP')
+        genotypes = G.gts.filled(np.nan)
+        siblings = None if G_sib is None else G_sib.gts.filled(np.nan)
         group_models = [None] * 4
         for s in range(G.shape[-1]):
-            observed = num_observed[:, s]
-            three = observed == 3
-            groups = [np.flatnonzero(mask) for mask in (
-                observed == 4, three & both_imputed,
-                three & observed_father, three & observed_mother)]
-            if any(not len(group) for group in groups):
-                continue
-            both, one, paternal, maternal = groups
-            if np.any(sibling_rows[one] < 0):
-                continue
-            x_pat = G.gts.data[paternal, :, s].copy()
-            x_mat = G.gts.data[maternal, :, s].copy()
-            x_pat[:, 2] = x_pat[:, 0] - np.floor(x_pat[:, 2])
-            x_mat[:, 1] = x_mat[:, 0] - np.floor(x_mat[:, 1])
-            matrices = (G.gts.data[both, :, s], G_sib.gts.data[sibling_rows[one], :, s], x_pat, x_mat)
-            estimates = np.empty(4)
-            weights = np.zeros((self.n, 4))
-            for i, (rows, design) in enumerate(zip(groups, matrices)):
+            count = G.num_obs_par_al[:, s]
+            x = genotypes[:, :, s]
+            both = np.flatnonzero(count == 4)
+            groups = [(both, x[both])]
+            use_sibs = (count == 3) & (sibling_rows >= 0)
+            duo_groups = []
+            if transmitted is not None:
+                t = transmitted[:, s]
+                g = np.rint(x[duos, 0])
+                parent = np.rint(x[duos, parent_column])
+                u = g - t
+                # Given typed-parent dosage and the OTHER parent's transmitted
+                # allele U, variation in G = T + U comes from the typed parent.
+                hard = ((np.abs(x[duos, 0] - g) <= .02) &
+                        (np.abs(x[duos, parent_column] - parent) <= .02))
+                valid = (hard & (count[duos] == 3) & ((t == 0) | (t == 1)) &
+                         ((u == 0) | (u == 1)) & ((parent - t == 0) | (parent - t == 1)))
+                use_sibs[duos[valid]] = False
+                for column in (1, 2):
+                    keep = valid & (parent_column == column)
+                    duo_groups.append((duos[keep], np.column_stack((g[keep], parent[keep], u[keep]))))
+            sib = np.flatnonzero(use_sibs)
+            if len(sib):
+                groups.append((sib, siblings[sibling_rows[sib], :, s]))
+            else:
+                groups.append((sib, None))
+            groups.extend(duo_groups)
+            estimates = []
+            weights = np.zeros((self.n, len(groups)))
+            for i, (rows, design) in enumerate(groups):
+                if not len(rows):
+                    continue
+                complete = np.all(np.isfinite(design), axis=1)
+                if not complete.all():
+                    rows, design = rows[complete], design[complete]
+                if len(rows) < 2:
+                    continue
                 cached = group_models[i]
                 if cached is None or not np.array_equal(rows, cached[0]):
-                    covariates = self.Z[rows] if self.has_covar else np.ones((len(rows), 1))
+                    z = _robust_nuisance_basis(self.Z[rows] if self.has_covar else None, len(rows))
                     lu = self._factor_for_rows(rows)
-                    precision_y, projection = _precision_terms(lu, self.y[rows], covariates)
+                    precision_y, projection = _precision_terms(lu, self.y[rows], z)
                     cached = group_models[i] = (rows, lu, precision_y, projection)
                 _, lu, precision_y, projection = cached
-                coef, _, first_weights = _fit_gls_batch(
-                    design[..., None], lu, precision_y, projection, return_weights=True)
-                estimates[i] = coef[0, 0]
-                weights[rows, i] = first_weights[:, 0]
-            if np.all(np.isfinite(estimates)):
+                coef, _, influence = _fit_gls_batch(
+                    design[..., None], lu, precision_y, projection, return_weights=True, direct_only=True)
+                if np.isfinite(coef[0, 0]):
+                    weights[rows, len(estimates)] = influence[:, 0]
+                    estimates.append(coef[0, 0])
+            if estimates:
+                weights = weights[:, :len(estimates)]
                 if self._family is None:
                     covariance = weights.T @ (self.V @ weights)
                 else:

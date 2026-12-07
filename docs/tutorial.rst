@@ -247,9 +247,15 @@ The ``--impute_unrel`` flag instructs *snipar* to linearly impute parental genot
 
 Approaches relying on imputed parental genotypes can be biased in strongly structured (Fst>0.01) and/or admixed samples. 
 In Guan et al., we develop a 'robust' estimator that maximises power in such samples without introducing bias. 
-The HDF5 file generated above already contains the hard-call parental genotypes and allele counts needed for this estimator. Fit it to the observed BED data using
+The HDF5 file contains the hard-state parental genotypes and allele counts. When generated from phased
+input with parental-origin inference, it also stores child-specific transmissions. Fit it to the observed BED data using
 
     ``gwas.py phenotype.txt --bed chr_@ --imp chr_@ --cpus 1 --robust --out chr_@_robust``
+
+With a legacy HDF5 file, use ``--bgen`` or ``--vcf`` with phased observed genotypes to infer the transmissions.
+With unphased observed genotypes and a file lacking saved calls, one-parent offspring with three observed
+parental alleles use their genotyped siblings when available. Isolated duos contribute at a SNP only when
+their transmission is available.
 
 Without ``--out``, the script outputs summary statistics in a :ref:`gzipped text file <sumstats_text>` named
 ``_chr_1.sumstats.gz`` and an :ref:`HDF5 file <sumstats_hdf5>` named ``_chr_1.sumstats.hdf5``

@@ -270,6 +270,15 @@ Imputation fields
         are supplied. Robust GWAS reads this field when present. In a
         hard-call-only imputation the hard dosage is in ``imputed_par_gts``.
 
+    'robust_transmissions'
+        Phased imputation with parental-origin inference stores the
+        flank-only duoHMM calls used in robust GWAS. The datasets
+        ``ids`` and ``parent_ids`` identify each offspring and typed parent.
+        Each row of ``packed`` contains four variants per byte in BIM order,
+        starting at the least significant two bits. Values 0 and 1 give
+        the transmitted first-allele count. Value 2 denotes a missing call.
+        A missing group identifies a file without these transmissions.
+
     'num_expected_observed_parental_alleles'
         [n x L] Expected observed allele count when posteriors are supplied.
         It can be fractional where two-sibling posterior averaging succeeds.

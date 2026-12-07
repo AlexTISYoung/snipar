@@ -285,11 +285,19 @@ def test_prepared_reader_imputes_flipped_alleles_and_keeps_robust_counts(tmp_pat
         handle['bim_values'] = np.array([['a', 'A', 'G'], ['b', 'G', 'A']], dtype='S')
         handle['imputed_par_gts'] = [[.25, .75], [0., 0.], [1.25, .50]]
         handle['num_observed_parental_alleles'] = [[1, 2], [0, 0], [3, 3]]
+        transmissions = handle.create_group('robust_transmissions')
+        # Child and parent must both match, even when a control family refers to
+        # a second parent of the same offspring. SNP b reverses the allele axis.
+        transmissions['ids'] = np.asarray(['other', 'child2', 'child2'], dtype='S')
+        transmissions['parent_ids'] = np.asarray(['dad', 'wrong', 'mother'], dtype='S')
+        transmissions['packed'] = np.array([[0], [4], [1]], dtype=np.uint8)
     with read.prepare_gts_matrix(bedfile=bed, par_gts_f=imputation, robust=True,
                                  ids=['child1', 'child2', 'child3']) as reader:
         variants = reader.match_variants()
         assert reader.n_imputed == 2
         assert reader.n_samples == 3
+        requested = variants.subset([1, 0, 1])
+        np.testing.assert_array_equal(reader.read_saved_transmissions(requested), [[1, 1, 1]])
         genotypes = reader.read(variants)
     np.testing.assert_array_equal(variants.sid, ['a', 'b'])
     np.testing.assert_array_equal(variants.flipped, [False, True])
