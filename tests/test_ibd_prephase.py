@@ -29,7 +29,7 @@ def test_observed_parent_duos_identify_both_parental_roles():
     np.testing.assert_array_equal(role, [0, 1, 0, 1])
 
 
-def test_phased_ibd_reuses_origin_in_imputation(tmp_path):
+def test_phased_ibd_reuses_origin_in_imputation(tmp_path, hdf5_dataset_paths):
     pedigree = tmp_path / 'pedigree.txt'
     pedigree.write_text('FID IID FATHER_ID MOTHER_ID\nf c1 father mother\nf c2 father mother\n'
                         'g c3 f2 m2\ng c4 f2 m2\n')
@@ -79,8 +79,9 @@ def test_phased_ibd_reuses_origin_in_imputation(tmp_path):
         ]))
     with (h5py.File(tmp_path / 'imputed_phase_1.hdf5') as reused,
           h5py.File(tmp_path / 'imputed_local_1.hdf5') as local):
-        assert set(reused) == set(local)
-        for key in reused:
+        paths = hdf5_dataset_paths(reused)
+        assert paths == hdf5_dataset_paths(local)
+        for key in paths:
             np.testing.assert_array_equal(reused[key][:], local[key][:], err_msg=key)
         assert np.isfinite(reused['robust_imputed_par_gts'][:]).any()
 

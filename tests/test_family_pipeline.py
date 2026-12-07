@@ -206,7 +206,7 @@ def test_pc_regression_excludes_missing_calls_instead_of_treating_as_zero():
     assert metrics["R2_1"][0] == 1
 
 
-def test_phased_imputation_chunks_match_single_slice(tmp_path):
+def test_phased_imputation_chunks_match_single_slice(tmp_path, hdf5_dataset_paths):
     from pathlib import Path
 
     import h5py
@@ -223,13 +223,9 @@ def test_phased_imputation_chunks_match_single_slice(tmp_path):
     main(parser.parse_args(common + ["--out", str(chunked), "--chunks", "4",
                                     "--output_compression", "gzip"]))
     with h5py.File(f"{whole}.hdf5") as a, h5py.File(f"{chunked}.hdf5") as b:
-        def datasets(file):
-            paths = []
-            file.visititems(lambda key, obj: paths.append(key) if isinstance(obj, h5py.Dataset) else None)
-            return paths
-
-        assert datasets(a) == datasets(b)
-        for key in datasets(a):
+        paths = hdf5_dataset_paths(a)
+        assert paths == hdf5_dataset_paths(b)
+        for key in paths:
             if a[key].dtype.kind in "fc":
                 np.testing.assert_allclose(a[key][:], b[key][:], atol=1e-14, equal_nan=True, err_msg=key)
             else:

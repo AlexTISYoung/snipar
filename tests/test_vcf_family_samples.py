@@ -75,7 +75,7 @@ def test_vcf_ibd_with_fixed_error_does_not_read_calibration_samples(tmp_path):
 
 
 @pytest.mark.parametrize("controls", [False, True])
-def test_vcf_imputation_preserves_frequency_support_and_full_pedigree(tmp_path, capsys, controls):
+def test_vcf_imputation_preserves_frequency_support_and_full_pedigree(tmp_path, capsys, controls, hdf5_dataset_paths):
     rng = np.random.default_rng(994)
     positions = np.arange(101, 165)
     sample_names = ("c", "p", "f_only", "s1", "s2", "trio", "trio_p", "trio_m", "unrelated", "extra")
@@ -108,8 +108,9 @@ def test_vcf_imputation_preserves_frequency_support_and_full_pedigree(tmp_path, 
         impute.main(impute.parser.parse_args([*options, flag, str(path), "--out", str(tmp_path / prefix)]))
     assert f"64 of 64 VCF records and {8 if controls else 5} samples as phased BGEN" in capsys.readouterr().out
     with h5py.File(tmp_path / "full.hdf5") as reference, h5py.File(tmp_path / "selected.hdf5") as selected:
-        assert set(reference) == set(selected)
-        for name in reference:
+        paths = hdf5_dataset_paths(reference)
+        assert paths == hdf5_dataset_paths(selected)
+        for name in paths:
             if name == "bim_values":
                 # BGEN offsets correspond to the temporary files, whose
                 # chromosome variant payloads have different byte lengths.
