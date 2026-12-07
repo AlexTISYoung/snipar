@@ -42,7 +42,7 @@ class gtarray(object):
         G : :class:`snipar.gtarray`
 
     """
-    def __init__(self, garray, ids, sid=None, alleles=None, pos=None, chrom=None, map=None, error_probs=None, fams=None, par_status=None, num_obs_par_al=None, ped=None, standard_f=None):
+    def __init__(self, garray, ids, sid=None, alleles=None, pos=None, chrom=None, map=None, error_probs=None, fams=None, par_status=None, num_obs_par_al=None, ped=None, standard_f=None, robust_transmissions=None):
         if type(garray) == np.ndarray or type(garray) == np.ma.core.MaskedArray:
             if type(garray) == np.ndarray:
                 self.gts = ma.array(garray,mask=np.isnan(garray))
@@ -141,6 +141,9 @@ class gtarray(object):
         else:
             self.ped = None
         
+        self.robust_transmissions = robust_transmissions
+        if robust_transmissions is not None and robust_transmissions.shape != (self.shape[0], self.shape[-1]):
+            raise ValueError("Robust transmissions must match individuals and variants")
         if num_obs_par_al is not None:
             if self.ndim == 2 and num_obs_par_al.shape[0] == self.shape[0] and num_obs_par_al.shape[1] == self.shape[1]:
                 self.num_obs_par_al = num_obs_par_al
@@ -198,6 +201,8 @@ class gtarray(object):
             self.error_probs = self.error_probs[filter_pass]
         if self.num_obs_par_al is not None:
             self.num_obs_par_al = self.num_obs_par_al[:, filter_pass]
+        if self.robust_transmissions is not None:
+            self.robust_transmissions = self.robust_transmissions[:, filter_pass]
         if self.standard_f is not None:
             self.standard_f = self.standard_f[filter_pass]
 
@@ -266,6 +271,8 @@ class gtarray(object):
                 self.par_status = self.par_status[indices, :]
             if self.num_obs_par_al is not None:
                 self.num_obs_par_al = self.num_obs_par_al[indices, :]
+            if self.robust_transmissions is not None:
+                self.robust_transmissions = self.robust_transmissions[indices, :]
 
     def mean_normalise(self):
         """

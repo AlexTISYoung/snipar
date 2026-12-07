@@ -1,6 +1,7 @@
 import snipar.preprocess as preprocess
 import numpy as np
 from pysnptools.snpreader import Bed
+from snipar.robust_transmissions import read_transmissions
 from snipar.gtarray import gtarray
 from snipar.utilities import *
 from snipar.read.variants import match_variants
@@ -166,7 +167,13 @@ def get_gts_matrix_given_ped(ped, imp_fams, bedfile, par_gts_f=None ,snp_ids=Non
         del imp_gts
     if robust:
         num_obs_par_al = preprocess.make_num_obs_par_al_matrix(num_obs_par_al, par_status, gt_indices, G.shape[0])
-        return gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome, fams=fam_labels, par_status=par_status, num_obs_par_al=num_obs_par_al) #, ped=ped, standard_f=standard_f)
+        parents = {row[1]: row[2:4] for row in ped}
+        parent_ids = [parents[iid][side] if status.sum() == 1 else None
+                      for iid, status, side in zip(ids, par_status, np.argmin(par_status, axis=1))]
+        calls = read_transmissions(par_gts_f, ids, parent_ids, imp_columns, allele_flip)
+        return gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome,
+                       fams=fam_labels, par_status=par_status, num_obs_par_al=num_obs_par_al,
+                       robust_transmissions=calls)
     if trios_sibs:
         G = gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome, fams=fam_labels, par_status=par_status)
         G.complete_trios_inds = trios_indices

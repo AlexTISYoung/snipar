@@ -9,7 +9,7 @@ import snipar.slmm as slmm
 from snipar.gtarray import impute_missing, impute_unrel_par_gts
 from snipar.utilities import *
 from numba import njit, prange
-from snipar.preprocess import find_par_gts
+from snipar.preprocess import find_par_gts, NoGenotypedSiblings
 from typing import List, Union, Dict, Hashable
 from multiprocessing import Pool, RawArray
 from functools import partial
@@ -325,7 +325,7 @@ def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None
     if verbose:
         # logger.info('Imputing missing values with population frequencies')
         print('Imputing missing values with population frequencies')
-    if not sib_diff and not fit_sib:
+    if not sib_diff and not fit_sib and not robust:
         # NAs = G.fill_NAs()
         G = impute_missing(G)
         # G.fill_NAs()
@@ -333,32 +333,16 @@ def process_batch(snp_ids, ped, n_vararr, imp_fams, pheno_ids=None, bedfile=None
         G.fill_NAs()
     if not robust and not trios_sibs:
         G.mean_normalise()
-    if robust:
-        G_sib = read.get_gts_matrix(ped=ped, imp_fams=imp_fams, bedfile=bedfile, bgenfile=bgenfile, par_gts_f=par_gts_f, snp_ids=G.sid, 
-                                    ids=pheno_ids, parsum=parsum, sib=fit_sib, sib_diff=True,
-                                    include_unrel=False, robust=False, trios_sibs=False, match_snp_ids=True,
-                                    verbose=False, print_sample_info=False)
-        # G_rob = read.get_gts_matrix(ped=ped, imp_fams=imp_fams, bedfile=bedfile, bgenfile=bgenfile, par_gts_f=par_gts_f, snp_ids=G.sid, 
-        #                             ids=pheno_ids, parsum=parsum, sib=fit_sib, sib_diff=False,
-        #                             include_unrel=False, robust=True, trios_sibs=False,
-        #                             verbose=False, print_sample_info=False)
-        # if G_sib.ids.shape[0] > pheno_ids.shape[0]:
-        #     G_sib.filter_ids(pheno_ids)
-        # # Check for empty fam labels
-        # no_fam = np.array([len(x) == 0 for x in G.fams])
-        # if np.sum(no_fam) > 0:
-        #     ValueError('No family label from pedigree for some individuals')
-        # G_sib.compute_freqs()
-        # G_sib.filter(maf_pass)
-        # print(G_sib.shape, 'after maf')
-        # np.testing.assert_array_equal(G_sib.sid, G.sid, err_msg='before missing')
-        # G_sib.filter(missing_pass)
-        # print(G_sib.shape, 'after missing')
-        # G_sib.fill_NAs()
-        # print(G_sib.shape, G.shape, missing_pass.shape)
-        # np.testing.assert_array_equal(G.sid, G_rob.sid, err_msg=f'rob and sib after missing')
-        np.testing.assert_array_equal(G_sib.sid, G.sid, err_msg=f'after missing')
-        # G_sib.mean_normalise()
+    G_sib = None
+    if robust and np.any(G.par_status == 1):
+        try:
+            G_sib = read.get_gts_matrix(ped=ped, imp_fams=imp_fams, bedfile=bedfile,
+                                        bgenfile=bgenfile, snp_ids=G.sid, ids=pheno_ids,
+                                        sib_diff=True, match_snp_ids=True)
+        except NoGenotypedSiblings:
+            pass
+        if G_sib is not None:
+            np.testing.assert_array_equal(G_sib.sid, G.sid)
     ### Fit models for SNPs ###
     if n_vararr + 1 == len(varcomps):
         model = slmm.LinearMixedModel(y, varcomp_arr_lst=varcomp_arr_lst,
@@ -431,6 +415,10 @@ def process_chromosome(chrom_out, y, varcomp_lst,
     matched = None
     if par_gts_f is not None and not sib_diff:
         with h5py.File(par_gts_f, 'r') as imputation:
+            if robust and "robust_transmissions" not in imputation:
+                print("No hard parent-of-origin transmissions in the imputation file. "
+                      "One-parent families without a recovered parental genotype use sibling "
+                      "contrasts when possible. Rerun phased imputation to include informative duos.")
             try:
                 matched = match_variants(snp_ids, chrom, pos, alleles, imputation, aliases=aliases)
             except ValueError as error:

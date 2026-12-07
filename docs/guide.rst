@@ -216,9 +216,20 @@ of equivalent power to standard GWAS along with direct genetic effect estimates.
 Methods with imputed parental genotypes can be susceptible to population stratification when samples are strongly structured (Fst > 0.01)
 or when parents are admixed between similarly differentiated groups.
 To maximize power in these cases, one can use the '--robust' argument to use the robust estimator. 
-This requires parental genotypes imputed from phased data to work, although the imputed parental genotypes are not 
-directly used in regression design: the imputation procedure is used to work out parent-of-origin of alleles 
-to enable optimal use of samples with one parent genotyped. See the :ref:`tutorial <tutorial>` for an example of how to use this option.
+Version 0.0.25 corrects the three-allele, one-genotyped-parent contrast in versions
+0.0.23 and 0.0.24. Rerun affected robust analyses from observed genotypes and an
+imputation file. For phased BGEN, rerun impute.py with 0.0.25 to record hard
+observed-parent transmissions in HDF5. The writer identifies the child's inherited
+haplotype from the surrounding markers, excluding the tested site. GWAS uses the
+child's other transmitted allele as a covariate and reports the direct effect.
+A BED or BGEN analysis can read this evidence when sample IDs and alleles match.
+
+Older imputation files and unphased imputations lack this evidence. Where the
+missing parent's whole genotype is unavailable, one-parent families can still
+contribute sibling contrasts if another genotyped sibling is available. Isolated
+duos with unresolved origin cannot contribute at that site. Other informative
+strata still contribute when a stratum is absent. See the :ref:`tutorial <tutorial>`.
+
 The default behaviour of the gwas.py script is also appropriate for strongly structured samples, but will
 generally have reduced power compared to the robust estimator. See `Guan et al. 2025 <https://www.nature.com/articles/s41588-025-02118-0>`_ for more details 
 

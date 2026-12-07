@@ -1,5 +1,6 @@
 import snipar.preprocess as preprocess
 import numpy as np
+from snipar.robust_transmissions import read_transmissions
 from snipar.gtarray import gtarray
 from snipar.utilities import *
 
@@ -116,7 +117,13 @@ def get_gts_matrix_given_ped(ped, imp_fams, bgenfile, par_gts_f=None ,snp_ids=No
     if verbose:
         print('Reading observed genotypes')
     # gts = np.sum(gts_f.read((observed_indices,obs_sid_index), np.float32)[:,:,np.array([0,2])],axis=2)
-    gts = np.sum(gts_f.read((None,obs_sid_index), np.float32)[:,:,np.array([0,2])],axis=2)
+    probabilities = gts_f.read((None, obs_sid_index), np.float32)[:, :, [0, 2]]
+    if robust:
+        # Match the hard phased allele calls used by the imputation writer.
+        probabilities = np.where(probabilities > 0.99, 1.,
+                                 np.where(probabilities < 0.01, 0., np.nan))
+    gts = np.sum(probabilities, axis=2)
+    del probabilities
     gts_ids_reduced = gts_ids[observed_indices]
     gts_id_dict = make_id_dict(gts_ids_reduced)
     # Find indices in reduced data
@@ -171,7 +178,13 @@ def get_gts_matrix_given_ped(ped, imp_fams, bgenfile, par_gts_f=None ,snp_ids=No
         del imp_gts
     if robust:
         num_obs_par_al = preprocess.make_num_obs_par_al_matrix(num_obs_par_al, par_status, gt_indices, G.shape[0])
-        return gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome, fams=fam_labels, par_status=par_status, num_obs_par_al=num_obs_par_al) #, ped=ped, standard_f=standard_f)
+        parents = {row[1]: row[2:4] for row in ped}
+        parent_ids = [parents[iid][side] if status.sum() == 1 else None
+                      for iid, status, side in zip(ids, par_status, np.argmin(par_status, axis=1))]
+        calls = read_transmissions(par_gts_f, ids, parent_ids, imp_columns, allele_flip)
+        return gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome,
+                       fams=fam_labels, par_status=par_status, num_obs_par_al=num_obs_par_al,
+                       robust_transmissions=calls)
     if trios_sibs:
         G = gtarray(G, ids, sid, alleles=alleles, pos=pos, chrom=chromosome, fams=fam_labels, par_status=par_status)
         G.complete_trios_inds = trios_indices

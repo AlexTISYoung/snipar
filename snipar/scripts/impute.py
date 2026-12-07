@@ -164,10 +164,11 @@ def run_imputation(data):
         logging.info(f"merging chunks 1/{chunks}...")
         chunk_output_address = f"{output_address}_chunk{0}.hdf5"
         hdf5_results = {}
+        chunk_paths = [f"{output_address}_chunk{i}.hdf5" for i in range(chunks)]
         with h5py.File(chunk_output_address, "r") as hf:
             for key, val in hf.items():
-                hdf5_results[key] = np.array(val)
-        os.remove(chunk_output_address)
+                if key != "robust_transmissions":
+                    hdf5_results[key] = np.array(val)
         for i in range(1, chunks):
             logging.info(f"merging chunks {i+1}/{chunks}...")
             chunk_output_address = f"{output_address}_chunk{i}.hdf5"
@@ -202,7 +203,6 @@ def run_imputation(data):
                 non_duplicates = np.array(hf["non_duplicates"])
                 non_duplicates = hdf5_results["non_duplicates"][-1] + non_duplicates + 1
                 hdf5_results["non_duplicates"] = np.hstack((hdf5_results["non_duplicates"], non_duplicates))
-            os.remove(chunk_output_address)
         logging.info(f"writing results of the merge")
         #Writing the merged output
         with h5py.File(f"{output_address}.hdf5", "w") as hf:
@@ -211,6 +211,10 @@ def run_imputation(data):
                     hf.create_dataset(key, val.shape, dtype = 'float16', chunks = True, compression = output_compression, compression_opts=output_compression_opts, data = val)
                 else:
                     hf[key] = val
+            from snipar.robust_transmissions import merge_transmissions
+            merge_transmissions(hf, chunk_paths)
+        for path in chunk_paths:
+            os.remove(path)
         logging.info(f"merging chunks done")
     elif chunks == 1:
         phased_gts, unphased_gts, iid_to_bed_index, pos, freqs, hdf5_output_dict = prepare_gts(phased_address, unphased_address, bim, pedigree_output, ped_ids, chromosomes, start, end, pcs, pc_ids, find_optimal_pc)

@@ -1241,6 +1241,8 @@ def impute(sibships, iid_to_bed_index,  phased_gts, unphased_gts, ibd, pos, hdf5
     if output_address is not None:
         logging.info("with chromosome " + str(chromosome)+": " + "Writing the results as a hdf5 file to "+output_address + ".hdf5")
         with h5py.File(output_address+".hdf5",'w') as file:                        
+            from snipar.robust_transmissions import write_transmissions
+            write_transmissions(file, sibships, iid_to_bed_index, phased_gts, half_window, ibd_threshold)
             for key, val in hdf5_output_dict.items():
                 if key=='imputed_par_gts' or key=='num_observed_parental_alleles':
                     file.create_dataset(key, val.shape, dtype = 'float16', chunks = True, compression = output_compression, compression_opts=output_compression_opts, data = val)

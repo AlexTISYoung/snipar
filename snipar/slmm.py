@@ -747,130 +747,80 @@ class LinearMixedModel:
         return alpha, alpha_cov, alpha_ses
     
     def robust_est(self, G: gtarray, G_sib: gtarray):
-        num_obs_par_al = G.num_obs_par_al
-        par_status = G.par_status
-        ped = G.ped
-        X = G.gts.data
-        X_sib = G_sib.gts.data
-        n, k, l = G.shape
-        assert n == self.n
-        assert l == G_sib.shape[2]
+        """Combine estimable strata by GLS using their exact coefficient covariance."""
+        X = np.ma.filled(G.gts, np.nan)
+        if G.shape[0] != self.n:
+            raise ValueError("Genotypes and phenotypes must have the same number of individuals")
+        calls = G.robust_transmissions
+        sibling_rows = np.full(self.n, -1)
+        if G_sib is not None:
+            np.testing.assert_array_equal(G.sid, G_sib.sid)
+            sibling_rows = np.array([G_sib.id_dict.get(iid, -1) for iid in G.ids])
+            X_sib = np.ma.filled(G_sib.gts, np.nan)
+        father_typed, mother_typed = (G.par_status == 0).T
+        one_parent = father_typed ^ mother_typed
+        V = self.V
+        Z = np.ones((self.n, 1))
+        if self.has_covar:
+            Z = np.column_stack((Z, self.Z))
 
-        alpha = np.full((l,1), fill_value=np.nan)
-        alpha_ses = np.full((l,1), fill_value=np.nan)
-        alpha_cov = np.full((l,1,1), fill_value=np.nan)
-        ct = 0
-        for s in range(l):
-            if np.isnan(num_obs_par_al[:, s]).all():
-                ct += 1
-                continue
-            notnan = np.isfinite(num_obs_par_al[:, s])
-            both = (num_obs_par_al[:, s] == 4) * notnan
-            pat = (num_obs_par_al[:, s] == 3) * (par_status[:, 0] == 0) * notnan
-            mat = (num_obs_par_al[:, s] == 3) * (par_status[:, 1] == 0)  * notnan
-            one = (num_obs_par_al[:, s] == 3) * ((par_status[:, 0] == 1) & (par_status[:, 1] == 1)) * notnan
-            if both.sum() == 0 or one.sum() == 0 or pat.sum() == 0 or mat.sum() == 0:
-                ct += 1
-                # TODO: handle the case where one or more groups are missing
-                continue
-            X_both = X[both, :, s]
-            X_pat = X[pat, :, s]
-            X_pat[:, 2] = X_pat[:, 0] - X_pat[:, 2] // 1 # see np.divmod or np.modf
-            X_mat = X[mat, :, s]
-            X_mat[:, 1] = X_mat[:, 0] - X_mat[:, 1] // 1
-            # TODO: check G_sib.ids in G.ids
-            idx_one = [G_sib.id_dict[i] for i in G.ids[one]]
-            X_one = X_sib[idx_one, :, s]
+        n_snps = X.shape[2]
+        beta = np.full((n_snps, 1), np.nan)
+        variance = np.full((n_snps, 1, 1), np.nan)
+        for s in range(n_snps):
+            count = G.num_obs_par_al[:, s]
+            complete = count == 4
+            resolved = np.zeros(self.n, dtype=bool)
+            if calls is not None:
+                resolved = one_parent & (count == 3) & (calls[:, s] < 2)
+            # Both missing: preserve the original three-allele sibling stratum.
+            # One parent: unresolved origin is never guessed from focal dosages.
+            sibling = (sibling_rows >= 0) & (((~father_typed & ~mother_typed) & (count == 3))
+                                               | (one_parent & ~complete & ~resolved))
+            strata = []
+            if np.any(complete):
+                strata.append((np.flatnonzero(complete), X[complete, :, s]))
+            if np.any(sibling):
+                strata.append((np.flatnonzero(sibling), X_sib[sibling_rows[sibling], :, s]))
+            for typed, column in ((father_typed, 1), (mother_typed, 2)):
+                rows = np.flatnonzero(resolved & typed)
+                if rows.size:
+                    child = X[rows, 0, s]
+                    # G - T is the missing parent's transmitted allele. Controlling
+                    # for it isolates transmission by the genotyped parent.
+                    U = child - calls[rows, s]
+                    design = np.column_stack((child, X[rows, column, s], U))
+                    valid = np.isin(U, (0, 1))
+                    strata.append((rows[valid], design[valid]))
 
-            y_both = self.y[both]
-            y_pat = self.y[pat]
-            y_mat = self.y[mat]
-            y_one = self.y[one]
-            V_both = self.V[both, :][:, both]
-            V_pat = self.V[pat, :][:, pat]
-            V_mat = self.V[mat, :][:, mat]
-            V_one = self.V[one, :][:, one]
-
-            V_both_one = self.V[both, :][:, one]
-            V_both_pat = self.V[both, :][:, pat]
-            V_both_mat = self.V[both, :][:, mat]
-            V_one_pat = self.V[one, :][:, pat]
-            V_one_mat = self.V[one, :][:, mat]
-            V_pat_mat = self.V[pat, :][:, mat]
-
-            
-            if self.has_covar:
-                X_both -= self.Z[both] @ solve(self.Z[both].T @ self.Z[both], self.Z[both].T.dot(X_both))
-                y_both -= self.Z[both] @ solve(self.Z[both].T @ self.Z[both], self.Z[both].T.dot(y_both))
-
-                X_pat -= self.Z[pat] @ solve(self.Z[pat].T @ self.Z[pat], self.Z[pat].T.dot(X_pat))
-                y_pat -= self.Z[pat] @ solve(self.Z[pat].T @ self.Z[pat], self.Z[pat].T.dot(y_pat))
-
-                X_mat -= self.Z[mat] @ solve(self.Z[mat].T @ self.Z[mat], self.Z[mat].T.dot(X_mat))
-                y_mat -= self.Z[mat] @ solve(self.Z[mat].T @ self.Z[mat], self.Z[mat].T.dot(y_mat))
-
-                X_one -= self.Z[one] @ solve(self.Z[one].T @ self.Z[one], self.Z[one].T.dot(X_one))
-                y_one -= self.Z[one] @ solve(self.Z[one].T @ self.Z[one], self.Z[one].T.dot(y_one))
-
-
-            X_both -= np.mean(X_both, axis=0)
-            X_pat -= np.mean(X_pat, axis=0)
-            X_mat -= np.mean(X_mat, axis=0)
-            X_one -= np.mean(X_one, axis=0)
-            y_both -= y_both.mean()
-            y_pat -= y_pat.mean()
-            y_mat -= y_mat.mean()
-            y_one -= y_one.mean()
-            
-            try:
-                Vinv_X_both = spsolve(V_both, X_both)
-                XT_Vinv_X_both = X_both.T @ Vinv_X_both
-                XT_Vinv_y_both = Vinv_X_both.T @ y_both
-                alpha_both = solve(XT_Vinv_X_both, XT_Vinv_y_both)[0]
-                alpha_cov_both = np.linalg.inv(XT_Vinv_X_both)[0,0]
-
-                Vinv_X_one = spsolve(V_one, X_one)
-                XT_Vinv_X_one = X_one.T @ Vinv_X_one
-                XT_Vinv_y_one = Vinv_X_one.T @ y_one
-                alpha_one = solve(XT_Vinv_X_one, XT_Vinv_y_one)[0]
-                alpha_cov_one = np.linalg.inv(XT_Vinv_X_one)[0,0]
-
-                Vinv_X_mat = spsolve(V_mat, X_mat)
-                XT_Vinv_X_mat = X_mat.T @ Vinv_X_mat
-                XT_Vinv_y_mat = Vinv_X_mat.T @ y_mat
-                alpha_mat = solve(XT_Vinv_X_mat, XT_Vinv_y_mat)[0]
-                alpha_cov_mat = np.linalg.inv(XT_Vinv_X_mat)[0,0]
-
-                Vinv_X_pat = spsolve(V_pat, X_pat)
-                XT_Vinv_X_pat = X_pat.T @ Vinv_X_pat
-                XT_Vinv_y_pat = Vinv_X_pat.T @ y_pat
-                alpha_pat = solve(XT_Vinv_X_pat, XT_Vinv_y_pat)[0]
-                alpha_cov_pat = np.linalg.inv(XT_Vinv_X_pat)[0,0]
-            except np.linalg.LinAlgError:
-                continue
-            
-
-            cov_both_one = alpha_cov_both * Vinv_X_both[:, 0].T @ V_both_one @ Vinv_X_one[:, 0] * alpha_cov_one
-            cov_both_pat = alpha_cov_both * Vinv_X_both[:, 0].T @ V_both_pat @ Vinv_X_pat[:, 0] * alpha_cov_pat
-            cov_both_mat = alpha_cov_both * Vinv_X_both[:, 0].T @ V_both_mat @ Vinv_X_mat[:, 0] * alpha_cov_mat
-
-            cov_one_mat = alpha_cov_one * Vinv_X_one[:, 0].T @ V_one_mat @ Vinv_X_mat[:, 0] * alpha_cov_mat
-            cov_one_pat = alpha_cov_one * Vinv_X_one[:, 0].T @ V_one_pat @ Vinv_X_pat[:, 0] * alpha_cov_pat
-            cov_pat_mat = alpha_cov_pat * Vinv_X_pat[:, 0].T @ V_pat_mat @ Vinv_X_mat[:, 0] * alpha_cov_mat
-
-            S = np.block(
-                [[alpha_cov_both, cov_both_one, cov_both_pat, cov_both_mat],
-                [cov_both_one.T, alpha_cov_one, cov_one_pat, cov_one_mat],
-                [cov_both_pat.T, cov_one_pat.T, alpha_cov_pat, cov_pat_mat],
-                [cov_both_mat.T, cov_one_mat.T, cov_pat_mat.T, alpha_cov_mat]]
-            )
-
-            A = np.ones(4)
-            robust_var = np.power(A @ solve(S, A), -1)
-            alpha[s,0] = robust_var * (A @ solve(S, np.array([alpha_both, alpha_one, alpha_pat, alpha_mat])))
-            alpha_cov[s,0,0] = robust_var
-            alpha_ses[s,0] = robust_var ** 0.5
-        return alpha, alpha_cov, alpha_ses
+            weights = []
+            for rows, design in strata:
+                nuisance = np.column_stack((design[:, 1:], Z[rows]))
+                valid = np.isfinite(design[:, 0]) & np.all(np.isfinite(nuisance), axis=1)
+                if not np.any(valid):
+                    continue
+                rows = rows[valid]
+                design = np.column_stack((design[valid, 0], nuisance[valid]))
+                weighted = splu(V[rows][:, rows].tocsc()).solve(design)
+                info = design.T @ weighted
+                # Nuisance columns can be redundant (e.g. equal parental
+                # dosages). Test identifiability of the direct contrast alone.
+                adjustment = np.linalg.lstsq(info[1:, 1:], info[1:, 0], rcond=None)[0]
+                residual = design[:, 0] - design[:, 1:] @ adjustment
+                weighted_residual = weighted[:, 0] - weighted[:, 1:] @ adjustment
+                precision = residual @ weighted_residual
+                if precision <= np.finfo(float).eps * max(1., info[0, 0]) * design.shape[1]:
+                    continue
+                weight = np.zeros(self.n)
+                weight[rows] = weighted_residual / precision
+                weights.append(weight)
+            if weights:
+                W = np.column_stack(weights)
+                covariance = W.T @ (V @ W)
+                meta = solve(covariance, np.ones(len(weights)))
+                variance[s, 0, 0] = 1 / meta.sum()
+                beta[s, 0] = (meta @ (W.T @ self.y)) * variance[s, 0, 0]
+        return beta, variance, np.sqrt(variance[:, :, 0])
 
     def sib_diff_est(self, gts: np.ndarray):
         """

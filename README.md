@@ -31,6 +31,14 @@
 
 The above illustrates an end-to-end workflow for performing family-GWAS in *snipar*, an example of which is given in the [Tutorial](https://snipar.readthedocs.io/en/latest/tutorial.html). Not all steps are necessary for all analyses. For example, family-GWAS (and PGS analyses) can be performed without imputed parental genotypes, requiring only input genotypes in .bed or .bgen format along with pedigree information. Also: imputation for parent-offspring pairs can proceed without IBD inference. 
 
+## Correction to one-parent robust GWAS
+
+SNIPar 0.0.25 corrects the one-genotyped-parent contrast in `gwas.py --robust` in
+0.0.23 and 0.0.24. Rerun affected analyses. For phased BGEN, regenerate the
+imputation file with 0.0.25 to retain informative duos. With older imputation
+files, families with unresolved parent of origin can contribute through
+genotyped siblings. [Analysis guide](https://snipar.readthedocs.io/en/latest/guide.html)
+
 # Publications
 
 **Please cite at least one of these publications if you use snipar in your work!**

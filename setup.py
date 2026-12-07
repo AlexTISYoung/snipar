@@ -53,7 +53,7 @@ install_requires = [
 ]
 
 setup(name='snipar',
-      version='0.0.24',
+      version='0.0.25',
       description='Library and command line scripts for inferring identity-by-descent (IBD) segments shared between siblings, imputing missing parental genotypes, performing family based genome-wide association and polygenic score analyses.',
       long_description = long_description,
       long_description_content_type="text/markdown",

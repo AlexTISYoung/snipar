@@ -323,6 +323,8 @@ def prepare_data(pedigree, phased_address, unphased_address, ibd_address, ibd_is
     no_parent_pedigree = no_parent_pedigree[(no_parent_pedigree["MOTHER_ID"] != pedigree_nan) & (no_parent_pedigree["FATHER_ID"] != pedigree_nan)]
     no_parent_pedigree[["FID", "IID", "FATHER_ID", "MOTHER_ID"]] = no_parent_pedigree[["FID", "IID", "FATHER_ID", "MOTHER_ID"]].astype("S")
     ped_ids =  set(no_parent_pedigree["IID"].tolist())
+    ped_ids.update(no_parent_pedigree.loc[no_parent_pedigree["has_father"], "FATHER_ID"])
+    ped_ids.update(no_parent_pedigree.loc[no_parent_pedigree["has_mother"], "MOTHER_ID"])
     #finding siblings in each family
     sibships = no_parent_pedigree.groupby(["FID", "FATHER_ID", "MOTHER_ID", "has_father", "has_mother"]).agg({'IID':lambda x: list(x)}).reset_index()
 
