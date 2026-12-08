@@ -48,6 +48,8 @@ For unphased observed genotypes, GWAS defaults to combining trio and sibling-dif
 
 With `gwas.py --robust --imp`, a one-parent family can contribute a fully recovered missing genotype, a parent-specific transmission, or a sibling contrast. Phased imputation now saves the transmissions in the HDF5 file so GWAS can use them with observed BED data. When using older imputation files, supply phased BGEN or VCF genotypes to infer transmissions. [Imputation-based robust GWAS](docs/guide.rst)
 
+For phased cohorts with a mixture of sibling pairs and larger sibships, run `family.py --impute --min-sibship-size 3`, then `gwas.py --hybrid --imp` with the selective parental file and the full pedigree. This uses phased contrasts in pairs and reserves sibling IBD and imputation for larger sibships with missing parents. Siblings without phenotypes count toward the threshold. [Commands and family selection](docs/guide.rst#selective-imputation-for-larger-sibships)
+
 | To do this | Use |
 | --- | --- |
 | Infer sibling sharing and relatedness in cM and Mb | `family.py --ibd` with the genotype and relationship inputs. Add `--posterior` for per-marker IBD0, IBD1 and IBD2 probabilities. |

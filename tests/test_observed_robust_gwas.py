@@ -347,3 +347,67 @@ def test_filtered_unphased_bgen_variant_does_not_disable_joint_default(cohort, t
     _, expected = run_gwas(cohort, tmp_path / 'expected', '--bgen', cohort.bgen, options)
     np.testing.assert_allclose(focal, dense_oracle(cohort, GROUPS), rtol=3e-6, atol=1e-7)
     np.testing.assert_array_equal(auto, expected)
+
+
+def test_selective_imputation_matches_independent_strata(cohort, tmp_path):
+    """A pooled hybrid fit must recover the two disjoint, independently fitted family designs."""
+    from snipar.scripts import family
+
+    mapfile = tmp_path / 'map.txt'
+    mapfile.write_text('pposition gposition\n1000 0\n1350 0.0035\n')
+    parents = tmp_path / 'large'
+    family.main(family.parser.parse_args([
+        '--vcf', str(cohort.vcf), '--pedigree', str(cohort.ped), '--map', str(mapfile),
+        '--chrom', '1', '--impute', '--min-sibship-size', '3', '--p_error', '.001',
+        '--threads', '1', '--out', str(parents),
+    ]))
+    large_ids = [iid for group, fid, iid, *_ in cohort.rows
+                 if group == 'siblings' and int(fid.removeprefix('siblings')) % 2]
+    large = set(large_ids)
+    small_ids = [row[2] for row in cohort.rows if row[2] not in large]
+    keep_small, keep_large = tmp_path / 'small.keep', tmp_path / 'large.keep'
+    keep_small.write_text('\n'.join(small_ids) + '\n')
+    keep_large.write_text('\n'.join(large_ids) + '\n')
+    common = [str(cohort.phen), '--map', str(mapfile), '--vc_list', '.4', '.6',
+              '--threads', '1', '--covar', str(cohort.covar)]
+
+    def estimates(name, extra):
+        out = tmp_path / name
+        gwas.main(gwas.parser.parse_args([*common, *extra, '--out', str(out)]))
+        with h5py.File(str(out) + '.sumstats.hdf5') as result:
+            return np.array([result['estimate'][:, 0], result['estimate_ses'][:, 0]])
+
+    relationships = ['--pedigree', str(cohort.ped)]
+    bgen = ['--bgen', str(cohort.bgen)]
+    small = estimates('obs', [*bgen, *relationships, '--keep', str(keep_small)])
+    big = estimates('imp', [*bgen, '--robust', '--imp', str(parents), '--keep', str(keep_large)])
+    hybrid = estimates('mixed', ['--vcf', str(cohort.vcf), *relationships, '--hybrid', '--imp', str(parents)])
+    # Conditional residual covariance is block diagonal between the two sets of families.
+    usable = np.isfinite(small).all(axis=0) & np.isfinite(big).all(axis=0)
+    assert usable.sum() >= 15
+    information = 1 / small[1, usable]**2 + 1 / big[1, usable]**2
+    expected = (small[0, usable] / small[1, usable]**2 + big[0, usable] / big[1, usable]**2) / information
+    np.testing.assert_allclose(hybrid[0, usable], expected, rtol=2e-5, atol=1e-6)
+    np.testing.assert_allclose(hybrid[1, usable], information**-.5, rtol=2e-5)
+
+    pure = estimates('pairs', [*bgen, *relationships, '--hybrid', '--keep', str(keep_small)])
+    np.testing.assert_allclose(pure, small, equal_nan=True)
+    with pytest.raises(ValueError, match='--imp'):
+        estimates('missing', [*bgen, *relationships, '--hybrid'])
+
+
+def test_hybrid_chromosome_files_follow_observed_genotypes(cohort, tmp_path):
+    prefix = str(tmp_path / 'parents_@')
+    (tmp_path / 'parents_1.hdf5').touch()
+    (tmp_path / 'parents_2.hdf5').touch()
+    args = gwas.parser.parse_args(['phen', '--bgen', str(cohort.bgen), '--imp', prefix, '--hybrid'])
+    _, parents, chroms = gwas._hybrid_files(args)
+    assert parents == [str(tmp_path / 'parents_1.hdf5')]
+    np.testing.assert_array_equal(chroms, [1])
+
+    args.bgen = str(tmp_path / 'observed_@')
+    for chrom in (1, 2):
+        (tmp_path / f'observed_{chrom}.bgen').touch()
+    (tmp_path / 'parents_2.hdf5').unlink()
+    with pytest.raises(ValueError, match='Missing --imp file.*parents_2'):
+        gwas._hybrid_files(args)

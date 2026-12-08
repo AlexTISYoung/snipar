@@ -22,7 +22,7 @@ def load_analysis_pedigree(args):
         raise ValueError('Supply both --king and --agesex to infer family relationships')
     if king is not None and pedigree is not None:
         raise ValueError('Choose either --pedigree or --king with --agesex')
-    if args.imp is not None or getattr(args, 'pgs', None) is not None:
+    if (args.imp is not None and not getattr(args, 'hybrid', False)) or getattr(args, 'pgs', None) is not None:
         return None, set()  # Imputation and saved-score files carry their own family information.
     excluded = set()
     if king is not None:
@@ -121,7 +121,7 @@ def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_cont
     import numpy as np
 
     def pedigrees():
-        if args.imp is None:
+        if args.imp is None or getattr(args, 'hybrid', False):
             if pedigree is not None:
                 yield pedigree
             elif args.pedigree is not None:

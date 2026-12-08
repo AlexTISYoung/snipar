@@ -41,6 +41,30 @@ def get_sibpairs_from_ped(ped, *, return_pairs=True, retain_incomplete=False):
             pairs.extend(combinations(ped[order[start:stop], 1], 2))
     return (np.asarray(pairs, dtype=ped.dtype) if pairs else None), ped
 
+def large_sibship_mask(pedigree, observed_ids, min_sibship_size=3):
+    """Select genotyped full siblings in large, incompletely genotyped nuclear families.
+
+    Both parental IDs must be known to establish full sibship. A child's FID
+    and phenotype availability do not identify its parents or change its size.
+    """
+    if min_sibship_size < 2:
+        raise ValueError('Minimum genotyped sibship size must be at least two')
+    ped = np.asarray(pedigree, dtype=str)
+    selected = np.zeros(len(ped), dtype=bool)
+    samples = pd.Index(list(observed_ids) if isinstance(observed_ids, (set, frozenset)) else observed_ids)
+    child = ~np.char.startswith(ped[:, 0], '_') & pd.Index(ped[:, 1]).isin(samples)
+    known = ~np.isin(ped[:, 2:4], ('0', 'NA', 'N/A', '.', '')).any(axis=1)
+    typed = pd.Index(ped[:, 2]).isin(samples) & pd.Index(ped[:, 3]).isin(samples)
+    rows = np.flatnonzero(child & known & ~typed)
+    if len(rows):
+        candidates = pd.DataFrame(ped[rows, 1:4], columns=['child', 'father', 'mother'])
+        if candidates.child.duplicated().any():
+            raise ValueError('Pedigree individual IDs must be unique for selective imputation')
+        sizes = candidates.groupby(['father', 'mother'], sort=False).child.transform('size')
+        selected[rows] = sizes.to_numpy() >= min_sibship_size
+    return selected
+
+
 class Person:
     """Just a simple data structure representing individuals
 

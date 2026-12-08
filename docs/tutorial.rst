@@ -327,6 +327,12 @@ the effect of ``A1``. Earlier imputation-based robust estimates from versions
 parental file with the phased command above to store which allele each
 typed parent transmitted, then rerun GWAS.
 
+If your cohort includes sibships with three or more genotyped children,
+follow the :ref:`selective imputation walkthrough <hybrid_gwas>`. It uses
+the same phased inputs, a smaller parental file and one GWAS for the full
+phenotyped sample. A genotyped sibling still counts toward the threshold
+when their phenotype is missing.
+
 To reproduce the trio and sibling-difference design on the tutorial subset,
 use ``--trios-sibs``. This design is the default for unphased input.
 

@@ -1,0 +1,46 @@
+{
+  "build": "GRCh37",
+  "chromosome": 9,
+  "source": "1000 Genomes Phase 3 v5a",
+  "genetic_map": "SHAPEIT b37 chr9, commit c34d4db3e99a2f7e23deb727671ae260901a5886",
+  "sources": {
+    "vcf": "https://s3.amazonaws.com/1000genomes/release/20130502/ALL.chr9.phase3_shapeit2_mvncall_integrated_v5a.20130502.genotypes.vcf.gz",
+    "panel": "https://s3.amazonaws.com/1000genomes/release/20130502/integrated_call_samples_v3.20130502.ALL.panel",
+    "pedigree": "https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/20130606_g1k_3202_samples_ped_population.txt",
+    "map": "https://raw.githubusercontent.com/odelaneau/shapeit/c34d4db3e99a2f7e23deb727671ae260901a5886/resources/maps/b37/chr9.b37.gmap.gz",
+    "hm3": "https://zenodo.org/records/10515792/files/1000G_Phase3_weights_hm3_no_MHC.tgz"
+  },
+  "input_sha256": {
+    "vcf": "d40bfb56fb15589842ed3e53805ff51c4e3bccaa3814a730f5c778e16a433d17",
+    "panel": "b4023dc6ee2d62ee89c8d4d347db4d348e65518d66d346574cdae7a4bbd76858",
+    "pedigree": "4e164b717433fc9bfc16e29b20e5b4659b4216185b3275322d421fe3d323c132",
+    "map": "207c69e39d16e3f499c6c582ccd9a71689810ed50204c8f5d10cad8022c7cc85",
+    "hm3": "f09d06dcf7de81b5422dcf0c606334d1cebb6bd234aec83aae67f8e1d67671fa"
+  },
+  "panel_sha256": "50b642dea7e333b7d1d98f7861c6c6c7eed2709f2def255fba546ca78769a090",
+  "vcf_records": 3560687,
+  "eligible_common_hm3_snps": 49992,
+  "maf_min": 0.05,
+  "markers": 12000,
+  "min_bp": 108998,
+  "max_bp": 141054761,
+  "min_cm": 0.12983107560678744,
+  "max_cm": 166.319667,
+  "median_gap_bp": 7225.0,
+  "largest_gap_bp": 23305395,
+  "largest_gap_flanks_bp": [
+    44865026,
+    68170421
+  ],
+  "sample_count": 388,
+  "population_counts": {
+    "GBR": 90,
+    "FIN": 99,
+    "IBS": 54,
+    "CEU": 38,
+    "TSI": 107
+  },
+  "layout": "Adjacent rows of haps are the two phased homologues of each sample_id.",
+  "selection": "Every PASS diploid biallelic HapMap3 SNP with matching rsID and GRCh37 coordinate and founder MAF >= 0.05 was eligible. Selected evenly spaced ranks including both endpoints.",
+  "donors": "EUR phase 3 donors without recorded parents; first IID in sorted order per expanded pedigree family ID."
+}

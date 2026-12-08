@@ -259,3 +259,100 @@ def test_joint_phased_family_uses_all_genotyped_siblings(tmp_path, monkeypatch, 
             header = next(f).split()
             rows = [line.split() for line in f]
         assert len(rows) == 7 and all(row[header.index("N_CHR")] == "1" for row in rows)
+
+
+@pytest.mark.parametrize('input_format', ['vcf', 'bgen'])
+def test_selective_imputation_counts_genotyped_full_sibs_and_retains_parent(tmp_path, input_format):
+    calls = {'c1': ['0|1'] * 40, 'c2': ['0|1'] * 40, 'c3': ['1|0'] * 40,
+             'mother': ['0|0'] * 40, 'p1': ['0|1'] * 40, 'p2': ['1|0'] * 40,
+             'father2': ['1|1'] * 40, 'h1': ['0|1'] * 40}
+    source = _write_vcf(tmp_path / 'input.vcf', calls)
+    if input_format == 'bgen':
+        source = vcf.convert_vcf(source, tmp_path / 'converted', output='phased').bgen
+    ped = _pedigree(tmp_path / 'ped', [
+        'extended c1 father mother', 'extended c2 father mother', 'other c3 father mother',
+        'extended h1 father other_mother', 'p p1 father2 mother2', 'p p2 father2 mother2',
+        'p untyped_sib father2 mother2', 'p father2 0 0', 'extended mother 0 0',
+    ])
+    _run('--' + input_format, source, '--impute', '--min-sibship-size', 3, '--threads', 1,
+         '--map', _genetic_map(tmp_path / 'map'), '--pedigree', ped, '--out', tmp_path / 'parent', '--p_error', '.001')
+    with h5py.File(tmp_path / 'parent.hdf5') as f:
+        assert f.attrs['min_sibship_size'] == 3
+        assert len(f['families']) == 1
+        assert set(f['pedigree'].asstr()[1:, 1]) == {'c1', 'c2', 'c3'}
+        assert np.isfinite(f['imputed_par_gts'][:]).any()
+    with h5py.File(tmp_path / 'parent_chr_1.ibd.posterior.hdf5') as f:
+        assert {frozenset(pair) for pair in f['pairs'].asstr()[:]} == {
+            frozenset(['c1', 'c2']), frozenset(['c1', 'c3']), frozenset(['c2', 'c3'])}
+    with h5py.File(tmp_path / 'parent_chr_1.ibd.origin.hdf5') as f:
+        assert 'mother' in f['pairs'].asstr()[:]
+
+
+def test_selective_vcf_skips_genotypes_if_all_qualifying_families_have_both_parents(tmp_path):
+    calls = {s: ['0|1'] * 8 for s in ('a', 'b', 'c', 'father', 'mother', 'p', 'q')}
+    source = _write_vcf(tmp_path / 'input.vcf', calls)
+    ped = _pedigree(tmp_path / 'ped', [f'f {child} father mother' for child in 'abc'] +
+                    ['g p absent_f absent_m', 'g q absent_f absent_m'])
+    _run('--vcf', source, '--pedigree', ped, '--impute', '--min-sibship-size', 3, '--out', tmp_path / 'select_@', '--chr_range', 1)
+    with h5py.File(tmp_path / 'select_1.hdf5') as f:
+        assert f.attrs['min_sibship_size'] == 3 and len(f['families']) == 0
+    assert not list(tmp_path.glob('*.ibd.*'))
+
+
+def test_selective_bed_tracks_actual_size_on_each_chromosome(tmp_path):
+    for chromosome, samples in [(1, 'abc'), (2, 'ab')]:
+        _write_bed(tmp_path / f'in_{chromosome}.bed', chromosome, {k: [1] * 32 for k in samples})
+    ped = _pedigree(tmp_path / 'ped', [f'f {c} father mother' for c in 'abc'])
+    _run('--bed', tmp_path / 'in_@', '--pedigree', ped, '--chr_range', 1, 2, '--threads', 1,
+         '--impute', '--min-sibship-size', 3, '--map', _genetic_map(tmp_path / 'map'),
+         '--out', tmp_path / 'parent_@')
+    for chromosome, families in [(1, 1), (2, 0)]:
+        with h5py.File(tmp_path / f'parent_{chromosome}.hdf5') as f:
+            assert len(f['families']) == families
+            assert f.attrs['min_sibship_size'] == 3
+    assert not (tmp_path / 'parent_2.ibd.posterior.hdf5').exists()
+    with gzip.open(tmp_path / 'parent_genome.ibd.relatedness.tsv.gz', 'rt') as f:
+        next(f)
+        rows = [line.split() for line in f]
+    assert len(rows) == 3 and all(row[2] == '1' for row in rows)
+
+
+def test_empty_vcf_selection_checks_later_headers_before_writing_marker(tmp_path):
+    _write_vcf(tmp_path / 'in_1.vcf', {s: ['0|1'] * 8 for s in 'ab'})
+    _write_vcf(tmp_path / 'in_2.vcf', {s: ['0|1'] * 8 for s in 'abc'})
+    ped = _pedigree(tmp_path / 'ped', [f'f {c} father mother' for c in 'abc'])
+    with pytest.raises(ValueError, match='same set of samples'):
+        _run('--vcf', tmp_path / 'in_@.vcf', '--pedigree', ped, '--impute', '--min-sibship-size', 3,
+             '--out', tmp_path / 'parent_@')
+    assert not list(tmp_path.glob('parent_*.hdf5'))
+
+
+def test_king_selective_imputation_excludes_duplicate_and_keeps_genotyped_parent(tmp_path):
+    names = ['mom', 'a', 'b', 'c', 'twinc', 'x', 'y']
+    king = tmp_path / 'king'
+    king.write_text('ID1\tID2\tInfType\n' + '\n'.join(
+        ['a\tb\tFS', 'a\tc\tFS', 'a\ttwinc\tFS', 'twinc\tc\tDup/MZ', 'x\ty\tFS',
+         'mom\ta\tPO', 'mom\tb\tPO', 'mom\tc\tPO']) + '\n')
+    ages = tmp_path / 'ages'
+    ages.write_text('IID age sex\n' + '\n'.join(f'{x} {50 if x == "mom" else 21} F' for x in names))
+    source = _write_vcf(tmp_path / 'in.vcf', {s: ['0|0' if s == 'mom' else '0|1'] * 32 for s in names})
+    _run('--vcf', source, '--king', king, '--agesex', ages, '--impute', '--min-sibship-size', 3,
+         '--out', tmp_path / 'parent', '--threads', 1, '--p_error', '.001', '--map', _genetic_map(tmp_path / 'map'))
+    with h5py.File(tmp_path / 'parent.hdf5') as f:
+        pedigree = f['pedigree'].asstr()[1:]
+        assert set(pedigree[:, 1]) == set('abc')
+        assert set(pedigree[:, 3]) == {'mom'}
+        assert len(f['families']) == 1
+
+
+def test_empty_marker_supersedes_existing_parental_file(tmp_path, caplog):
+    existing = tmp_path / 'old.hdf5'
+    with h5py.File(existing, 'w') as f:
+        f['families'] = ['before']
+    source = _write_vcf(tmp_path / 'in.vcf', {s: ['0|1'] * 8 for s in 'ab'})
+    ped = _pedigree(tmp_path / 'ped', [f'f {c} father mother' for c in 'abc'])
+    (tmp_path / 'old_chr_1.ibd.segments.gz').touch()
+    _run('--vcf', source, '--pedigree', ped, '--impute', '--min-sibship-size', 3, '--out', existing.with_suffix(''))
+    with h5py.File(existing) as f:
+        assert len(f['families']) == 0 and f.attrs['min_sibship_size'] == 3
+    assert 'is from a previous run' in caplog.text

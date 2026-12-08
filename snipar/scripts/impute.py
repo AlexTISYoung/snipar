@@ -286,6 +286,13 @@ def _select_pc_model(genotypes, markers, width):
 
 
 def _run_chromosome(pedigree, prepared_pedigree, pcs, pc_ids, args):
+    if args.get('min_sibship_size') is not None:
+        prepared_pedigree = prepared_pedigree[args['chromosome']]
+        if prepared_pedigree.sibships.empty:
+            from snipar.imputation.selective import empty_imputation
+
+            empty_imputation(args['output_address'], args['min_sibship_size'])
+            return 0.
     with limit_native_threads(1):
         return run_imputation(dict(args, pedigree=pedigree, prepared_pedigree=prepared_pedigree,
                                    pcs=pcs, pc_ids=pc_ids))
@@ -537,6 +544,8 @@ def run_imputation(data):
             # on disk, then smooth in reverse order while writing the final output.
             scratch = TemporaryFile(dir=directory) if n_local_duos and count > 1 else nullcontext(None)
             with scratch as checkpoint, h5py.File(temporary_output, "w") as file:
+                if data.get('min_sibship_size') is not None:
+                    file.attrs['min_sibship_size'] = data['min_sibship_size']
                 blocks = range(count)
                 beta = None
                 if checkpoint is not None:
@@ -641,6 +650,12 @@ def main(args):
     return run_prepared(args)
 
 
+def chromosome_output(prefix, chrom, n_chromosomes):
+    if n_chromosomes > 1 and '@' not in prefix:
+        return f'{prefix}{chrom}'
+    return prefix.replace('@', str(chrom))
+
+
 def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, origin_paths=None):
     """Run imputation on prepared genotypes and optional per-chromosome IBD outputs."""
     if args.bgen is None and args.bed is None:
@@ -653,9 +668,14 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
         logging.info("Running snipar from an uninstalled source tree")
 
     prepared_pedigree = getattr(args, "_vcf_pedigree", None)
-    if pedigree is None and prepared_pedigree is None:
-        pedigree = _load_pedigree(args)
-    pedigree_rows = len(pedigree) if prepared_pedigree is None else len(prepared_pedigree.table) - 1
+    selected = getattr(args, '_selected_pedigrees', None)
+    if selected is not None:
+        pedigree, prepared_pedigree = None, selected
+        pedigree_rows = max(len(p.table) - 1 for p in selected.values())
+    else:
+        if pedigree is None and prepared_pedigree is None:
+            pedigree = _load_pedigree(args)
+        pedigree_rows = len(pedigree) if prepared_pedigree is None else len(prepared_pedigree.table) - 1
     logging.info("Pedigree loaded.")
 
     pcs = None
@@ -697,10 +717,6 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
         if a is not None:
             return a.replace(b, c)
         return None
-    def output_for_chromosome(chrom):
-        if len(chromosomes) > 1 and "@" not in args.out:
-            return f"{args.out}{chrom}"
-        return none_tansform(args.out, "@", str(chrom))
     if args.processes < 1 or (args.threads is not None and args.threads < 1):
         raise ValueError("processes and threads must be positive")
     cpu_count = available_cpus()
@@ -723,7 +739,8 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
             "ibd_is_king": args.ibd_is_king,
             "ibd_posterior": getattr(args, "ibd_posterior", None),
             "find_optimal_pc": args.find_optimal_pc,
-            "output_address":output_for_chromosome(chromosome),
+            "output_address":chromosome_output(args.out, chromosome, len(chromosomes)),
+            "min_sibship_size":getattr(args, "min_sibship_size", None),
             "start": args.start,
             "end": args.end,
             "bim": none_tansform(args.bim, "@", str(chromosome)),

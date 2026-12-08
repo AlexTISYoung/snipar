@@ -207,6 +207,11 @@ robust family model when you omit ``--imp``.
 The final command reports the slope of estimated DGE on true DGE minus
 one, with its standard error. This panel includes father-only and
 mother-only duos, trios, and siblings with zero or one typed parent.
+To simulate a mixed cohort of sibling pairs, threes and fours and compare
+true-effect power with full imputation, see the
+`chromosome 9 hybrid benchmark <https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/benchmarks/HYBRID_ROBUST_GWAS.rst>`_.
+The :ref:`hybrid GWAS instructions <hybrid_gwas>` give the two analysis commands.
+
 To measure what the parent-specific joint regression adds, keep the same
 people, genotype file, map and phenotype and repeat the fit.
 

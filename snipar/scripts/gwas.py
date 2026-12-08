@@ -5,6 +5,7 @@ Minimally: the script requires observed genotypes on phenotyped individuals alon
 Without imputed parental genotypes, provide a pedigree or a KING kinship file with ages and sexes.
 Without --imp, phased BGEN and VCF use trios, siblings and parent–offspring transmissions by default.
 One-parent sibships use the joint parent-specific regression. Unphased inputs use the trio and sibling estimator.
+With phased data, --hybrid uses imputed genotypes only in sibships of three or more genotyped children.
 
 **Usage**
 
@@ -43,6 +44,10 @@ observed_models.add_argument('--robust', action='store_true', help='Estimate dir
                     'select the imputation-based robust estimator.')
 observed_models.add_argument('--trios-sibs', action='store_true', help='Use the observed trio and sibling '
                     'estimator even on phased input. This is the default for unphased input without --imp.')
+parser.add_argument('--hybrid', action='store_true',
+                    help='Fit a robust phased GWAS using observed family contrasts for up to two genotyped '
+                         'full siblings and imputed parental genotypes for larger sibships. Supply the full '
+                         'pedigree (or KING and age/sex) and --imp from family.py --impute --min-sibship-size 3.')
 parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
                     help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
                          'phased GWAS when transmissions are inferred. Use @ for chromosome numbers.')
@@ -93,6 +98,35 @@ def _reject_transmission_options(args, *, allow_map=False):
         raise ValueError('--parent-origin-map requires phased observed BGEN or VCF for robust GWAS')
 
 
+def _hybrid_files(args):
+    """Resolve every observed chromosome, including ones with an empty selective parental file."""
+    from pathlib import Path
+    import numpy as np
+    from snipar.utilities import open_bgen, parse_obsfiles
+
+    files, chroms = parse_obsfiles(args.bgen, 'bgen', chromosomes=args.chr_range)
+    if chroms[0] == 0 and any('@' in str(value) for value in (args.imp, args.out, args.parent_origin_map)):
+        if args.chr_range is not None and len(args.chr_range) == 1:
+            chroms[0] = args.chr_range[0]
+        else:
+            with open_bgen(files[0]) as data:
+                labels = np.unique(data.chromosomes)
+            label = str(labels[0]).lower().removeprefix('chr') if len(labels) == 1 else ''
+            if not label.isdigit():
+                raise ValueError('Specify one --chr_range for a single BGEN with missing or ambiguous chromosome labels')
+            chroms[0] = int(label)
+    parents = [None] * len(files)
+    if args.imp is not None:
+        if len(files) > 1 and '@' not in args.imp:
+            raise ValueError('Supply one --imp file per observed chromosome using @ in the prefix')
+        parents = [args.imp.replace('@', str(chrom)) + '.hdf5' for chrom in chroms]
+        for path in parents:
+            if not Path(path).is_file():
+                raise ValueError(f'Missing --imp file {path}. Run family.py --impute --min-sibship-size 3 '
+                                 'on each observed chromosome.')
+    return files, parents, chroms
+
+
 def main(args):
     """Calling this function with args is equivalent to running this script from commandline with the same arguments.
     Args:
@@ -109,11 +143,14 @@ def main(args):
     threads = min(args.threads, available_cpus())
     cpus = min(args.cpus, max(1, available_cpus() // threads))
     trios_sibs = getattr(args, 'trios_sibs', False)
+    hybrid = getattr(args, 'hybrid', False)
     other_design = args.sib_diff or args.impute_unrel or args.fit_sib or args.parsum
+    if hybrid and (args.bed is not None or trios_sibs or other_design):
+        raise ValueError('--hybrid requires phased BGEN or VCF and cannot be combined with another GWAS design')
     if trios_sibs and (args.imp is not None or args.robust or other_design):
         raise ValueError('--trios-sibs requires observed genotypes and cannot be combined with another design')
-    auto_observed = args.imp is None and args.bed is None and not (args.robust or trios_sibs or other_design)
-    require_phased = args.robust and args.imp is None
+    auto_observed = args.imp is None and args.bed is None and not (hybrid or args.robust or trios_sibs or other_design)
+    require_phased = hybrid or (args.robust and args.imp is None)
     if not (auto_observed or require_phased):
         _reject_transmission_options(args, allow_map=args.robust and args.bed is None)
     ped, excluded = load_analysis_pedigree(args)
@@ -126,7 +163,7 @@ def main(args):
 
     def vcf_samples(resolved, available):
         return family_vcf_samples(resolved, available, ids=y.ids, pedigree=ped,
-                                  sib=args.fit_sib or args.sib_diff or args.robust or args.imp is None)
+                                  sib=hybrid or args.fit_sib or args.sib_diff or args.robust or args.imp is None)
 
     vcf_output = 'phased' if require_phased else 'auto' if auto_observed or args.robust else 'bed'
     with genotype_inputs(args, output=vcf_output,
@@ -194,8 +231,12 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
     if args.bed is not None and args.bgen is not None:
         raise(ValueError('Both bed files and bgen files provided. Please provide only one'))
     # Find observed and imputed files
-    observed_robust = args.robust and args.imp is None
-    if args.imp is None:
+    hybrid = getattr(args, 'hybrid', False)
+    observed_robust = hybrid or (args.robust and args.imp is None)
+    if hybrid:
+        bgenfiles, pargts_list, chroms = _hybrid_files(args)
+        bedfiles = [None] * len(chroms)
+    elif args.imp is None:
         print("No imputation provided.")
         if observed_robust and args.bgen is None:
             raise ValueError('Observed-only --robust requires phased BGEN or VCF. For unphased input, '
@@ -229,7 +270,8 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
                         phased = False
                         break
         if observed_robust and not phased:
-            raise ValueError('Observed-only --robust requires phased BGEN or VCF on every chromosome.')
+            mode = '--hybrid' if hybrid else 'Observed-only --robust'
+            raise ValueError(f'{mode} requires phased BGEN or VCF on every chromosome.')
         observed_robust = phased
     if ped is not None and (getattr(args, 'vcf', None) is None or (auto_observed and not observed_robust)):
         # VCF sample selection has already grouped its pedigree. Only regroup
@@ -242,10 +284,13 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
     trios_sibs = args.imp is None and not (args.sib_diff or args.fit_sib or robust)
     def pedigree_for(index):
         # Read at most one chromosome's pedigree at a time.
-        if args.imp is None:
+        if args.imp is None or hybrid:
             return ped, None
         return read.build_ped_from_par_gts(pargts_list[index])
-    if observed_robust:
+    if hybrid:
+        print('== Hybrid robust DGE: phased family contrasts below three genotyped full siblings, '
+              'imputed parental contrasts in larger sibships.')
+    elif observed_robust:
         print('== Observed-only robust DGE from trios, siblings and parent–offspring duos.')
     elif args.robust:
         print('== The robust estimator will be used.')
@@ -277,7 +322,8 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
     trios_sibs = trios_sibs and not args.impute_unrel
     print(f'Using {len(ids)} individuals eligible on all chromosomes.')
     if observed_robust and len(ids) == 0:
-        raise ValueError('Observed-only --robust found no phenotyped offspring with a genotyped full sibling or parent on all chromosomes.')
+        mode = '--hybrid' if hybrid else 'Observed-only --robust'
+        raise ValueError(f'{mode} found no phenotyped offspring with a genotyped full sibling or parent on all chromosomes.')
     # Read GRM if provided 
     if args.grm is not None:
         id_dict = make_id_dict(ids)
@@ -377,6 +423,7 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
                            inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None),
                            sibling_transmissions=not getattr(args, 'no_sibling_transmissions', False),
                            sibling_transmission_model=getattr(args, 'sibling_transmission_model', None) or 'joint',
+                           hybrid=hybrid,
                            chromosome_fallback=(args.chr_range[0] if args.chr_range is not None
                                                 and len(args.chr_range) == 1 else None))
         del chromosome_ped, imp_fams

@@ -96,6 +96,7 @@ def _remap_rows(rows, sample_count):
 
 
 _MISSING_PARENT_IDS = ('0', 'NA', 'N/A', '.', '')
+IMPUTED_SIBSHIP = -1
 TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO = range(4)
 ROBUST_DESIGNS = ('trio', 'sibship', 'paternal duo', 'maternal duo')
 
@@ -142,7 +143,7 @@ def observed_family_rows(pedigree, observed_ids, ids, phased):
 
 
 def observed_robust_plan(ped, observed_ids, ids, *, select_only=False, sibling_transmissions=True,
-                         sibling_transmission_model='joint'):
+                         sibling_transmission_model='joint', imputed_ids=None):
     """Assign primary designs and index genotyped relatives needed for transmission contrasts."""
     if sibling_transmission_model not in ('joint', 'overlap'):
         raise ValueError('Sibling transmission model must be joint or overlap')
@@ -159,6 +160,13 @@ def observed_robust_plan(ped, observed_ids, ids, *, select_only=False, sibling_t
                       np.where(present[:, 0], PATERNAL_DUO, MATERNAL_DUO))).astype(np.int8)
     if select_only:
         return cohort[:, 1], cohort[:, 0]
+
+    if imputed_ids is not None:
+        # These rows retain the offspring dosage for cohort-wide frequency/QC.
+        # Their parental and sibling designs come from the imputation reader.
+        route = np.isin(cohort[:, 1], imputed_ids)
+        design[route] = IMPUTED_SIBSHIP
+        parents[route] = -1
 
     targets = np.flatnonzero(design == SIBSHIP)
     targets = targets[np.argsort(groups[targets], kind='stable')]

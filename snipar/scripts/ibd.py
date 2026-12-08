@@ -265,15 +265,33 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
     error_prob = .001 if args.p_error is None else args.p_error
     if not 0 <= error_prob <= 1:
         raise ValueError("--p_error must be between 0 and 1")
+    per_chrom = getattr(args, '_chromosome_relationships', None)
     error_probs = [None] * len(chroms)
+    chrom_error = [error_prob] * len(chroms)
     if not origin_only and len(sibpairs) and args.p_error is None:
         print('No genotyping error probability provided. Will attempt to estimate from parent-offspring pairs.')
         indices = range(len(chroms))
-        if allow_no_siblings:
+        if allow_no_siblings and per_chrom is None:
             indices = _calibration_files(sibpairs, bedfiles, bgenfiles, num_threads)
-        if indices and ped is not None:
+        if per_chrom is not None:
+            # Samples and thus qualifying pedigrees can differ across chromosomes.
+            for i, chrom in enumerate(chroms):
+                rows, local_pedigree = per_chrom[chrom]
+                if not len(rows):
+                    continue
+                try:
+                    chrom_error[i], estimates = estimate_genotyping_error_rate(
+                        local_pedigree, bedfiles=[bedfiles[i]] if args.bed is not None else None,
+                        bgenfiles=[bgenfiles[i]] if args.bgen is not None else None,
+                        min_maf=min_maf, allow_missing=True,
+                    )
+                    if estimates is not None:
+                        error_probs[i] = estimates[0]
+                except UninformativeParentOffspringError:
+                    print(f'Using genotyping error probability {error_prob:g} on chromosome {chrom}')
+        elif indices and ped is not None:
             try:
-                error_prob, per_chrom = estimate_genotyping_error_rate(
+                error_prob, estimates_by_chromosome = estimate_genotyping_error_rate(
                     ped, bedfiles=[bedfiles[i] for i in indices] if args.bed is not None else None,
                     bgenfiles=[bgenfiles[i] for i in indices] if args.bgen is not None else None,
                     min_maf=min_maf, allow_missing=allow_no_siblings,
@@ -283,8 +301,9 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                     raise
                 print(f'Using genotyping error probability {error_prob:g}; no informative parent-offspring genotypes')
             else:
-                if per_chrom is not None:
-                    for i, estimates in zip(indices, per_chrom):
+                chrom_error = [error_prob] * len(chroms)
+                if estimates_by_chromosome is not None:
+                    for i, estimates in zip(indices, estimates_by_chromosome):
                         error_probs[i] = estimates
                 print('Estimated mean genotyping error probability: '+str(round(error_prob, 6)))
                 if error_prob > 0.01:
@@ -298,7 +317,10 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
     outputs = []
     for i, chrom in enumerate(chroms):
         joint = getattr(args, 'joint', False) and not origin_only
-        if joint and args.batches > 1 and len(sibpairs):
+        if per_chrom is not None:
+            rows, ped = per_chrom[chrom]
+            batches, eligible = [rows], None
+        elif joint and args.batches > 1 and len(sibpairs):
             # Determine eligibility before partitioning the chromosome so an
             # incomplete/larger family cannot become a joint clique by a split.
             from snipar.ibd_joint import joint_pair_groups
@@ -326,7 +348,7 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
             posterior = outprefix if getattr(args, 'posterior', False) else None
             with relatedness.chromosome_batch(rows, posterior) as store:
                 files = snipar.ibd.infer_ibd_chr(
-                    sibpairs[rows], error_prob, error_probs[i], outprefix, bedfile=bedfiles[i],
+                    sibpairs[rows], chrom_error[i], error_probs[i], outprefix, bedfile=bedfiles[i],
                     bgenfile=bgenfiles[i], chrom=None if chrom == 0 else int(chrom),
                     min_length=min_length, mapfile=args.map, ibdmatrix=args.ibdmatrix,
                     ld_out=args.ld_out, min_maf=min_maf, max_missing=max_missing,

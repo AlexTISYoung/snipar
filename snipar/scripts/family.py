@@ -20,6 +20,7 @@ import pandas as pd
 
 from snipar.genotype_cli import add_quality_options, add_vcf_filters, genotype_inputs
 from snipar.imputation.preprocess_data import prepare_imputation_pedigree
+from snipar.imputation.selective import empty_imputation, ibd_relationships, select_sibships
 from snipar.imputation.storage import add_storage_options
 from snipar.numrange import NumRangeAction, parseNumRange
 from snipar.observed import open_observed
@@ -45,6 +46,8 @@ def _relationships(args):
         values = None
     if values is not None and args.pedigree_nan != '0':
         values[:, 2:4][values[:, 2:4] == args.pedigree_nan] = '0'
+    if args.min_sibship_size is not None:
+        return None, values  # Enumerate only genotyped pairs that pass the threshold.
     pairs = get_sibpairs_from_king(args.king) if args.king else get_sibpairs_from_ped(values)[0]
     if args.impute and args.pedigree:
         # Imputation also recognizes a known parent shared within a family
@@ -63,6 +66,12 @@ def _relationships(args):
 
 def _vcf_samples(args, available, relationships, pedigree):
     pairs, values = relationships
+    if args.min_sibship_size is not None:
+        selection = select_sibships(values, available, args.min_sibship_size)
+        if not len(selection.pairs):
+            raise _NoLargeVCFSibships(available)
+        args._vcf_selection = selection
+        return {iid.decode() for iid in selection.prepared.sample_ids}
     available = set(available)
     infer_ibd = args.ibd or (args.impute and args.ibd_input is None)
     calibrate = infer_ibd and args.p_error is None
@@ -109,8 +118,87 @@ def _export_targets(pattern, suffix, chromosomes):
     return [Path(outfile_name(pattern.removesuffix(suffix), suffix, chrom)) for chrom in chromosomes]
 
 
+class _NoLargeVCFSibships(Exception):
+    """The VCF header establishes that no genotype payload is required."""
+
+
+def _empty_vcf_chromosomes(args, expected_samples):
+    from snipar.vcf import _sample_header, _vcf_files, _vcf_lines
+
+    allowed = set(map(int, args.chr_range or range(1, 23)))
+    chromosomes = set()
+    expected_samples = {sample.encode() for sample in expected_samples}
+    for expected, file in _vcf_files(args.vcf, sorted(allowed)):
+        with _vcf_lines(file) as stream:
+            header, _ = _sample_header(stream, file)
+            if set(header) != expected_samples:
+                raise ValueError('VCF files must contain the same set of samples')
+            if expected is not None or args.chrom is not None:
+                chromosomes.add(int(expected or args.chrom))
+            else:
+                # A single VCF may contain several autosomes. Read chromosome
+                # labels without parsing or decoding a single genotype.
+                for line in stream:
+                    if not line.startswith(b'#'):
+                        label = line[:line.find(b'\t')].lower().removeprefix(b'chr')
+                        if label.isdigit() and int(label) in allowed:
+                            chromosomes.add(int(label))
+    if args.chrom is not None and len(chromosomes) > 1:
+        raise ValueError('--chrom requires one input chromosome')
+    if not chromosomes:
+        raise ValueError('No input autosomes found for selective imputation')
+    return sorted(chromosomes)
+
+
+def _chromosome_selections(args, values):
+    from snipar.read import _observed_ids
+
+    bedfiles, bgenfiles, labels = ibd.input_files(args)
+    cached = getattr(args, '_vcf_selection', None)
+    if cached is not None:
+        return dict.fromkeys(labels, cached)
+    selections = {}
+    previous_ids = previous_plan = None
+    for bed, bgen, label in zip(bedfiles, bgenfiles, labels):
+        ids = _observed_ids(bed if bed is not None else bgen)
+        if previous_ids is None or not np.array_equal(ids, previous_ids):
+            previous_plan = select_sibships(values, ids, args.min_sibship_size)
+            previous_ids = ids
+        selections[label] = previous_plan
+    return selections
+
+
+def _report_previous_ibd(prefix, empty_chromosomes, all_empty):
+    # HDF markers are replaced atomically. Auxiliary files may be explicit inputs
+    # to another run, so identify pre-existing files that this run did not produce.
+    suffixes = ('.ibd.segments.gz', '.ibd.posterior.hdf5', '.ibd.origin.hdf5',
+                '.ibdmatrix.gz', '.l2.ldscore.gz')
+    paths = [Path(outfile_name(prefix, suffix, chrom)) for chrom in empty_chromosomes for suffix in suffixes]
+    if all_empty:
+        paths.append(Path(prefix.replace('@', 'genome') + '.ibd.relatedness.tsv.gz'))
+    for path in paths:
+        if path.exists():
+            logging.warning('Existing %s is from a previous run; no IBD was inferred here in this run.', path)
+
+
 def main(args):
+    try:
+        return _run(args)
+    except _NoLargeVCFSibships as empty:
+        chromosomes = _empty_vcf_chromosomes(args, empty.args[0])
+        _report_previous_ibd(args.out, chromosomes, all_empty=True)
+        for chrom in chromosomes:
+            prefix = impute.chromosome_output(args.out, chrom, len(chromosomes))
+            empty_imputation(prefix, args.min_sibship_size)
+
+
+def _run(args):
     """Run the selected operations with a single genotype preparation."""
+    if args.min_sibship_size is not None:
+        if args.min_sibship_size < 2 or not args.impute:
+            raise ValueError('--min-sibship-size requires --impute and a minimum size of at least two')
+        if args.c:
+            raise ValueError('Masked controls require complete parents; selective imputation targets missing parents')
     if not (args.ibd or args.impute or args.parent_origin_out):
         raise ValueError('Select --ibd, --impute, or --parent-origin-out')
     if args.ibd_input and (args.ibd or not args.impute):
@@ -143,22 +231,28 @@ def main(args):
     select_samples = lambda resolved, available: _vcf_samples(resolved, available, relationships, pedigree)
     with genotype_inputs(args, output=genotype_format, vcf_samples=select_samples,
                          split_chromosomes=True) as prepared:
+        selections = None
+        per_chrom_relatives = None
+        if args.min_sibship_size is not None:
+            selections = _chromosome_selections(prepared, values)
+            relationships, per_chrom_relatives = ibd_relationships(selections)
         results = ()
         if infer_ibd or args.parent_origin_out:
             ibd_args = argparse.Namespace(**(vars(prepared) | {
-                '_vcf_relationships': relationships, 'batches': 1,
+                '_vcf_relationships': relationships, '_chromosome_relationships': per_chrom_relatives, 'batches': 1,
                 'posterior': args.posterior or (args.impute and args.ibd_posterior is None),
             }))
             results = ibd.run_prepared(ibd_args, all_parental_origin=bool(args.parent_origin_out or args.impute),
                                        allow_no_siblings=True, origin_only=not infer_ibd)
-            if args.ibd and not any(result.stem for result in results):
+            if args.ibd and selections is None and not any(result.stem for result in results):
                 raise ValueError('No genotyped full-sibling pairs for --ibd')
         chromosomes = [result.chromosome for result in results] if results else _detected_chromosomes(prepared)
         if args.parent_origin_out:
             from snipar.imputation.origin_export import export_parental_haplotypes
 
             targets = _export_targets(args.parent_origin_out, suffix, chromosomes)
-            if not any(result.origin for result in results):
+            any_families = selections is None or any(len(s.pairs) for s in selections.values())
+            if not any(result.origin for result in results) and any_families:
                 raise ValueError('No phased genotyped parent–offspring pairs for origin export')
             inputs = set()
             if original.vcf:
@@ -179,6 +273,12 @@ def main(args):
                 'ibd': args.ibd_input, 'no_parent_origin': args.no_duohmm, 'pedigree_nan': '0',
                 'parent_origin_map': args.parent_origin_map or args.map,
             }))
+            if selections is not None:
+                impute_args._selected_pedigrees = {
+                    chrom: selection.prepared for chrom, selection in zip(chromosomes, selections.values())
+                }
+                empty = [chrom for chrom, plan in impute_args._selected_pedigrees.items() if plan.sibships.empty]
+                _report_previous_ibd(args.out, empty, all_empty=len(empty) == len(chromosomes))
             count = impute.run_prepared(
                 impute_args, pedigree=pedigree, chromosomes=chromosomes,
                 ibd_prefixes={result.chromosome: result.stem for result in results} if infer_ibd else None,
@@ -193,6 +293,10 @@ parser = argparse.ArgumentParser(description='Sibling IBD, parental imputation, 
 parser.add_argument('--ibd', action='store_true', help='Infer sibling IBD and write segments and relatedness.')
 parser.add_argument('--impute', action='store_true',
                     help='Impute missing parental genotypes. Automatically infer IBD for sibling pairs.')
+parser.add_argument('--min-sibship-size', type=int, metavar='N',
+                    help='Impute only families with missing parental genotypes and at least N genotyped full siblings '
+                         '(N >= 2), counting all genotyped offspring per chromosome before phenotype selection. '
+                         'Use 3 to prepare a hybrid phased GWAS.')
 parser.add_argument('--parent-origin-out', metavar='FILE',
                     help='Write paternal|maternal offspring haplotypes to .vcf, .vcf.gz or .bgen. Use @ for chromosome numbers.')
 parser.add_argument('--ibd-input', metavar='PREFIX', help='Use precomputed IBD segments for imputation.')

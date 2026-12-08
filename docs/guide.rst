@@ -213,6 +213,47 @@ chromosomes. Use ``--trios-sibs`` to request this latter design explicitly
 on phased data. An explicit ``--robust`` requests the transmission model
 and requires phased inputs throughout an observed-only analysis.
 
+.. _hybrid_gwas:
+
+Selective imputation for larger sibships
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For a phased direct-effect GWAS, you can reserve sibling IBD inference and
+parental imputation for families with **three or more genotyped full siblings**.
+With two siblings, observing both copies of a missing parent gives a 1:1
+split. With three or more siblings, unequal transmission counts can reveal a
+parent's genotype even when the mean transmitted allele differs from the
+parental midpoint. The imputation-based estimator can use that information.
+
+.. code-block:: sh
+
+   family.py --bgen chr_@ --chr_range 9 --pedigree pedigree.txt --map map_@.txt \
+       --impute --min-sibship-size 3 --out large_@
+   gwas.py phenotype.txt --bgen chr_@ --chr_range 9 --pedigree pedigree.txt \
+       --map map_@.txt --hybrid --imp large_@ --out hybrid_@
+
+Supply the same phased genotypes and full pedigree to both commands. You can
+replace ``--bgen chr_@`` with ``--vcf chr_@.vcf.gz``, or replace the pedigree
+with ``--king king.kin0 --agesex agesex.txt``. Count siblings from the
+genotyped offspring on each chromosome, including siblings without phenotypes.
+Full siblings are identified by their shared paternal and maternal IDs.
+These IDs can identify parents who have no genotype.
+The GWAS phenotype and ``--keep`` determine which offspring contribute outcomes.
+Sibling pairs, complete trios and isolated parent–offspring duos can contribute
+through the phased contrasts. In one-parent pairs, duoHMM still infers the
+typed parent's transmissions. Larger sibships with missing parents use the
+imputation-based robust contrasts. GWAS fits the null model on the combined
+sample and reports a single ``direct_Beta`` and ``direct_SE`` per variant.
+If a marker has no allele-compatible imputed genotypes, eligible phased
+families can still contribute. A chromosome with no eligible larger sibships
+gets an empty parental HDF5 file and uses the phased estimator throughout.
+The selective parental files can be reused for additional phenotypes.
+
+To compare against full imputation, omit ``--min-sibship-size 3`` in the first
+command and write to a different prefix. Run ``gwas.py --robust --imp`` with
+that prefix and the same observed genotypes, phenotype, map, QC and covariance
+settings.
+
 When imputed parental genotypes are provided, the default GWAS regresses an individual's phenotype onto their genotype,
 their (imputed/observed) father's genotype, and their (imputed/observed) mother's genotype. This estimates
 the direct genetic effect of the variant, and the paternal and maternal non-transmitted coefficients (NTCs). See

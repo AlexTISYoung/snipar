@@ -504,6 +504,7 @@ class _RobustGroup(NamedTuple):
     rows: np.ndarray
     columns: int
     transmission_rows: np.ndarray | None = None
+    imputed_group: int | None = None
 
 
 class _FamilyCrossCovariance(NamedTuple):
@@ -512,6 +513,19 @@ class _FamilyCrossCovariance(NamedTuple):
     n_families: int
     left_overlap: np.ndarray
     right_overlap: np.ndarray
+
+
+def certified_duo_predictors(child, typed_parent, transmitted, counts):
+    """Apply the hard-call and origin rules of the three-allele robust design."""
+    g, parent = np.rint(child), np.rint(typed_parent)
+    t = transmitted
+    u = g - t
+    # Given typed-parent dosage and the OTHER parent's transmitted allele U,
+    # variation in G = T + U comes from the typed parent.
+    hard = (np.abs(child - g) <= .02) & (np.abs(typed_parent - parent) <= .02)
+    valid = (hard & (counts == 3) & ((t == 0) | (t == 1)) & ((u == 0) | (u == 1)) &
+             ((parent - t == 0) | (parent - t == 1)))
+    return g, parent, u, valid
 
 
 class ObservedRobustGLS:
@@ -535,7 +549,7 @@ class ObservedRobustGLS:
     shared phenotype and the family or GRM covariance between phenotypes.
     """
 
-    def __init__(self, model, design, sibling_parent_roles=None):
+    def __init__(self, model, design, sibling_parent_roles=None, imputed_groups=()):
         from snipar.read.family import TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
 
         self.model = model
@@ -551,6 +565,9 @@ class ObservedRobustGLS:
                 if group == SIBSHIP:
                     self.sibling_group = len(self.groups)
                 self.groups.append(_RobustGroup(rows, 3 if group == TRIO else 2))
+        for index, (rows, columns) in enumerate(imputed_groups):
+            if len(rows):
+                self.groups.append(_RobustGroup(rows, columns, imputed_group=index))
         self.n_baseline = len(self.groups)
         self.n_transmission_rows = 0
         if sibling_parent_roles is not None:
@@ -644,7 +661,7 @@ class ObservedRobustGLS:
         z = _robust_nuisance_basis(self.model.Z[rows] if self.model.has_covar else None, len(rows))
         return factor, *_precision_terms(factor, self.model.y[rows], z)
 
-    def fit(self, gts, sibling_transmissions=None, sibling_joint=None):
+    def fit(self, gts, sibling_transmissions=None, sibling_joint=None, imputed_predictors=None):
         """Fit marginal or joint origin contrasts for the compact one-parent sibling sample.
 
         The optional arrays use model-row order restricted to eligible one-parent
@@ -682,7 +699,9 @@ class ObservedRobustGLS:
             for i, group in enumerate(self.groups):
                 rows = group.rows
                 use_weights = self.use_weights[i]
-                if group.transmission_rows is None:
+                if group.imputed_group is not None:
+                    design = imputed_predictors[group.imputed_group][..., start:start + count]
+                elif group.transmission_rows is None:
                     design = block[rows, :group.columns, :]
                 elif group.columns == 3:
                     design = sibling_joint[group.transmission_rows, :, start:start + count]
@@ -1378,15 +1397,8 @@ class LinearMixedModel:
             duo_groups = []
             if transmitted is not None:
                 t = transmitted[:, s]
-                g = np.rint(x[duos, 0])
-                parent = np.rint(x[duos, parent_column])
-                u = g - t
-                # Given typed-parent dosage and the OTHER parent's transmitted
-                # allele U, variation in G = T + U comes from the typed parent.
-                hard = ((np.abs(x[duos, 0] - g) <= .02) &
-                        (np.abs(x[duos, parent_column] - parent) <= .02))
-                valid = (hard & (count[duos] == 3) & ((t == 0) | (t == 1)) &
-                         ((u == 0) | (u == 1)) & ((parent - t == 0) | (parent - t == 1)))
+                g, parent, u, valid = certified_duo_predictors(
+                    x[duos, 0], x[duos, parent_column], t, count[duos])
                 use_sibs[duos[valid]] = False
                 for column in (1, 2):
                     keep = valid & (parent_column == column)

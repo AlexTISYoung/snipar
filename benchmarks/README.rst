@@ -9,6 +9,9 @@ The `observed and imputation-based robust GWAS benchmark <OBSERVED_ROBUST_GWAS.r
 compares direct effect estimates against simulated effects, family-design
 coverage and end-to-end timings on the phased tutorial data.
 
+The `hybrid GWAS chromosome 9 benchmark <HYBRID_ROBUST_GWAS.rst>`_ compares the
+power and runtime of imputing only larger sibships with imputing every family.
+
 The baseline is ``154573ad189021692418c6a4422e1bdb1fead6d3`` on ``master``.
 
 Family LD score construction

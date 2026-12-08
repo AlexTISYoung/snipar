@@ -1,0 +1,129 @@
+{
+  "cohort": {
+    "seed": 20261208,
+    "founder_sha256": "50b642dea7e333b7d1d98f7861c6c6c7eed2709f2def255fba546ca78769a090",
+    "families": 1024,
+    "sizes": {
+      "2": 768,
+      "3": 128,
+      "4": 128
+    },
+    "typed_parents": 512,
+    "one_phenotype": 512,
+    "phenotyped": 1728,
+    "genotyped": 2944,
+    "large_sibships": 256,
+    "sibling_pairs": 1920,
+    "large_sib_pairs": 1152,
+    "founders": 388,
+    "sites": 12000,
+    "truth_sites": 48,
+    "chromosome": 9,
+    "bp": [
+      108998,
+      141054761
+    ],
+    "cm": [
+      0.12983107560678744,
+      166.319667
+    ],
+    "switches_per_cm": 0.01,
+    "error_rate": 0.0005,
+    "realized_switches": 4842,
+    "flipped_alleles": 35279
+  },
+  "imputed_families": {
+    "full": 1024,
+    "hybrid": 256
+  },
+  "large_family_concordance": {
+    "shared_families": 256,
+    "markers": 12000,
+    "cells": 3072000,
+    "both_counts_finite": 3069842,
+    "exact_counts": 3068519,
+    "full_only_count4": 59,
+    "hybrid_only_count4": 1079,
+    "both_count4": 2240797,
+    "both_count4_dosages_finite": 2240797,
+    "exact_dosages_when_both_count4": 2240531
+  },
+  "matched": 12000,
+  "estimable": {
+    "full": 12000,
+    "hybrid": 12000
+  },
+  "relative_information": 0.9998586965198737,
+  "relative_information_quantiles": {
+    "0": 0.9753514528274536,
+    "0.1": 0.9954470992088318,
+    "0.5": 0.9993166923522949,
+    "0.9": 1.0046558618545531,
+    "1": 1.0525681972503662
+  },
+  "effect_correlation": 0.995287046086669,
+  "mean_sd_over_se": {
+    "full": 1.000033974647522,
+    "hybrid": 1.0000554323196411
+  },
+  "means_true_direct_response": {
+    "full": 0.9965971292862394,
+    "hybrid": 0.9955013091460626
+  },
+  "imputation_bytes": {
+    "full": 17927104,
+    "hybrid": 4446951
+  },
+  "preprocessing_bytes": {
+    "full": 273863782,
+    "hybrid": 155129141
+  },
+  "median_seconds": {
+    "full": {
+      "family": 27.236601874930784,
+      "gwas": 9.536505709053017,
+      "total": 36.961638249922544
+    },
+    "hybrid": {
+      "family": 13.429769500042312,
+      "gwas": 8.825499833095819,
+      "total": 22.308579667005688
+    }
+  },
+  "minimum_seconds": {
+    "full": {
+      "family": 26.974343999987468,
+      "gwas": 9.35165279195644,
+      "total": 36.510849709040485
+    },
+    "hybrid": {
+      "family": 12.981470833066851,
+      "gwas": 8.807129708002321,
+      "total": 21.788600541069172
+    }
+  },
+  "maximum_seconds": {
+    "full": {
+      "family": 29.741255957982503,
+      "gwas": 9.72503637499176,
+      "total": 39.09290874993894
+    },
+    "hybrid": {
+      "family": 14.702008499996737,
+      "gwas": 8.878810166963376,
+      "total": 23.527508333092555
+    }
+  },
+  "repeats": 3,
+  "kernel": "macOS-26.6.2-arm64-arm-64bit",
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "threads": 2,
+  "gwas_workers": 1,
+  "genotype_seed": 20261208,
+  "phenotype_seed": 20261209,
+  "mc_seed": 20261210,
+  "critical_z": 5.451310437845478,
+  "variance_family": 0.3,
+  "variance_individual": 0.7
+}
