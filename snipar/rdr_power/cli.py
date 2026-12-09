@@ -10,7 +10,7 @@ from scipy.linalg import LinAlgError
 from scipy.stats import t as tdist
 
 from snipar.rdr import load_design, phenotypes
-from .bank import BASIC, bank, embedded_kernel, gls_mean_kernel
+from .bank import BASIC, bank, embedded_kernel, gls_mean_kernel, origin_bank, pooled_origin_combinations
 from .quadratic import gram_terms, weighting
 from .sibship import SibshipDesign
 from .trio import quadratic_system
@@ -42,6 +42,27 @@ def read_edges(path, design):
     return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,singleton_parent_design=singleton),np.asarray(fam)
 
 
+def read_origin_edges(path, design):
+    """Load origin rows, including dyads that canceled in the pooled design."""
+    query = "SELECT i,j,channel,q,r,q_pp,q_pm,q_mp,q_mm,q_u FROM origin_cross_pairs"
+    with sqlite3.connect(path) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='origin_cross_pairs'").fetchone():
+            raise ValueError("Origin-resolved fitting needs a cache built with design --origin-resolved")
+        n = db.execute("SELECT COUNT(*) FROM origin_cross_pairs").fetchone()[0]
+        arrays = [np.empty(n, dtype=t) for t in (np.int32, np.int32, np.int8, float, float)]
+        scores = np.empty((n, 5))
+        cur = db.execute(query)
+        start = 0
+        while batch := cur.fetchmany(32768):
+            stop = start + len(batch)
+            block = np.asarray(batch)
+            for col, array in enumerate(arrays):
+                array[start:stop] = block[:, col]
+            scores[start:stop] = block[:, 5:]
+            start = stop
+    return dict(zip(("i", "j", "chan", "q", "r"), arrays), ids=design.ids, q_origin=scores)
+
+
 def read_trios(path,design):
     if path:
         from snipar.rdr_trios import from_npz
@@ -58,7 +79,10 @@ def read_trios(path,design):
 
 
 def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
-             duo_trio_denominator="qr"):
+             duo_trio_denominator="qr", origin_resolved=False, ibd_working_se=False, ibd_se_probes=128, ibd_se_seed=87131,
+             converged_components=False):
+    if converged_components and not (joint12 or grm is not None):
+        raise ValueError("Converged covariance components are available in joint12")
     # IDs include phenotyped singletons with an observed parent.
     n=len(y); x=np.column_stack((np.ones(n),x))
     if n<3 or np.linalg.matrix_rank(x)<x.shape[1]:
@@ -93,12 +117,46 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                 notes['rdr_fisher']=str(err)
     kernels.append(rdr)
     available=[i for i,z in enumerate(kernels) if z is not None]
-    if not available: raise ValueError("No informative sibling, complete-trio or cross-family scores")
     labels=[NAMES[i] for i in available]; scored=[kernels[i] for i in available]
+    baseline_count = len(scored)
+    response = np.ones(baseline_count)
+    origin_stages = {}
+    if origin_resolved:
+        resolved = edges.get("origin_edges", edges)
+        if "q_origin" not in resolved:
+            raise ValueError("Expected origin-specific IBD columns from design --origin-resolved")
+        new_labels, new_scores, derivatives, origin_stages = origin_bank(
+            resolved, ids, duo_trio_denominator=duo_trio_denominator)
+        labels.extend(new_labels)
+        scored.extend(new_scores)
+        response = np.r_[response, derivatives]
+    if not scored:
+        raise ValueError("No informative sibling, complete-trio or cross-family scores")
     g=gram_terms(scored,np.unique(families,return_inverse=True)[1],None if x.shape[1]==1 else x)
     values=np.array([k.values(e) for k in scored])/vp
+    pilot_values = values.copy()
+    component_fits = {}
+    if converged_components:
+        from .converged import BlockREML, fit_trios
+        if sib is not None:
+            component_fits["sibship_fisher"] = BlockREML(design.groups, x, y).fit(
+                sib_params, ("a", "h", "e"))
+        if rdr is not None:
+            component_fits["rdr_fisher"] = fit_trios(
+                ids, trios["ids"][select], sk, x, y, trio_params)
+        if not component_fits:
+            raise ValueError("No identifiable whole-sibship or complete-trio covariance component")
+        for label, details in component_fits.items():
+            j = labels.index(label)
+            details["one_step_h2"] = float(values[j])
+            values[j] = details["coefficients"]["a"] / vp
+            details["converged_h2"] = float(values[j])
+        notes["converged_components"] = dict(
+            fits=component_fits, working_influences="pilot Fisher kernels",
+            working_weights="same pilot inputs and covariance as the one-step bank")
     rho=float(np.clip((e[si]@e[sj]/len(si))/vp,0,.95)) if len(si) else 0.
-    h0=float(np.clip(values[labels.index('within')] if 'within' in labels else np.median(values),0,1))
+    pilot_value = values[labels.index('within')] if 'within' in labels else (np.median(pilot_values[:baseline_count]) if baseline_count else 0.)
+    h0=float(np.clip(pilot_value,0,1))
     group={m:[k for k,s in enumerate(labels) if s in eligible] for m,eligible in
            [('joint',NAMES),('existing',EXISTING),('sibling',('within','within_sum','sibship_fisher')),
             ('rdr',('trio_rdr','rdr_fisher'))]}
@@ -107,15 +165,19 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if joint12 and grm is None and not singleton:
         raise ValueError("joint12 needs the observed --grm on designs with typed sibships")
     if joint12:
-        group["joint12"] = list(range(len(labels)))
-    if grm is not None and not singleton:
-        from .contrast import extend_gram, fit_contrast
+        group["joint12"] = list(range(baseline_count))
+    contrast = None
+    if ibd_working_se and grm is None:
+        raise ValueError("IBD working SEs require the observed --grm")
+    if grm is not None and (not singleton or ibd_working_se):
         kin, lookup = grm
         missing = [str(i) for i in ids if i not in lookup]
         if missing:
             raise ValueError(f"Observed GRM lacks {len(missing)} eligible offspring, including {missing[0]}")
         index = np.array([lookup[i] for i in ids])
         subkin = kin[index][:, index]
+    if grm is not None and not singleton:
+        from .contrast import extend_gram, fit_contrast
         if len(si):
             observed = np.asarray(subkin[si, sj]).ravel()
             # The GRM and segregation scores must describe the same observed
@@ -128,15 +190,20 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             if not (np.allclose(observed, raw[keep], atol=2e-6, rtol=0)
                     and np.allclose(observed-self_adjustment, minus[keep], atol=2e-6, rtol=0)):
                 raise ValueError("Sibling IBD or autozygosity disagrees between the GRM and SQLite design")
-        contrast = fit_contrast(subkin, families, e, x, scored)
+        combinations = None
+        if origin_resolved and "origin_edges" not in edges:
+            combinations = pooled_origin_combinations(labels, origin_stages)
+        contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved, retain_influence=ibd_working_se)
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
             g = extend_gram(g, contrast)
             group["joint12"].append(len(labels))
             values = np.r_[values, contrast["a"] / vp]
+            pilot_values = np.r_[pilot_values, contrast["a"] / vp]
             labels.append("contrast_reml")
-            notes["contrast_reml"] = {k: v for k, v in contrast.items() if k not in ("traces", "trace_self")}
+            response = np.r_[response, 1.]
+            notes["contrast_reml"] = {k: v for k, v in contrast.items() if k not in ("traces", "trace_self", "influence")}
     reduced_groups = set()
     strategy = "available_scores"
     if singleton:
@@ -149,7 +216,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         trio_score = "rdr_fisher" if "rdr_fisher" in labels else "trio_rdr"
         chosen = {"duo_duo", "duo_trio", trio_score}
         group["joint12"] = [j for j,name in enumerate(labels) if name in chosen]
-        if not group["joint12"]:
+        if not group["joint12"] and not origin_resolved:
             raise ValueError("No informative duo contrast or adjusted complete-trio component")
         group["joint12_four"] = [j for j,name in enumerate(labels)
                                  if name in chosen | {"trio_rdr", "rdr_fisher"}]
@@ -157,19 +224,46 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         strategy = "singleton_duos_and_adjusted_trios"
     elif joint12 and "trio_trio" in labels and len(group["joint12"]) > 1:
         group["joint12_no_raw_tt"] = [j for j in group["joint12"] if labels[j] != "trio_trio"]
+    if origin_resolved:
+        if not joint12:
+            raise ValueError("Origin-resolved weighting is available in joint12")
+        primary = group["joint12"]
+        # The singleton design retains the adjusted trio moment and the two
+        # duo channels. It excludes the raw trio–trio moment in both fits.
+        split_channels = {"duo_duo", "duo_trio"} if singleton else set(BASIC[1:7])
+        origin_subset = [j for j, label in enumerate(labels) if ":" in label and label.split(":")[0] in split_channels]
+        keep_primary = [j for j in primary if labels[j] not in BASIC[1:7]]
+        group["joint12_origin"] = keep_primary + origin_subset
+        if not group["joint12_origin"] or not np.any(response[group["joint12_origin"]]):
+            raise ValueError("No informative response in the origin-resolved joint estimator")
+    if converged_components:
+        sibling_he = {"within", "within_sum"}
+        for base in ("existing", "joint12", "joint12_origin"):
+            if base not in group:
+                continue
+            for suffix, remove in (("_no_sibling_he", sibling_he),
+                                   ("_no_simple_he", sibling_he | {"trio_rdr"})):
+                if any(labels[j] in remove for j in group[base]):
+                    group[base + suffix] = [j for j in group[base] if labels[j] not in remove]
     estimates={}
     pilots={}
+    origin_weight_diagnostics = {}
     totals=(1-rho)**2*g[0]+2*rho*(1-rho)*g[1]+rho**2*g[2]
     for name,ix in group.items():
         if not ix:continue
-        pilot = float(np.clip(np.median(values[ix]), 0, 1)) if name in reduced_groups else h0
+        pilot = float(np.clip(np.median(pilot_values[ix]), 0, 1)) if name in reduced_groups else h0
+        if name == "joint12_origin":
+            pilot = pilots.get("joint12", h0)
+        if name.endswith(("_no_simple_he", "_no_sibling_he")):
+            pilot = pilots[name.rsplit("_no_", 1)[0]]
         pilots[name] = pilot
         try:
-            w=weighting(g,rho,pilot,ix)
+            w=weighting(g,rho,pilot,ix,response=response if name.startswith("joint12_origin") else None,
+                        diagnostics=origin_weight_diagnostics if name == "joint12_origin" else None)
             if not np.isfinite(w).all():
                 raise ValueError("Nonfinite working weights")
         except (ValueError, LinAlgError) as err:
-            if singleton and name != "joint12":
+            if singleton and name not in {"joint12", "joint12_origin"}:
                 notes[name]=str(err)
                 continue
             raise
@@ -177,6 +271,43 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         extended=np.zeros(len(labels)+1); extended[ix]=w;extended[-1]=-h
         work_se=float(np.sqrt(max(0,2*extended@totals@extended)))
         estimates[name]=dict(h2=h,additive_variance=h*vp,working_se=work_se,weights=dict(zip([labels[k] for k in ix],w.tolist())))
+        if converged_components:
+            estimates[name]["one_step_h2_at_same_weights"] = float(w @ pilot_values[ix])
+        if name.startswith("joint12_origin"):
+            estimates[name]["response_weights"] = dict(zip([labels[k] for k in ix], (w*response[ix]).tolist()))
+    if origin_resolved:
+        notes["origin_resolved"] = dict(
+            response=dict(zip(labels, response.tolist())), stages=origin_stages,
+            normalization="raw origin score q_o / sqrt(sum(q_o**2)); legacy scores have unit response",
+            working_covariance=origin_weight_diagnostics,
+            weights_times_response=estimates["joint12_origin"]["response_weights"])
+    if converged_components:
+        notes["converged_components"]["one_step_h2_at_same_weights"] = {
+            name: v["one_step_h2_at_same_weights"] for name, v in estimates.items()}
+    if ibd_working_se:
+        from .working_ibd import IBDCovariance, RatioInfluence, model_se
+        covariance_model = IBDCovariance(subkin,families,x)
+        theta = covariance_model.fit(y)
+        covariance_model.ensure_psd(theta)
+        details = covariance_model.metadata(theta)
+        details["fits"] = {}
+        for name in ("joint12","joint12_origin"):
+            if name not in estimates:
+                continue
+            fitted = estimates[name]
+            coefficients = fitted["weights"]
+            influence = RatioInfluence(covariance_model,scored,
+                [coefficients.get(label,0.) for label in labels[:len(scored)]],
+                fitted["h2"],contrast.get("influence") if contrast is not None else None,
+                coefficients.get("contrast_reml",0.))
+            info = model_se(covariance_model,theta,influence,vp,ibd_se_probes,ibd_se_seed)
+            info["point_h2"] = fitted["h2"]
+            info["component_linearization"] = ("pilot_fisher_operators_at_converged_component_points"
+                                               if converged_components else "pilot_fisher_operators")
+            details["fits"][name] = info
+            fitted["ibd_working_se"] = info["se"]
+            fitted["ibd_working_se_mcse"] = info["numerical_se_mcse"]
+        notes["ibd_working_covariance"] = details
     return estimates,dict(people=n,sibling_pairs=len(si),reference_variance=vp,rho=rho,h_pilot=h0,
                           components=dict(zip(labels,values.tolist())),derivatives=dict(zip(BASIC,den.tolist())),
                           duo_trio_first_stage=duo_trio_stage,
@@ -202,6 +333,16 @@ def main(argv=None, joint12=False):
     if joint12:
         p.add_argument('--grm', type=Path, help='Observed IBD from reml-grm; optional on all-singleton duo/trio designs')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
+        p.add_argument('--converged-components', action='store_true',
+                       help='Fit whole-sibship and complete-trio components by separate iterated REML. '
+                            'Working weights and working SEs still use their pilot Fisher kernels.')
+        p.add_argument('--ibd-working-se', action='store_true',
+                       help='Also report model-based SEs from fitted genome-wide diploid IBD, shared sibship and residual covariance.')
+        p.add_argument('--ibd-se-probes', type=int, default=128,
+                       help='Rademacher probes for the IBD SE trace (at least 16); zero gives an exact trace. Samples up to 384 use exact traces.')
+        p.add_argument('--ibd-se-seed', type=int, default=87131, help='Seed for IBD working-SE trace probes.')
+        p.add_argument('--origin-resolved', action='store_true',
+                       help='Jointly weight the PP, PM, MP, MM and unresolved cross-family transmission scores. Requires a design built with --origin-resolved.')
         p.add_argument('--duo-trio-denominator', choices=('qr', 'q2'), default='qr',
                        help='Duo–trio score only: sum Q*R (qr, default) or sum Q squared (q2). '
                             'For q2, check transmission IBD scale and parent-of-origin calibration.')
@@ -212,6 +353,13 @@ def main(argv=None, joint12=False):
     p.add_argument('--jackknife-groups',type=int,default=12,help='Number of balanced groups of dependence blocks; 0 for point estimate and working-model SE only')
     args=p.parse_args(argv)
     if args.jackknife_groups in (1,2) or args.jackknife_groups<0:p.error("--jackknife-groups must be zero or at least 3")
+    if getattr(args,"ibd_working_se",False):
+        if args.grm is None:
+            p.error("--ibd-working-se requires the observed --grm")
+        if args.ibd_se_probes < 0 or 0 < args.ibd_se_probes < 16:
+            p.error("--ibd-se-probes must be zero or at least 16")
+        if args.ibd_se_seed < 0:
+            p.error("--ibd-se-seed must be nonnegative")
     des=load_design(args.design,memory=False)
     grm = None
     if joint12 and args.grm is not None:
@@ -222,19 +370,30 @@ def main(argv=None, joint12=False):
     yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates)
     valid=np.isfinite(yy)&np.isfinite(xx).all(axis=1)
     data,fam=read_edges(args.design,des);trio=read_trios(args.trio_grms,des)
+    if getattr(args, "origin_resolved", False):
+        data["origin_edges"] = read_origin_edges(args.design, des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
-    def run(mask):
+    def run(mask, full=False):
         return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
-                        grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"))
-    result,qc=run(np.ones(len(y),bool))
+                        grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"),
+                        origin_resolved=getattr(args,"origin_resolved",False),
+                        converged_components=getattr(args,"converged_components",False),
+                        ibd_working_se=full and getattr(args,"ibd_working_se",False),
+                        ibd_se_probes=getattr(args,"ibd_se_probes",128),ibd_se_seed=getattr(args,"ibd_se_seed",87131))
+    result,qc=run(np.ones(len(y),bool),full=True)
     qc['working_sib']=args.sib_working;qc['working_rdr']=args.rdr_working
     qc['duo_trio_first_stage']['families_using_partial_origin_in_design'] = des.metadata.get('families_using_partial_origin')
     jk=jackknife_groups(np.asarray(des.blocks)[valid],args.jackknife_groups)
     if jk is not None:
         groups=np.unique(jk);loo={k:[] for k in result}; gaps=[]
+        full_components = qc["working_component_diagnostics"].get("converged_components", {}).get("fits", {})
         for group in groups:
             try:
-                reduced,_=run(jk!=group)
+                reduced,reduced_qc=run(jk!=group)
+                if full_components:
+                    retained = reduced_qc["working_component_diagnostics"]["converged_components"]["fits"]
+                    if retained.keys() != full_components.keys():
+                        raise ValueError("Deleting the group removed a full-sample converged REML component")
             except (ValueError,LinAlgError) as err:
                 gaps.append(dict(group=int(group),reason=str(err)));continue
             for k in loo:
@@ -248,8 +407,9 @@ def main(argv=None, joint12=False):
         qc['jackknife_failures']=gaps
         if joint12:
             qc['jackknife_h2']=loo
-            if len(loo['joint12']) != len(groups):
-                raise ValueError(f"One or more joint12 delete-group refits failed: {gaps}")
+            for required in ('joint12', 'joint12_origin'):
+                if required in loo and len(loo[required]) != len(groups):
+                    raise ValueError(f"One or more {required} delete-group refits failed: {gaps}")
         for name,v in loo.items():
             if len(v)==len(groups):
                 se=float(np.std(v)*np.sqrt(len(groups)-1))
@@ -262,11 +422,13 @@ def main(argv=None, joint12=False):
     args.out.parent.mkdir(exist_ok=True,parents=True)
     with Path(str(args.out)+'.estimates.tsv').open('w',newline='') as f:
         cols=['method','h2','additive_variance','working_se','jackknife_se','lower_95','upper_95']
+        if getattr(args,"ibd_working_se",False):
+            cols.extend(["ibd_working_se","ibd_working_se_mcse"])
         out=csv.DictWriter(f,cols,delimiter='\t',lineterminator='\n');out.writeheader()
         for name,row in result.items():out.writerow(dict(method=name,**{k:row.get(k,'') for k in cols[1:]}))
     qc['weights']={k:v['weights'] for k,v in result.items()}
     Path(str(args.out)+'.qc.json').write_text(json.dumps(qc,indent=2,allow_nan=False)+'\n')
-    primary = 'joint12' if joint12 else 'joint'
+    primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")
 
 if __name__=='__main__': main()

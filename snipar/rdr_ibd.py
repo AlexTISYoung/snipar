@@ -254,7 +254,7 @@ def split_sibship_coverage(families):
                 fraction_of_child_map_split=supported_child_fraction)
 
 
-def ingest_segments(con, path, masks, nodes, qc, calibration=False, digest=None):
+def ingest_segments(con, path, masks, nodes, qc, calibration=False, digest=None, origin_columns=()):
     con.execute("CREATE TABLE segments (p INTEGER,h INTEGER,t INTEGER,k INTEGER,c TEXT,a REAL,b REAL)")
     # Map long cohort IDs to compact integer keys for the disk sort/index.
     ids=sorted(nodes)
@@ -276,6 +276,7 @@ def ingest_segments(con, path, masks, nodes, qc, calibration=False, digest=None)
     con.executemany("INSERT INTO segments VALUES (?,?,?,?,?,?,?)",buffer)
     con.execute("CREATE INDEX seg_idx ON segments(p,t,c,h,k,a,b)")
     extra=",par REAL,cp REAL" if calibration else ""
+    extra += "".join(","+key+" REAL" for key in origin_columns)
     con.execute("CREATE TABLE xrel(f INTEGER,g INTEGER,i INTEGER,j INTEGER,q REAL,r REAL"+extra+
                 ",PRIMARY KEY(f,g,i,j)) WITHOUT ROWID")
 
@@ -315,14 +316,18 @@ def diploid_interval_sums(events,genome):
     return np.array([count,ibd2]),valid
 
 
-def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None,within_from_segments=True):
+def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None,within_from_segments=True,origin_maps=None):
     buffer={}
     sib=defaultdict(lambda:np.zeros(2))
     invalid=set()
     trio_members={k for f in families if len(f.known)==2 for k in (*f.kids,*f.known)}
-    nval=4 if calibration else 2
+    nbase=4 if calibration else 2
+    cols=["q","r","par","cp"][:nbase]
+    if origin_maps is not None:
+        from .rdr_origins import ORIGIN_COLUMNS, score_parts
+        cols.extend(ORIGIN_COLUMNS)
+    nval=len(cols)
     active=[[(i,elig[kid]) for i,kid in enumerate(f.kids) if kid in elig] for f in families]
-    cols=["q","r","par","cp"][:nval]
     query=("INSERT INTO xrel VALUES ("+",".join(["?"]*(4+nval))+") ON CONFLICT(f,g,i,j) "
            "DO UPDATE SET "+",".join(k+"="+k+"+excluded."+k for k in cols))
     def flush():
@@ -346,7 +351,8 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
                     continue
                 if A.ancestor_ids.intersection(B.kids) or B.ancestor_ids.intersection(A.kids):
                     continue
-                routes.append((a,b,A,B))
+                reverse = (len(A.known), A.name) > (len(B.known), B.name) if origin_maps is not None else False
+                routes.append((a,b,A,B,reverse))
         in_trios=trio_kin is not None and person in trio_members and other in trio_members
         trio_length=0.
         for _,h,_,k,_,lo,hi in local:
@@ -355,12 +361,15 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
             qc["unique_masked_hap_segments"]+=1
             if siblings:
                 events[lo].append((1,h,k)); events[hi].append((-1,h,k))
-            for a,b,A,B in routes:
+            for a,b,A,B,reverse in routes:
                 ma=.5 if person in A.parents else 0.
                 mb=.5 if other in B.parents else 0.
                 for l,u,za,ra in A.coeff(person,h,chrom,lo,hi):
                     for ll,uu,zb,rb in B.coeff(other,k,chrom,l,u):
                         scale=(uu-ll)/(2*genome)
+                        if origin_maps is not None:
+                            parts = score_parts(origin_maps[A.name],origin_maps[B.name],
+                                                person,other,h,k,chrom,ll,uu,reverse)
                         for i,ix in active[a]:
                             for j,jx in active[b]:
                                 q,r=za[i]*zb[j]*scale,ra[i]*rb[j]*scale
@@ -372,6 +381,9 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
                                 val[0]+=q; val[1]+=r
                                 if calibration:
                                     val[2]+=par; val[3]+=cp
+                                if origin_maps is not None and q:
+                                    for channel,fraction in parts:
+                                        val[nbase+channel] += q*fraction
             if len(buffer)>50000: flush()
         if in_trios:
             trio_kin[person,other]+=trio_length/(2*genome)

@@ -25,6 +25,8 @@ def main(argv=None):
     d.add_argument("--sibling-states",help="complete phased full-sib IBD states in cM (id1,id2,chrom,start_cm,end_cm,state); use with --hbd")
     d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
     d.add_argument("--origin-policy",choices=("partial","fallback","strict"),default="partial")
+    d.add_argument("--origin-labels",help="biological paternal copy relative to IBD haplotypes (child_id,chrom,start_cm,end_cm,paternal_hap); also supplies typed parent calls")
+    d.add_argument("--origin-resolved",action="store_true",help="cache PP, PM, MP, MM and unresolved cross-family segregation channels")
     d.add_argument("--tmpdir",help="disk for sorting normalized haplotype segments")
     h=commands.add_parser("add-hbd",help="attach measured autozygosity and recompute sibling and complete-trio self-relatedness")
     for k in ("design","hbd","segments","mask","out"):

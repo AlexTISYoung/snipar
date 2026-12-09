@@ -88,6 +88,15 @@ def test_singleton_parent_scores_and_typed_family_detection(tmp_path):
         assert abs(sum(result[name]["weights"].values()) - 1) < 1e-10
         assert result[name]["working_se"] > 0
     assert abs(result["joint"]["h2"] - result["joint12_raw"]["h2"]) < 1e-12
+    converged, details = estimate(db, data, families, trio, ids, y, np.empty((n,0)),
+                                  [.4,.1,.5], [.4,0,0,.6], joint12=True,
+                                  converged_components=True)
+    audit = details["working_component_diagnostics"]["converged_components"]
+    assert set(audit["fits"]) == {"rdr_fisher"}
+    assert audit["fits"]["rdr_fisher"]["people"] == int(is_trio.sum())
+    assert converged["joint12"]["weights"] == result["joint12"]["weights"]
+    assert abs(converged["joint12"]["one_step_h2_at_same_weights"] - result["joint12"]["h2"]) < 1e-10
+    assert abs(converged["existing_no_simple_he"]["h2"] - audit["fits"]["rdr_fisher"]["converged_h2"]) < 1e-10
     # An unphenotyped typed sibling still distinguishes a mixed-family
     # design from the one-typed-child experiment.
     with sqlite3.connect(db) as con:

@@ -17,7 +17,7 @@ import tempfile
 import numpy as np
 
 from . import rdr_ibd as ibd
-from . import rdr_hbd, rdr_trios
+from . import rdr_hbd, rdr_trios, rdr_origins
 
 LABELS = ibd.LABELS
 N = len(LABELS)
@@ -62,6 +62,14 @@ def build_design(args):
     qc = defaultdict(int)
     qc["one_parent_origin_fractions"] = []
     mask, length, origins = ibd.mask_and_origins(args.mask, args.origins)
+    origin_maps = None
+    resolve = getattr(args, "origin_resolved", False)
+    labels = getattr(args, "origin_labels", None)
+    if resolve or labels:
+        # Direct paternal-copy labels also supply child-parent calls for typed duos.
+        maps = rdr_origins.prepare(args.pedigree, mask, origins, labels)
+        if resolve:
+            origin_maps = maps
     families, nodes = ibd.family_input(args, mask, length, origins, qc, allow_empty=True)
     roster = _reference(args.pedigree, args.genotyped)
     if not roster:
@@ -75,10 +83,11 @@ def build_design(args):
         scratch_path = Path(scratch)/"accumulate.sqlite"
         with sqlite3.connect(scratch_path) as con:
             con.execute("PRAGMA temp_store=FILE")
-            ibd.ingest_segments(con, args.segments, mask, nodes, qc, digest=segments_digest)
+            ibd.ingest_segments(con, args.segments, mask, nodes, qc, digest=segments_digest,
+                                origin_columns=rdr_origins.ORIGIN_COLUMNS if resolve else ())
             trio_kin=defaultdict(float)
             sib = ibd.accumulate(con, families, nodes, length, ix, qc, trio_kin=trio_kin,
-                                 within_from_segments=sibling_states is None)
+                                 within_from_segments=sibling_states is None, origin_maps=origin_maps)
             con.commit()
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".rdr-design-") as stage:
             publish = Path(stage)/"design.sqlite"
@@ -101,6 +110,8 @@ def build_design(args):
                     JOIN homes f ON f.f=x.f JOIN homes g ON g.f=x.g
                     JOIN categories c ON c.ma=f.mode AND c.mb=g.mode
                     WHERE ABS(x.q)>? ORDER BY edge,x.i,x.j""", (len(block_names),TOL))
+                if resolve:
+                    rdr_origins.publish(dest, len(block_names), TOL, qc)
                 dest.execute("CREATE TABLE sib_pairs(i INTEGER,j INTEGER,r REAL,ibd2 REAL,coherent INTEGER)")
                 def sibling_rows():
                     for f in families:

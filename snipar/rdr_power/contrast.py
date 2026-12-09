@@ -44,7 +44,48 @@ def error_modes(kernel, contrasts, fixed):
     return lam, modes, rank
 
 
-def fit_contrast(kernel, family, residuals, x, scores):
+def mode_quadratics(contrasts, vectors, scores, combinations=None, *, block_size=64):
+    """Diagonal of each projected score in the IBD eigenbasis.
+
+    Work on one triangle of sparse symmetric forms. Complete-trio scores with
+    dense support on a small subcohort use dense multiplication on that
+    subcohort. Optional pooled-score identities map an output index to a list
+    of (source index, coefficient) pairs. They must reference directly
+    evaluated scores.
+    """
+    combinations = {} if combinations is None else combinations
+    prepared = []
+    for j, score in enumerate(scores):
+        if j in combinations:
+            continue
+        a = score.matrix.tocsr()
+        active = np.flatnonzero(np.diff(a.indptr))
+        if 64 <= len(active) <= 2400 and a.nnz > .25 * len(active)**2:
+            matrix = a[active][:, active].toarray()
+        else:
+            active = None
+            matrix = sparse.triu(a + a.T, k=1, format="csr")
+            matrix.setdiag(a.diagonal())
+            matrix.eliminate_zeros()
+        prepared.append((j, active, matrix, score))
+    result = np.empty((len(scores), vectors.shape[1]))
+    for start in range(0, vectors.shape[1], block_size):
+        sl = slice(start, min(start + block_size, vectors.shape[1]))
+        directions = np.ascontiguousarray(contrasts.T @ vectors[:, sl])
+        for j, active, matrix, score in prepared:
+            z = directions if active is None else directions[active]
+            result[j, sl] = np.einsum("ij,ij->j", z, matrix @ z)
+            if score.basis is not None:
+                b = score.basis.T @ directions
+                result[j, sl] += np.einsum("ij,ij->j", b, score.correction @ b)
+    for j, pieces in combinations.items():
+        if any(i in combinations for i, _ in pieces):
+            raise ValueError("Pooled score identities must reference directly evaluated scores")
+        result[j] = sum(factor * result[i] for i, factor in pieces)
+    return result
+
+
+def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False):
     """Return additive variance and local cross traces with each old quadratic."""
     t = sibling_basis(family)
     if t.shape[0] < 2:
@@ -65,14 +106,22 @@ def fit_contrast(kernel, family, residuals, x, scores):
     c = weights * centered / np.dot(weights, centered**2)
     # Averaged Fisher linearization at the REML solution. The normalization
     # gives c'1=0 and c'lambda=1. The modes annihilate X and home indicators.
-    cross = np.zeros(len(scores))
-    for start in range(0, len(c), 128):
-        sl = slice(start, min(start + 128, len(c)))
-        directions = t.T @ basis[:, sl]
-        for j, score in enumerate(scores):
-            cross[j] += score.values(directions) @ c[sl]
-    return dict(a=float(a), e=float(e), traces=cross, trace_self=float(c @ c),
-                rank=rank, dim=len(c), score_norm=fit["score_norm"])
+    if accelerated or combinations is not None:
+        cross = mode_quadratics(t, basis, scores, combinations) @ c
+    else:
+        # Keep the original evaluation and accumulation order for pooled-only fits.
+        cross = np.zeros(len(scores))
+        for start in range(0, len(c), 128):
+            sl = slice(start, min(start + 128, len(c)))
+            directions = t.T @ basis[:, sl]
+            for j, score in enumerate(scores):
+                cross[j] += score.values(directions) @ c[sl]
+    result = dict(a=float(a), e=float(e), traces=cross, trace_self=float(c @ c),
+                  rank=rank, dim=len(c), score_norm=fit["score_norm"])
+    if retain_influence:
+        from .working_ibd import ContrastInfluence
+        result["influence"] = ContrastInfluence(t, basis, c)
+    return result
 
 
 def extend_gram(old, contrast):

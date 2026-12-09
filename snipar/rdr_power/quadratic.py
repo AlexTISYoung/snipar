@@ -73,18 +73,68 @@ def gram_terms(kernels, family, X=None):
     return np.stack((g0,g1,g2))
 
 
-def weighting(gram, rho, h, subset):
-    """Minimum working variance with sum of the component weights equal to one."""
-    v=(1-rho)**2*gram[0]+2*rho*(1-rho)*gram[1]+rho**2*gram[2]
-    s=np.asarray(subset)
-    cov=v[np.ix_(s,s)]-h*(v[s,-1,None]+v[-1,s][None,:])+h*h*v[-1,-1]
-    return covariance_weights(cov)
+def weighting(gram, rho, h, subset, response=None, diagnostics=None):
+    """Minimum working delta-method variance under one common slope constraint.
+
+    response gives the derivative of every numerator with respect to additive
+    variance. Existing slope-normalized scores have response 1. Raw,
+    origin-specific transmission scores can have signed or zero derivatives.
+    """
+    v = (1-rho)**2*gram[0] + 2*rho*(1-rho)*gram[1] + rho**2*gram[2]
+    subset = np.asarray(subset, dtype=int)
+    if response is None:
+        # Preserve the established pooled estimator and its rank-cutoff behavior.
+        cov = v[np.ix_(subset, subset)] - h*(v[subset,-1,None] + v[-1,subset][None,:]) + h*h*v[-1,-1]
+        return covariance_weights(cov)
+    d = np.asarray(response, dtype=float)[subset]
+    cross = np.outer(v[subset, -1], d)
+    cov = v[np.ix_(subset, subset)] - h*(cross + cross.T) + h*h*v[-1, -1]*np.outer(d, d)
+    return covariance_weights(cov, d, diagnostics)
 
 
-def covariance_weights(cov):
-    sd=np.sqrt(np.diag(cov))
-    if not (np.isfinite(sd).all() and np.min(sd)>0):
-        raise ValueError("one or more channels have no measured information")
-    c=cov/np.outer(sd,sd)
-    u=np.linalg.pinv(c,hermitian=True,rcond=1e-9)@(1/sd)/sd
-    return u/u.sum()
+def covariance_weights(cov, response=None, diagnostics=None):
+    """Solve w' response = 1 in standardized score coordinates.
+
+    Remove structurally empty scores and numerically unresolved covariance
+    directions. A derivative assigned to a zero-variance direction cannot
+    identify genetic variance from measured fluctuations in that direction.
+    """
+    cov = np.asarray(cov, dtype=float)
+    if response is None:
+        # Legacy slopes have unit derivative in their native scale.
+        sd = np.sqrt(np.diag(cov))
+        if not (np.isfinite(sd).all() and np.min(sd) > 0):
+            raise ValueError("one or more channels have no measured information")
+        c = cov / np.outer(sd, sd)
+        u = np.linalg.pinv(c, hermitian=True, rcond=1e-9) @ (1/sd) / sd
+        return u / u.sum()
+    d = np.asarray(response, dtype=float)
+    if not np.isfinite(cov).all() or not np.isfinite(d).all():
+        raise ValueError("Nonfinite working covariance or first stage")
+    var = np.diag(cov)
+    if any(var < -np.finfo(float).eps * max(1., abs(var).max()) * len(var)):
+        raise ValueError("Negative working score variance")
+    keep = var > 0
+    if not keep.any() or not np.any(d[keep]):
+        raise ValueError("No measured first-stage information for the common additive slope")
+    sd = np.sqrt(var[keep])
+    scaled_response = d[keep] / sd
+    corr = cov[np.ix_(keep, keep)] / np.outer(sd, sd)
+    eig, vec = np.linalg.eigh((corr + corr.T) / 2)
+    magnitude = max(1., eig[-1])
+    if eig[0] < -1e-7 * magnitude:
+        raise ValueError("Working score covariance is not positive semidefinite")
+    informative = eig > magnitude * 1e-9
+    if diagnostics is not None:
+        diagnostics.update(score_count=len(d), positive_variance_count=int(keep.sum()),
+                           covariance_rank=int(informative.sum()), relative_eigenvalue_cutoff=1e-9)
+    projected = vec.T @ scaled_response
+    if np.linalg.norm(projected[informative]) <= 1e-12 * np.linalg.norm(scaled_response):
+        raise ValueError("Common additive slope has no measured information after rank reduction")
+    z = vec[:, informative] @ (projected[informative] / eig[informative])
+    normalization = scaled_response @ z
+    if normalization <= np.finfo(float).tiny:
+        raise ValueError("Common additive slope has no estimable working direction")
+    weights = np.zeros(len(d))
+    weights[keep] = z / (normalization * sd)
+    return weights

@@ -187,6 +187,115 @@ The squared normalization assumes calibrated transmission IBD. With inferred
 tracts, examine held-out-parent calibration, particularly on intervals with
 uncertain origin. The All of Us example accepts ``DUO_TRIO_DENOMINATOR=q2``.
 
+Converged REML components
+-------------------------
+
+Pass ``--converged-components`` to ``snipar-rdr joint12`` to replace the
+whole-sibship and complete-trio pilot scores by separately converged REML
+estimates. The whole-sibship likelihood uses independent family blocks with
+observed child IBD (including autozygosity on the diagonal), a common
+within-sibship covariance and individual residual variance. It uses families
+with at least two measured siblings. The complete-trio likelihood uses child
+IBD, midparent IBD, both directions of child–midparent sharing, and residual
+variance. A singleton with both parents typed can enter the trio component.
+Each likelihood fits the estimable fixed-effect space on its own measured
+sample. Both divide their direct variance estimate by the same covariate-
+adjusted phenotype variance from the full eligible roster.
+
+The estimates table includes ``existing_no_simple_he`` and
+``joint12_no_simple_he`` when those comparisons remove an available score.
+These fits drop the sibling sum and difference HE regressions and the
+partial trio HE regression, then recompute the combination weights.
+The corresponding ``_no_sibling_he`` results drop only the two sibling
+HE regressions and retain the partial trio HE regression. All these fits
+retain the applicable converged components. With origin weighting the same
+comparison is available for ``joint12_origin_no_simple_he``. The QC field
+``working_component_diagnostics.converged_components`` reports the estimates
+at one step and convergence, the fitted variance coefficients, the score
+norm and the number of observations in each likelihood. Its
+``conditional_se_a`` uses the inverse observed curvature of that likelihood
+and is on the direct variance scale. Old component keys
+``sibship_fisher`` and ``rdr_fisher`` identify the two replacements throughout
+the output. ``one_step_h2_at_same_weights`` reports the original combination
+using the same weights.
+
+Working weights and analytic standard errors still use the pilot quadratic
+kernels for these two components. The grouped jackknife refits the separate
+restricted likelihoods and weights at every deletion. Unidentified or
+boundary fits in small samples can prevent delivery of a complete
+jackknife. For a single likelihood combining sibling contrasts with
+complete-trio levels, use ``snipar-rdr reml-prepare`` and ``snipar-rdr reml``.
+
+
+On a fixed 9,518-offspring pedigree with 768 matched outcomes per architecture,
+convergence increased standalone whole-sibship and complete-trio inverse
+sampling variance by 15% and 42% under genetic nurture. Substituting both
+maximizers into the 12-component combination at the pilot weights changed
+inverse sampling variance by -2.4% (95% panel-deletion interval -4.1% to
+-0.6%). For common additive traits the corresponding change was +0.3%
+(-0.4% to +1.0%). The two fully iterated constituent fits are available as
+a sensitivity analysis. The default mixed-family fit keeps its pilot kernels.
+
+Separate weights for parental origins
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two singleton duos with genotyped fathers can measure paternal–paternal
+transmission sharing. If one family has a genotyped mother, its observed
+transmission instead contributes to a mixed-origin term. With two typed
+parents at each end, all four combinations are possible. Use
+``--origin-resolved`` in both steps to fit one direct additive slope with
+separate weights on these sources.
+
+.. code-block:: bash
+
+   snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
+     --segments segments.tsv.gz --origins origins.tsv --hbd hbd.tsv.gz \
+     --mask mask.tsv --origin-resolved --out design_origins.sqlite
+   snipar-rdr joint12 --design design_origins.sqlite --grm diploid.npz \
+     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --origin-resolved --jackknife-groups 12 --out height_by_origin
+
+The ``--origins`` table identifies the child's transmitted copy by the
+parent's ID. The pedigree identifies that parent as father or mother.
+When independently harmonized parental-origin calls are available, a TSV
+passed to ``design --origin-labels`` can also identify the paternal copy by
+columns ``child_id chrom start_cm end_cm paternal_hap``. Use zero-based
+haplotype labels 0 and 1 in the same phased genotypes used for IBD and the
+same cM coordinates as the segments. Overlapping evidence must agree. Direct
+labels also supply typed-parent calls on their supported intervals. For a
+sibship with one typed parent, the baseline on the observed side is the
+parental mean, and the baseline on the other side is the full-sibling mean.
+
+Each family pair has five signed scores (PP, PM, MP, MM and unresolved).
+For a mixed pair the first endpoint is ordered by availability, from siblings
+with no typed parents through duos to trios. Ties use family ID in lexical
+order. An interval is labelled by sex when all genotyped siblings used by
+the family design have biological orientation in that family, at both ends
+of the comparison. Otherwise its contribution enters the unresolved score.
+The signed contributions sum to the pooled score even when opposing terms
+cancel. Rebuild from haplotype segments to obtain this design.
+
+Read ``joint12_origin`` and ``joint12`` in the estimates table for the
+resolved and pooled fits on the same phenotypes. The sibling and complete-trio
+comparison terms are shared. Check ``working_component_diagnostics.origin_resolved``
+in the fit QC for origin-specific derivatives, their cross-products,
+covariance rank and the response-weighted contributions. The denominator for
+each signed origin uses total child IBD. With ``--duo-trio-denominator q2``,
+each duo–trio derivative instead uses its signed origin score times the
+pooled transmission score. These derivatives sum to the selected pooled
+denominator. A nonempty origin with a near-zero derivative can still provide
+a control through its covariance with other scores. Empty scores are
+omitted. The joint coefficient uses the full working covariance, including
+the reuse of each phenotype product. The jackknife refits the weights and
+slope on each deletion.
+
+In 32 gene drops on a 9,518-offspring mixed-family roster with sex-specific
+recombination maps, the geometric mean ratio of squared paternal-paternal
+to maternal-maternal transmission IBD was 1.66 in complete-trio pairs.
+The pooled signed score already gives larger deviations more leverage.
+Compare the two estimate rows on the same trait and assess their covariance
+before translating differences in sharing into precision gains.
+
 In a pedigree-based experiment with 9,518 measured offspring and 768 outcomes
 per architecture, joint12 gained 27% information over combined conventional
 sibling and complete-trio REML for common additive traits, and 26% under
