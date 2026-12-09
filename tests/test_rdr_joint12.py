@@ -143,3 +143,64 @@ def test_mixed_no_raw_trio_score_matches_separate_fit(tmp_path):
     assert qc["working_pilots"]["joint12"] == qc["working_pilots"]["joint12_no_raw_tt"]
     np.testing.assert_allclose(qc["jackknife_h2"]["joint12_no_raw_tt"],
                                other["jackknife_h2"]["joint12"],atol=2e-9)
+
+
+def test_fixed_and_adaptive_dense_pilot_traces_and_projected_anchor(monkeypatch):
+    from snipar.rdr_power import contrast as module
+    from snipar.rdr_snp_ibd import fixed_operator
+
+    rng = np.random.default_rng(12049)
+    family = np.repeat(np.arange(37), [2, 3, 4, 2, 1] * 7 + [2, 3])
+    family = family[rng.permutation(len(family))]
+    n = len(family)
+    home = np.eye(37)[family]
+    x = np.column_stack((np.ones(n), rng.normal(size=n), home @ rng.normal(size=37)))
+    full = rng.normal(size=(n, n))
+    kin = sparse.csr_matrix(full @ full.T / n)
+    y = rng.multivariate_normal(np.zeros(n), .4 * kin.toarray() + .6 * np.eye(n))
+    projection = np.eye(n) - x @ np.linalg.pinv(x)
+    residuals = projection @ y
+    score = rng.normal(size=(n, n))
+    score = (score + score.T) / n
+    basis = rng.normal(size=(n, 3))
+    low_rank = np.array([[.1, -.1, .2], [-.1, .03, -.2], [.2, -.2, .1]]) / n
+    diagonal = sparse.diags(rng.normal(size=n), format="csr")
+    scores = [Quadratic(sparse.csr_matrix(score), basis, low_rank), Quadratic(diagonal)]
+    labels = ["between", "sibling"]
+    weights = {"between": .15, "sibling": .23, "contrast_reml": .62}
+    contrast_basis = sibling_basis(family)
+    lam, modes, _ = error_modes(kin, contrast_basis, x - x.mean(axis=0))
+    assert module.use_dense_pilot_traces(contrast_basis, modes, scores)
+    assert not module.use_dense_pilot_traces(contrast_basis, modes, [scores[1]])
+
+    dense = fit_contrast(kin, family, residuals, x, scores, fixed_pilot=(.4, .6))
+    dense_fixed = dense["fixed_pilot"]
+    local = dense_fixed["dense_operator"]
+    np.testing.assert_allclose(np.trace(local), 0., atol=1e-12)
+    np.testing.assert_allclose(np.sum(local * kin.toarray()), 1., atol=1e-12)
+    np.testing.assert_allclose(local @ x, 0., atol=1e-12)
+    np.testing.assert_allclose(local @ home, 0., atol=1e-12)
+    sparse_score = score + basis @ low_rank @ basis.T
+    reference = projection @ (.62 * local + .15 * sparse_score + .23 * diagonal.toarray()) @ projection
+    anchor = fixed_operator(x, labels, scores, weights, dense_fixed["influence"], dense_operator=local)
+    assert anchor is local
+    np.testing.assert_allclose(anchor, reference, rtol=1e-11, atol=1e-12)
+
+    monkeypatch.setattr(module, "use_dense_pilot_traces", lambda *args: False)
+    spectral = fit_contrast(kin, family, residuals, x, scores, fixed_pilot=(.4, .6))
+    spectral_fixed = spectral["fixed_pilot"]
+    for direct, modal in [(dense, spectral), (dense_fixed, spectral_fixed)]:
+        np.testing.assert_allclose(direct["traces"], modal["traces"], atol=1e-11)
+        np.testing.assert_allclose(direct["trace_self"], modal["trace_self"], atol=1e-13)
+    np.testing.assert_allclose(spectral["a"], dense["a"], atol=1e-12)
+    spectral_anchor = fixed_operator(x, labels, scores, weights, spectral_fixed["influence"])
+    np.testing.assert_allclose(spectral_anchor, anchor, rtol=1e-11, atol=1e-12)
+
+    # Force multiple stripes and a pooled identity alongside the low-rank score.
+    pooled_scores = scores + [Quadratic(diagonal)]
+    combinations = {2: [(0, -.75), (1, .3)]}
+    slopes = spectral_fixed["influence"].weights
+    unweighted = module.dense_contrast_operator(contrast_basis, modes, slopes)
+    traces = module.dense_contrast_traces(unweighted, pooled_scores, combinations, stripe=8)
+    modal_scores = module.mode_quadratics(contrast_basis, modes, pooled_scores, combinations)
+    np.testing.assert_allclose(traces, modal_scores @ slopes, atol=1e-11)

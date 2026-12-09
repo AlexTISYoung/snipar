@@ -178,6 +178,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     contrast = None
     fixed_gram = g if return_fixed_anchor else None
     fixed_contrast = None
+    dense_fixed_contrast = None
     if ibd_working_se and grm is None:
         raise ValueError("IBD working SEs require the observed --grm")
     if grm is not None and (not singleton or ibd_working_se or ibd_working_weights):
@@ -214,6 +215,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                 pilot_contrast = contrast.pop("fixed_pilot")
                 fixed_gram = extend_gram(fixed_gram, pilot_contrast)
                 fixed_contrast = pilot_contrast["influence"]
+                dense_fixed_contrast = pilot_contrast.get("dense_operator")
             g = extend_gram(g, contrast)
             group["joint12"].append(len(labels))
             values = np.r_[values, contrast["a"] / vp]
@@ -359,7 +361,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         indices = group["joint12"]
         weights = weighting(fixed_gram, .2, .4, indices)
         coefficients = dict(zip((labels[i] for i in indices), weights))
-        diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast)
+        diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast,
+                                                    dense_operator=dense_fixed_contrast)
         diagnostics["fixed_weights"] = coefficients
     return estimates, diagnostics
 

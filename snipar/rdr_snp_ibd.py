@@ -8,7 +8,7 @@ from .rdr_power import cli
 from .rdr_reml_grm import load, validate_sibling_source
 
 
-def fixed_operator(x, labels, scores, weights, contrast):
+def fixed_operator(x, labels, scores, weights, contrast, *, dense_operator=None):
     """Materialize the weighted IBD numerator, projected off all fixed effects.
 
     The variance and sibling-correlation pilots are fixed before observing y.
@@ -16,14 +16,15 @@ def fixed_operator(x, labels, scores, weights, contrast):
     """
     n = len(x)
     contrast_weight = weights.get("contrast_reml", 0.0)
-    if contrast_weight:
-        modes = contrast.modes
-        # Form the dense contrast in the smaller within-family basis first.
-        core = (modes * (contrast_weight * contrast.weights)) @ modes.T
-        half = contrast.contrasts.T @ core
-        del core
-        out = np.ascontiguousarray((contrast.contrasts.T @ half.T).T)
-        del half
+    if dense_operator is not None:
+        # This matrix is owned by the caller and consumed here. No second
+        # offspring-by-offspring matrix is needed to assemble the fixed anchor.
+        out = dense_operator
+        out *= contrast_weight
+    elif contrast_weight:
+        from .rdr_power.contrast import dense_contrast_operator
+        out = dense_contrast_operator(contrast.contrasts, contrast.modes,
+                                      contrast_weight * contrast.weights)
     else:
         out = np.zeros((n, n))
     for label, score in zip(labels, scores):

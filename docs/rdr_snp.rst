@@ -217,3 +217,24 @@ float64 matrices and scratch space for each included kernel and score. At
 10,000 measured offspring one such matrix occupies 0.8 GB. Set
 ``--work-dir`` to an existing directory with adequate free disk space and run
 one fit at a time on memory-limited machines.
+
+Exact IBD anchor traces
+~~~~~~~~~~~~~~~~~~~~~~~
+
+A joint SNP and IBD fit evaluates sibling-contrast scores at two sets of
+variance parameters, the prespecified pilot for the joint score and the
+converged REML fit for the IBD-only comparison. For dense between-family
+scores, the implementation first forms the contrast operator on the measured
+offspring. It evaluates its Frobenius product with each score in row
+stripes and includes each score's low-rank correction. It releases the
+adaptive operator before constructing the fixed one, then reuses the fixed
+matrix for the weighted, covariate-projected IBD anchor.
+
+The crossover uses the number of stored score entries :math:`s`, contrast
+rows :math:`r`, residual eigenmodes :math:`m`, and measured offspring
+:math:`n`. The dense calculation is selected when
+:math:`4sm \\geq r^2m + 2n^2`. This computational heuristic accounts for
+sparse mode applications, the additional dense contrast product, and the
+two roster matrices. Sparser score sets share a single set of per-mode
+quadratics between both pilots. Both routes evaluate the same traces and
+normalizations. The native IBD-only command retains its existing evaluation.

@@ -85,6 +85,54 @@ def mode_quadratics(contrasts, vectors, scores, combinations=None, *, block_size
     return result
 
 
+def use_dense_pilot_traces(contrasts, modes, scores, combinations=None):
+    """Choose exact roster traces for dense score banks in a two-pilot fit.
+
+    Mode application visits each stored score entry once per mode. The dense
+    route incurs one extra contrast-space matrix product, since the fixed
+    operator is needed for the joint fit either way. Allow four sparse
+    multiply/add pairs per dense BLAS workload unit and account for writing
+    both roster matrices. This crossover affects runtime only.
+    """
+    n_contrasts, n_people = contrasts.shape
+    n_modes = modes.shape[1]
+    omitted = combinations or {}
+    nonzeros = sum(score.matrix.nnz for j, score in enumerate(scores) if j not in omitted)
+    return 4 * nonzeros * n_modes >= n_contrasts**2 * n_modes + 2 * n_people**2
+
+
+def dense_contrast_operator(contrasts, modes, weights):
+    """Lift the spectral slope into measured-offspring coordinates."""
+    core = (modes * weights) @ modes.T
+    half = contrasts.T @ core
+    del core
+    # The core is symmetric, so this orientation produces the same operator
+    # while keeping the result row-contiguous for the subsequent score scan.
+    return contrasts.T @ half.T
+
+
+def dense_contrast_traces(operator, scores, combinations=None, *, stripe=192):
+    """Frobenius products with the sparse and low-rank parts of each score."""
+    combinations = combinations or {}
+    traces = np.empty(len(scores))
+    for j, score in enumerate(scores):
+        if j in combinations:
+            continue
+        value = 0.0
+        for start in range(0, len(operator), stripe):
+            block = score.matrix[start:start + stripe].tocoo()
+            value += block.data @ operator[start + block.row, block.col]
+        if score.basis is not None:
+            cross = score.basis.T @ (operator @ score.basis)
+            value += np.sum(score.correction * cross)
+        traces[j] = value
+    for j, pieces in combinations.items():
+        if any(i in combinations for i, _ in pieces):
+            raise ValueError("Pooled score identities must reference directly evaluated scores")
+        traces[j] = sum(factor * traces[i] for i, factor in pieces)
+    return traces
+
+
 def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False,
                  fixed_pilot=None):
     """Return additive variance and local cross traces with each old quadratic."""
@@ -107,7 +155,11 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
     c = weights * centered / np.dot(weights, centered**2)
     # Averaged Fisher linearization at the REML solution. The normalization
     # gives c'1=0 and c'lambda=1. The modes annihilate X and home indicators.
-    if accelerated or combinations is not None or fixed_pilot is not None:
+    dense_pilots = fixed_pilot is not None and use_dense_pilot_traces(t, basis, scores, combinations)
+    if dense_pilots:
+        # Release this pilot's roster matrix before allocating the fixed one.
+        cross = dense_contrast_traces(dense_contrast_operator(t, basis, c), scores, combinations)
+    elif accelerated or combinations is not None or fixed_pilot is not None:
         mode_scores = mode_quadratics(t, basis, scores, combinations)
         cross = mode_scores @ c
     else:
@@ -129,9 +181,15 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
         precision = 1 / pilot_v**2
         delta = lam - np.average(lam, weights=precision)
         slope = precision * delta / (precision @ delta**2)
-        result["fixed_pilot"] = dict(traces=mode_scores @ slope,
-                                     trace_self=float(slope @ slope),
-                                     influence=ContrastInfluence(t, basis, slope))
+        pilot = dict(trace_self=float(slope @ slope), influence=ContrastInfluence(t, basis, slope))
+        if dense_pilots:
+            operator = dense_contrast_operator(t, basis, slope)
+            pilot["traces"] = dense_contrast_traces(operator, scores, combinations)
+            # The caller will add the remaining weighted scores to this matrix in place.
+            pilot["dense_operator"] = operator
+        else:
+            pilot["traces"] = mode_scores @ slope
+        result["fixed_pilot"] = pilot
     if retain_influence:
         from .working_ibd import ContrastInfluence
         result["influence"] = ContrastInfluence(t, basis, c)
