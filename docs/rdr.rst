@@ -11,6 +11,9 @@ The analysis requires a common genetic map and phased IBD tracts. The
 one-parent contribution also needs intervals on which the child's transmitted
 copy from the typed parent can be oriented.
 
+For common arrays or frequency- and LD-binned WGS, see the
+:ref:`SNP-only and joint SNP–IBD analysis <rdr_snp>`.
+
 What the estimate measures
 --------------------------
 

@@ -85,7 +85,8 @@ def mode_quadratics(contrasts, vectors, scores, combinations=None, *, block_size
     return result
 
 
-def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False):
+def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False,
+                 fixed_pilot=None):
     """Return additive variance and local cross traces with each old quadratic."""
     t = sibling_basis(family)
     if t.shape[0] < 2:
@@ -106,8 +107,9 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
     c = weights * centered / np.dot(weights, centered**2)
     # Averaged Fisher linearization at the REML solution. The normalization
     # gives c'1=0 and c'lambda=1. The modes annihilate X and home indicators.
-    if accelerated or combinations is not None:
-        cross = mode_quadratics(t, basis, scores, combinations) @ c
+    if accelerated or combinations is not None or fixed_pilot is not None:
+        mode_scores = mode_quadratics(t, basis, scores, combinations)
+        cross = mode_scores @ c
     else:
         # Keep the original evaluation and accumulation order for pooled-only fits.
         cross = np.zeros(len(scores))
@@ -118,6 +120,18 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
                 cross[j] += score.values(directions) @ c[sl]
     result = dict(a=float(a), e=float(e), traces=cross, trace_self=float(c @ c),
                   rank=rank, dim=len(c), score_norm=fit["score_norm"])
+    if fixed_pilot is not None:
+        from .working_ibd import ContrastInfluence
+        pilot_a, pilot_e = fixed_pilot
+        pilot_v = pilot_a * lam + pilot_e
+        if np.any(pilot_v <= 0):
+            raise ValueError("Fixed sibling-contrast pilot has nonpositive covariance")
+        precision = 1 / pilot_v**2
+        delta = lam - np.average(lam, weights=precision)
+        slope = precision * delta / (precision @ delta**2)
+        result["fixed_pilot"] = dict(traces=mode_scores @ slope,
+                                     trace_self=float(slope @ slope),
+                                     influence=ContrastInfluence(t, basis, slope))
     if retain_influence:
         from .working_ibd import ContrastInfluence
         result["influence"] = ContrastInfluence(t, basis, c)

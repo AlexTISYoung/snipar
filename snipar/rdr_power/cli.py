@@ -80,7 +80,7 @@ def read_trios(path,design):
 
 def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
              duo_trio_denominator="qr", origin_resolved=False, ibd_working_se=False, ibd_se_probes=128, ibd_se_seed=87131,
-             converged_components=False, ibd_working_weights=False):
+             converged_components=False, ibd_working_weights=False, return_fixed_anchor=False):
     if ibd_working_weights and grm is None:
         raise ValueError("Fitted IBD weights require the observed --grm")
     converged_components = converged_components or ibd_working_weights
@@ -176,6 +176,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if joint12:
         group["joint12"] = list(range(baseline_count))
     contrast = None
+    fixed_gram = g if return_fixed_anchor else None
+    fixed_contrast = None
     if ibd_working_se and grm is None:
         raise ValueError("IBD working SEs require the observed --grm")
     if grm is not None and (not singleton or ibd_working_se or ibd_working_weights):
@@ -203,10 +205,15 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         if origin_resolved and "origin_edges" not in edges:
             combinations = pooled_origin_combinations(labels, origin_stages)
         contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved or ibd_working_weights,
-                                retain_influence=ibd_working_se or ibd_working_weights)
+                                retain_influence=ibd_working_se or ibd_working_weights,
+                                fixed_pilot=(.4, .6) if return_fixed_anchor else None)
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
+            if return_fixed_anchor:
+                pilot_contrast = contrast.pop("fixed_pilot")
+                fixed_gram = extend_gram(fixed_gram, pilot_contrast)
+                fixed_contrast = pilot_contrast["influence"]
             g = extend_gram(g, contrast)
             group["joint12"].append(len(labels))
             values = np.r_[values, contrast["a"] / vp]
@@ -341,12 +348,20 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             fitted["ibd_working_se"] = info["se"]
             fitted["ibd_working_se_mcse"] = info["numerical_se_mcse"]
         notes["ibd_working_covariance"] = details
-    return estimates,dict(people=n,sibling_pairs=len(si),reference_variance=vp,rho=rho,h_pilot=h0,
+    diagnostics = dict(people=n,sibling_pairs=len(si),reference_variance=vp,rho=rho,h_pilot=h0,
                           components=dict(zip(labels,values.tolist())),derivatives=dict(zip(BASIC,den.tolist())),
                           duo_trio_first_stage=duo_trio_stage,
                           pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if joint12 else [])) if nm not in labels],
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
+    if return_fixed_anchor:
+        from snipar.rdr_snp_ibd import fixed_operator
+        indices = group["joint12"]
+        weights = weighting(fixed_gram, .2, .4, indices)
+        coefficients = dict(zip((labels[i] for i in indices), weights))
+        diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast)
+        diagnostics["fixed_weights"] = coefficients
+    return estimates, diagnostics
 
 
 def jackknife_groups(blocks,requested):

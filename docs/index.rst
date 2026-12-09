@@ -40,6 +40,7 @@ commands to 22 autosomes for height and BMI.
    scripts
    rdr
    rdr_working_covariance
+   rdr_snp
    family_ld
    family_ld_tutorial
    family_ld_biobank

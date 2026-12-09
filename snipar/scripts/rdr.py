@@ -7,6 +7,12 @@ from snipar import rdr
 
 def main(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["snp-grm"]:
+        from snipar.rdr_snp_matrices import main as build_snp_grm
+        return build_snp_grm(argv[1:])
+    if argv[:1] == ["snp-fit"]:
+        from snipar.rdr_snp_fit import main as fit_snp_components
+        return fit_snp_components(argv[1:])
     if argv[:1] in (["reml"],["reml-grm"],["reml-prepare"]):
         from snipar import rdr_reml
         return {"reml":rdr_reml.main,"reml-grm":rdr_reml.grm_main,"reml-prepare":rdr_reml.prepare_main}[argv[0]](argv[1:])
@@ -49,6 +55,8 @@ def main(argv=None):
                    help="qr uses the IV first stage; q2 requires calibrated, complete segregation coverage")
     f.add_argument("--min-first-stage-f",type=float,default=10.,
                    help="omit weak signed derivatives from GMM; squared block-based signal-to-noise threshold")
+    commands.add_parser("snp-grm", help="build genotype and observed transmission matrices from typed SNPs")
+    commands.add_parser("snp-fit", help="estimate direct variance from SNPs, optionally jointly with segment IBD")
     commands.add_parser("joint12",help="combine all observed segregation scores with fitted across-home sibling-contrast REML")
     commands.add_parser("joint",help="combine original sibling/RDR likelihood scores with mixed-family segregation")
     commands.add_parser("reml",help="fit one observed family restricted likelihood with variance-component SEs")
