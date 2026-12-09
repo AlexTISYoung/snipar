@@ -219,8 +219,10 @@ and is on the direct variance scale. Old component keys
 the output. ``one_step_h2_at_same_weights`` reports the original combination
 using the same weights.
 
-Working weights and analytic standard errors still use the pilot quadratic
-kernels for these two components. The grouped jackknife refits the separate
+When used alone, ``--converged-components`` keeps the pilot quadratic
+kernels for weighting and analytic standard errors. For fitted genome-wide IBD
+weights and score kernels evaluated at convergence, use
+``--ibd-working-weights`` (see :doc:`rdr_working_covariance`). The grouped jackknife refits the separate
 restricted likelihoods and weights at every deletion. Unidentified or
 boundary fits in small samples can prevent delivery of a complete
 jackknife. For a single likelihood combining sibling contrasts with

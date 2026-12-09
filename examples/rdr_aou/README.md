@@ -150,6 +150,22 @@ for mode in sib duo trio; do
 done
 ```
 
+### Compare covariance weights on the same height sample
+
+The final Workbench step writes the design, observed diploid IBD matrix and phenotype table needed for a matched comparison. In the same shell, set `out` to the completed run directory. Match the covariates, first stage and jackknife grouping used for the original height fit.
+
+```bash
+cov=(age male)
+for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
+snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+  --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
+  --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" \
+  --jackknife-groups "${JACKKNIFE_GROUPS:-12}" --ibd-working-weights \
+  --out "$out/height_joint12_fitted_weights"
+```
+
+Compare the `joint12` row in the two estimates files. The new fit uses genome-wide IBD and sibship covariance to weight every available segregation component. Inspect the estimated working covariance, individual weights and numerical diagnostics in the fitted run’s QC JSON. The 95-offspring synthetic Workbench height fixture has only 32 complete trios. Its trio likelihood reaches a covariance boundary, so this optional command reports a convergence failure for that fixture. The matched 9,518-offspring benchmark tests the fit with 1,768 complete trios. [Fitted-weight equations and output fields](../../docs/rdr_working_covariance.rst)
+
 The whole-block jackknife estimates sampling uncertainty conditional on the observed genotype design and the chosen dependence grouping. Check whether a few pedigrees dominate the estimate and whether the grouping captures relevant relatedness. The component covariance, especially its one-home Gaussian working model, can be sensitive to phenotype architecture. For mixed ancestry, report within-ancestry fits with support, component counts and group sizes alongside the pooled estimate. A pooled slope can change with ancestry-specific additive variance, ascertainment or tract-detection quality.
 
 Keep participant-level artifacts inside the authorized environment. Staging VCF subsets, sorting haplotype tracts and factoring the sibling-contrast matrix can require substantial local disk and RAM. Measure resource use on a representative subset first. For the exact twelfth component, storage grows quadratically in the number of measured contrasts and factorization time generally grows cubically. Production All of Us accuracy, cohort yields and resource consumption have yet to be measured. [Estimator and output reference](../../docs/rdr.rst)

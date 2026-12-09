@@ -1,5 +1,5 @@
-Genome-wide IBD working standard errors
-=======================================
+Genome-wide IBD working covariance
+==================================
 
 For a quantitative trait, ``snipar-rdr joint12 --ibd-working-se`` adds a model-based standard error for the pooled estimate and, when requested, the origin-weighted estimate. It retains the original score weights and grouped-jackknife calculation. The method takes the observed diploid IBD matrix, including the individual HBD diagonals and the same sibling IBD observations used by the analysis.
 
@@ -38,3 +38,71 @@ Let :math:`A` be the fitted linear combination of score operators. It includes t
 This uses Gaussian fourth moments conditional on the observed genetic design. It incorporates the correlations among the component scores and between the numerator and the measured denominator. It conditions on the fitted working covariance, the estimated combination weights and the local likelihood curvature. With converged component points and pilot Fisher operators, the working SE retains the specified pilot linearization. Genetic nurture, district effects or heterogeneous residual variances can require covariance terms beyond the fitted three. Pedigree-block deletion provides a separate check.
 
 For at most 384 participants the program computes the trace exactly. Larger samples use 128 independent Rademacher probes by default. For each probe :math:`z` it evaluates :math:`(\hat V Bz)^\top B\hat V z`. The probe average is unbiased for the trace at the fitted inputs. The reported numerical SE follows by the delta method for the square root. Increase ``--ibd-se-probes`` for a tighter numerical result or pass zero for a deterministic, blocked exact trace. ``--ibd-se-seed`` sets the reproducible probe stream.
+
+Using the fitted covariance to select the weights
+-------------------------------------------------
+
+Pass ``--ibd-working-weights`` to fit three likelihood components to convergence
+where available (whole sibships, complete trios and sibling contrasts), obtain
+their expected-Fisher score operators at the fitted coefficients, and weight
+these and the available segregation moment estimates jointly. The flag also
+computes a working SE under the fitted covariance for each reported portfolio.
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite --grm diploid.npz \
+       --phenotypes traits.tsv --trait height --covariates age sex \
+       --ibd-working-weights --jackknife-groups 12 --out height_ibd_weights
+
+Write :math:`A_j` for the projected numerator operator of component :math:`j`,
+:math:`A_P=P/n` for the phenotype-variance operator and :math:`d_j` for the
+response of the numerator to one unit of direct additive variance. The pooled
+component slopes have :math:`d_j=1`. The parental-origin scores retain their
+measured, potentially signed responses. At the same pilot heritability
+:math:`h_0` used by the corresponding legacy portfolio, define
+
+.. math::
+
+   B_j=A_j-h_0 d_j A_P,\qquad
+   C_{ij}=2\,\mathrm{tr}(B_i\hat V B_j\hat V)/\widehat V_P^2.
+
+The weights minimize :math:`w^\top C w` subject to :math:`w^\top d=1`.
+The fit uses the full covariance of the scores, including the three likelihoods
+and their overlap with sibling and between-family comparisons. It removes
+directions below a relative eigenvalue cutoff of :math:`10^{-9}` after
+standardizing the covariance to a correlation matrix. The working SE uses
+the combined heritability in place of the pilot. The singleton-duo/trio
+portfolio retains its prespecified reduced set of scores. In a singleton-only
+sample the working family variance is absorbed by the residual. Every
+pedigree-block deletion re-estimates the trait covariance, the likelihood
+components, their kernels, and the weights. The primary jackknife requires
+the same component portfolio in every refit.
+
+The covariance fit is nonnegative covariance regression. A converged likelihood
+coefficient contributes an expected-Fisher score normalized to unit response
+to that coefficient and zero response to its nuisance coefficients. It is
+a local estimating-equation approximation under the component model. The
+Gaussian working SE treats the estimated weights, covariance and kernels as
+fixed. Conditional model efficiency need not translate into lower sampling
+error with a geographically structured trait or finite-sample estimation of
+the nuisance parameters.
+
+The traces involving only :math:`FF^\top` and :math:`I` are exact. For
+efficiency it first projects the IBD matrix onto the span of these two
+kernels using their fixed-effect-residualized trace Gram matrix. For terms
+involving the remaining IBD variation it uses shared Rademacher probes across the
+entire bank, or a blocked coordinate basis for an exact calculation.
+The QC entry ``working_component_diagnostics.ibd_working_weights`` gives the
+fitted covariance, numerical rank, normalization and per-portfolio precision.
+Its ``trace_labels`` and ``trace_gram`` give the unscaled numerator and
+denominator traces :math:`\mathrm{tr}(A_i\hat V A_j\hat V)` used in the fit.
+For probed traces, ``half_probe_h2_difference`` gives the difference in the
+heritability estimate when weights are computed separately on the first and
+second halves. ``numerical_se_mcse`` quantifies simulation error in the
+working SE at the selected weights. Inspect both relative to the accuracy
+required. A poorly resolved direction can produce an indefinite estimated
+score covariance. Increasing ``--ibd-se-probes`` or passing zero refines the
+calculation. Small rosters (at most 384) use exact traces automatically.
+The probe setting controls the joint trace calculation. The component fits
+still require the sibling-contrast eigendecomposition and the complete-trio
+covariance solves, and every jackknife group repeats those operations.

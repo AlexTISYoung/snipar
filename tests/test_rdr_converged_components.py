@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 from scipy import linalg, optimize, sparse
 
-from snipar.rdr_power.converged import BlockREML, fit_trios
+from snipar.rdr_power.converged import BlockREML, fit_trios, trio_score_kernel
 from snipar.rdr_power.sibship import SibshipDesign
 
 
@@ -51,7 +51,35 @@ def test_sibship_likelihood_scores_curvature_and_fixed_effects():
     np.testing.assert_allclose(s,vs,atol=2e-10)
     np.testing.assert_allclose(ai,vi,atol=2e-10)
     np.testing.assert_allclose(model.state(theta,True,curvature=True),vcur,atol=2e-10)
-    fit = model.fit(theta,('a','h','e'))
+    fit = model.fit(theta,('a','h','e'), return_kernel=True)
+    # The singleton exclusions and the globally redundant covariate must
+    # also be reflected in the stored efficient operator.
+    op = fit["kernel"]
+    a = op.matrix.toarray() + op.basis @ op.correction @ op.basis.T
+    estimated = np.array(list(fit["coefficients"].values()))
+    local_v = sum(t*b for t,b in zip(estimated,kernels))
+    p = proj @ np.linalg.solve(local_v, proj.T)
+    response_kernels = [b[:-3,:-3] for b in (k,home,np.eye(n))]
+    pk = np.stack([p @ b for b in response_kernels])
+    gram = np.einsum("aij,bji->ab", pk, pk)
+    expected = np.einsum("a,aij->ij", np.linalg.solve(gram, [1,0,0]), pk) @ p
+    np.testing.assert_allclose(a[:-3,:-3], expected, atol=2e-12)
+    np.testing.assert_allclose(a[-3:], 0, atol=2e-13)
+    np.testing.assert_allclose(a @ x, 0, atol=3e-12)
+    np.testing.assert_allclose([np.sum(a*b) for b in (k,home,np.eye(n))], [1,0,0], atol=4e-12)
+    np.testing.assert_allclose(op.values(y), estimated[0], atol=1e-5)
+    # The observed-Hessian differential reproduces the estimate by scale
+    # equivariance, but its fixed-kernel trace sensitivities generally differ.
+    observed = model.state(estimated/model.scale, True, curvature=True)/model.scale**2
+    row_observed = np.linalg.solve(2*observed, [1,0,0])
+    derivative = np.einsum("a,aij->ij", row_observed, pk) @ p
+    np.testing.assert_allclose(y[:-3] @ derivative @ y[:-3], estimated[0], atol=1e-5)
+    np.testing.assert_allclose([np.sum(derivative*b) for b in response_kernels],
+                               row_observed @ gram, atol=2e-11)
+    assert np.linalg.norm(row_observed @ gram - [1,0,0]) > 1e-3
+    recomputed = model.score_kernel(estimated)
+    np.testing.assert_allclose(recomputed.values(y), op.values(y), atol=5e-12)
+
     alt = optimize.minimize(reference,theta,method='Nelder-Mead',
                             options={'xatol':1e-9,'fatol':1e-10,'maxiter':3000})
     assert alt.success
@@ -70,8 +98,19 @@ def test_trio_reml_alignment_and_covariate_shift():
     kernels = [g[np.ix_(choose,choose)] for g in kernels]
     def fit(v,shuffled=None):
         sf = np.arange(len(ids)) if shuffled is None else shuffled
-        return fit_trios(ids[sf],ids[choose],kernels,x[sf],v[sf],[.4,0,0,.6])
+        return fit_trios(ids[sf],ids[choose],kernels,x[sf],v[sf],[.4,0,0,.6], return_kernel=True)
     one = fit(y)
+    theta = np.fromiter(one["coefficients"].values(),dtype=float)
+    op = one["kernel"]
+    dense = op.matrix.toarray() + op.basis @ op.correction @ op.basis.T
+    independent = trio_score_kernel(choose, kernels, x, theta).matrix.toarray()
+    np.testing.assert_allclose(dense, independent, atol=1e-12)
+    np.testing.assert_allclose(dense @ x, 0, atol=1e-12)
+    np.testing.assert_allclose(op.values(y), theta[0], atol=2e-6)
+    local = dense[np.ix_(choose,choose)]
+    np.testing.assert_allclose([np.sum(local*k) for k in [*kernels,np.eye(len(choose))]],
+                               [1,0,0,0], atol=2e-12)
+
     two = fit(y+6*x[:,1]+9,rng.permutation(n))
     assert one['people']==60 and one['fixed_effect_rank']==2
     np.testing.assert_allclose(list(one['coefficients'].values()),list(two['coefficients'].values()),

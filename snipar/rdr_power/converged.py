@@ -1,12 +1,15 @@
 """Restricted likelihood for whole sibships and complete trios considered separately."""
 import numpy as np
-from scipy import linalg
+from scipy import linalg, sparse
+from .quadratic import Quadratic
 
 
 class BlockREML:
     """Covariance blocks share coefficients and fixed effects across the component's sample."""
 
     def __init__(self, groups, x, y):
+        self.roster_size = len(y)
+        self.rows = [ii for ii, _ in groups]
         valid = np.unique(np.concatenate([ii.ravel() for ii, _ in groups]))
         x = linalg.orth(x[valid])
         self.n, self.rank = x.shape
@@ -22,7 +25,7 @@ class BlockREML:
             rows = np.searchsorted(valid, ids)
             self.blocks.append((kernels, x[rows], y[rows] / np.sqrt(self.scale)))
 
-    def state(self, theta, derivatives, *, curvature=False):
+    def state(self, theta, derivatives, *, curvature=False, return_kernel=False):
         """Minus twice restricted log likelihood, twice the score and average information."""
         precision = np.zeros((self.rank, self.rank))
         rhs = np.zeros(self.rank)
@@ -58,6 +61,7 @@ class BlockREML:
         if curvature:
             trace = np.zeros((count, count))
             fixed_trace = np.zeros((count, self.rank, self.rank))
+            kernel_blocks = []
         whitened = []
         for kernels, lower, x, wx, wy in cached:
             z = wy - wx @ beta
@@ -78,6 +82,8 @@ class BlockREML:
                 trace += np.einsum("agij,bgji->ab", wd, wd)
                 trace -= 2*np.einsum("agip,bgip->ab", du @ fixed_cov, wdu)
                 fixed_trace += np.einsum("gip,agiq->apq", wx, du)
+                if return_kernel:
+                    kernel_blocks.append((kernels, w, wx))
             if len(lower) == 1:
                 wk = linalg.solve_triangular(lower[0], kd[0], lower=True, check_finite=False)[None]
             else:
@@ -93,19 +99,71 @@ class BlockREML:
             fc = fixed_trace @ fixed_cov
             trace += np.einsum("apq,bqp->ab", fc, fc)
             observed = ai - trace/2
-            return (observed + observed.T)/2
+            observed = (observed + observed.T)/2
+            if return_kernel:
+                # trace = 2 times the expected Fisher information.
+                target = np.eye(1, count)[0]
+                weights = linalg.solve((trace + trace.T)/2, target, assume_a="pos")
+                kernel = self._assemble(kernel_blocks, fixed_cov, weights)
+                return observed, kernel
+            return observed
         return nll, score, (ai + ai.T) / 2
 
-    def fit(self, pilot, names):
+    def _assemble(self, blocks, fixed_cov, weights):
+        """Embed P L P on the roster, with L the nuisance-orthogonal combination.
+
+        P = W - U U', where W is block diagonal and U is global. The sparse
+        piece W L W is complemented by two small fixed-effect corrections.
+        """
+        root = linalg.cholesky(fixed_cov, lower=True)
+        rank = self.rank
+        basis = np.zeros((self.roster_size, 2*rank))
+        cross = np.zeros((rank, rank))
+        row, col, values = [], [], []
+        for ids, (kernels, w, wx) in zip(self.rows, blocks):
+            derivative = np.einsum("a,agij->gij", weights, kernels)
+            wl = w @ derivative
+            block = wl @ w
+            block = (block + block.swapaxes(1, 2))/2
+            u = wx @ root
+            basis[ids, :rank] = u
+            basis[ids, rank:] = wl @ u
+            cross += np.einsum("gip,giq->pq", u, derivative @ u)
+            row.append(np.broadcast_to(ids[:, :, None], block.shape).ravel())
+            col.append(np.broadcast_to(ids[:, None, :], block.shape).ravel())
+            values.append(block.ravel())
+        shape = (self.roster_size, self.roster_size)
+        matrix = sparse.csr_matrix((np.concatenate(values),
+                                    (np.concatenate(row), np.concatenate(col))), shape=shape)
+        correction = np.block([[(cross+cross.T)/2, -np.eye(rank)],
+                               [-np.eye(rank), np.zeros((rank, rank))]])
+        return Quadratic(matrix, basis, correction)
+
+    def score_kernel(self, theta):
+        """Fisher-normalized additive score at theta in original phenotype units.
+
+        At a REML root its quadratic equals the fitted additive coefficient.
+        The realized Hessian instead gives the local derivative of the root
+        with respect to phenotype products and need not have unit response.
+        """
+        _, kernel = self.state(np.asarray(theta)/self.scale, True, curvature=True, return_kernel=True)
+        return kernel
+
+    def fit(self, pilot, names, *, return_kernel=False):
         theta = np.asarray(pilot, dtype=float).copy()
+        tolerance = 1e-7 if return_kernel else 2e-5
         for iteration in range(81):
             nll, score, ai = self.state(theta, True)
             if not np.isfinite(ai).all() or np.linalg.cond(ai) > 1e13:
                 raise ValueError(f"Average information is singular for the {names} REML fit")
             step = linalg.cho_solve(linalg.cho_factor(ai, lower=True), score)
             norm = float(np.sqrt(max(0., score @ step / 2)))
-            if norm < 2e-5:
-                observed = self.state(theta, True, curvature=True)
+            if norm < tolerance:
+                observed = self.state(theta, True, curvature=True, return_kernel=return_kernel)
+                extra = {}
+                if return_kernel:
+                    observed, kernel = observed
+                    extra['kernel'] = kernel
                 try:
                     cov = linalg.cho_solve(linalg.cho_factor(observed, lower=True), np.eye(len(theta)))
                 except linalg.LinAlgError as err:
@@ -113,7 +171,7 @@ class BlockREML:
                 return dict(converged=True, conditional_se_a=float(self.scale*np.sqrt(cov[0,0])),
                             coefficients=dict(zip(names, (theta*self.scale).tolist())),
                             people=self.n, fixed_effect_rank=self.rank, iterations=iteration,
-                            scaled_score=norm, minus2loglik_standardized=nll)
+                            scaled_score=norm, minus2loglik_standardized=nll, **extra)
             alpha = 1.
             while alpha >= 1e-8:
                 trial = theta + alpha*step
@@ -130,9 +188,42 @@ class BlockREML:
         raise ValueError(f"Component REML {names} failed to converge (scaled score {norm:.4g})")
 
 
-def fit_trios(ids, trio_ids, kernels, x, y, pilot):
+def fit_trios(ids, trio_ids, kernels, x, y, pilot, *, return_kernel=False):
     # Permute both the response and design into the trio covariance's ID order.
     locate = {sample: j for j, sample in enumerate(ids)}
     rows = np.array([[locate[sample] for sample in trio_ids]])
     design = np.stack([*kernels, np.eye(len(trio_ids))])[:, None]
-    return BlockREML([(rows, design)], x, y).fit(pilot, ("a", "b", "c", "e"))
+    return BlockREML([(rows, design)], x, y).fit(pilot, ("a", "b", "c", "e"), return_kernel=return_kernel)
+
+
+def trio_score_kernel(rows, kernels, x, theta):
+    """Complete-trio efficient quadratic at externally fitted raw coefficients.
+
+    rows maps the ordered trio matrices onto the full roster. The final
+    identity covariance is implicit. This also supports repeated outcomes
+    for which the component fits were computed independently or cached.
+    """
+    from .trio import quadratic_system
+
+    rows = np.asarray(rows, dtype=int).ravel()
+    x = np.asarray(x, dtype=float)
+    if (x.ndim != 2 or len(rows) < 2 or np.any(rows < 0) or np.any(rows >= len(x))
+            or len(np.unique(rows)) != len(rows)):
+        raise ValueError("Expected unique complete-trio rows on the full fixed-effects roster")
+    if len(kernels) != 3 or len(theta) != 4 or any(k.shape != (len(rows), len(rows)) for k in kernels):
+        raise ValueError("Expected R, B and C in trio order and four variance coefficients")
+    fixed = x[rows]
+    intercept_only = (fixed.shape[1] == 1 and fixed[0, 0] != 0
+                      and np.all(fixed == fixed[0, 0]))
+    a, _, _ = quadratic_system([*kernels, np.eye(len(rows))], theta,
+                               direct_kernel=True, fixed=None if intercept_only else fixed)
+    # Sort the local matrix once so that the embedded CSR has sorted indices.
+    order = np.argsort(rows)
+    rows = rows[order]
+    n = len(x)
+    indptr = np.zeros(n+1, dtype=np.int64)
+    indptr[rows+1] = len(rows)
+    np.cumsum(indptr, out=indptr)
+    data = a[np.ix_(order, order)].ravel()
+    indices = np.tile(rows.astype(np.int32), len(rows))
+    return Quadratic(sparse.csr_matrix((data, indices, indptr), shape=(n, n)))
