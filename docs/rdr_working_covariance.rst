@@ -106,3 +106,36 @@ calculation. Small rosters (at most 384) use exact traces automatically.
 The probe setting controls the joint trace calculation. The component fits
 still require the sibling-contrast eigendecomposition and the complete-trio
 covariance solves, and every jackknife group repeats those operations.
+
+Matched gene drops on 9,518 offspring
+-------------------------------------
+
+We retained the same pedigree, districts, phenotype and genotype mask in 32 sex-specific gene drops. Each genome was paired with the same 32 trait panels. For each scenario the two estimators use 1,024 matched outcomes, pooled parental origins and the observed duo–trio first stage. The empirical comparison includes estimation of the working weights from each phenotype. Intervals account for the reuse of genomes and trait panels.
+
+.. list-table:: Sampling precision relative to the default pooled estimator
+   :header-rows: 1
+
+   * - Trait
+     - SD, default
+     - SD, fitted weights
+     - Information gain (95% Monte Carlo interval)
+   * - Additive
+     - 0.1652
+     - 0.1640
+     - +1.44% (+0.55%, +2.34%)
+   * - Regional environment
+     - 0.1320
+     - 0.1323
+     - -0.54% (-3.19%, +2.20%)
+   * - Genetic nurture
+     - 0.0937
+     - 0.0939
+     - -0.43% (-2.41%, +1.59%)
+   * - Environmental null
+     - 0.1799
+     - 0.1785
+     - +1.52% (-0.05%, +3.12%)
+
+Information gain is the variance of the default estimate divided by the variance of the fitted-weight estimate, expressed as a percentage change. In the regional scenario the fitted working 95% interval covered the nominal target on 91.9% of outcomes. The corresponding default coverage was 95.4%. The regional data-generating model includes district covariance beyond the fitted three terms.
+
+Holding the converged score kernels fixed, switching from sibship weights to fitted IBD weights gained 0.39% information for the additive trait (95% Monte Carlo interval -0.06% to +0.85%). The gain from both changes was equivalent to about 130 additional offspring (40 to 220) under the locally estimated information growth for this family mix. We use the default pooled fit as the primary analysis for traits of unknown architecture and the fitted-weight option for a matched sensitivity analysis.
