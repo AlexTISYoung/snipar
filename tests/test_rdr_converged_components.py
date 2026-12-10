@@ -7,6 +7,28 @@ from snipar.rdr_power.converged import BlockREML, fit_trios, trio_score_kernel
 from snipar.rdr_power.sibship import SibshipDesign
 
 
+def test_strict_reml_uses_observed_curvature_near_a_slow_root():
+    class SlowLikelihood(BlockREML):
+        n = 16
+        rank = 1
+        scale = 1.
+
+        def state(self, theta, derivatives, *, curvature=False, return_kernel=False):
+            diff = theta[0] - .5
+            nll = diff**2
+            if curvature:
+                return (np.eye(1), "operator") if return_kernel else np.eye(1)
+            if derivatives:
+                # A poor average-information step contracts by only 1% here.
+                return nll, np.array([-2*diff]), np.array([[200.]])
+            return nll
+
+    model = object.__new__(SlowLikelihood)
+    fit = model.fit([.5003], ("a",), return_kernel=True)
+    assert fit["iterations"] == 81 and fit["scaled_score"] < 1e-7
+    assert fit["coefficients"]["a"] == .5 and fit["kernel"] == "operator"
+
+
 def test_sibship_likelihood_scores_curvature_and_fixed_effects():
     rng = np.random.default_rng(7127)
     homes = [np.arange(2*i, 2*i+2) for i in range(70)]
@@ -103,6 +125,10 @@ def test_trio_reml_alignment_and_covariate_shift():
     theta = np.fromiter(one["coefficients"].values(),dtype=float)
     op = one["kernel"]
     dense = op.matrix.toarray() + op.basis @ op.correction @ op.basis.T
+    accelerated = fit_trios(ids, ids[choose], kernels, x, y, [.4, 0, 0, .6], return_kernel=True, dense=True)
+    np.testing.assert_allclose(accelerated["kernel"].matrix.toarray(), dense, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(list(accelerated["coefficients"].values()), theta, rtol=1e-9, atol=1e-12)
+    np.testing.assert_allclose(accelerated["conditional_se_a"], one["conditional_se_a"], rtol=1e-9)
     independent = trio_score_kernel(choose, kernels, x, theta).matrix.toarray()
     np.testing.assert_allclose(dense, independent, atol=1e-12)
     np.testing.assert_allclose(dense @ x, 0, atol=1e-12)
@@ -156,3 +182,35 @@ def test_joint12_converged_normal_entry_and_grouped_refits(tmp_path):
         estimates = qc['jackknife_h2'][key]
         assert len(estimates)==3
         assert np.isclose(float(run[key]['jackknife_se']),np.std(estimates)*np.sqrt(2))
+
+
+def test_dense_block_scores_for_two_targets_and_trial_factor_reuse():
+    from snipar.rdr_power.dense_reml import DenseBlockREML
+
+    rng = np.random.default_rng(199)
+    n = 90
+    x = np.column_stack((np.ones(n), rng.normal(size=n)))
+    y = rng.normal(size=n)
+    ka, kb = (rng.normal(size=(n, 30)) for _ in range(2))
+    kernels = np.stack([ka @ ka.T/30, kb @ kb.T/30, np.eye(n)])
+    group = [(np.arange(n)[None, :], kernels[:, None])]
+    baseline = BlockREML(group, x, y)
+    fast = DenseBlockREML(group, x, y)
+    theta = np.array([.25,.15,.6])
+    nll = fast.state(theta,False)
+    factor = fast.factor
+    assert fast.state(theta.copy(),False)==nll and fast.factor is factor
+    for a,b in zip(fast.state(theta,True),baseline.state(theta,True),strict=True):
+        np.testing.assert_allclose(a,b,rtol=1e-12,atol=1e-11)
+    np.testing.assert_allclose(fast.state(theta,True,curvature=True),
+                               baseline.state(theta,True,curvature=True),rtol=1e-12,atol=1e-11)
+    for index,operator in enumerate(fast.operators([0,1])):
+        axes = [index,*[j for j in range(3) if j!=index]]
+        ordinary = BlockREML([(group[0][0],kernels[axes,None])],x,y)
+        score = ordinary.score_kernel(theta[axes]*ordinary.scale)
+        expected = score.matrix.toarray()+score.basis @ score.correction @ score.basis.T
+        np.testing.assert_allclose(operator,expected,rtol=1e-10,atol=1e-12)
+        np.testing.assert_allclose(np.einsum("ij,aij->a",operator,kernels),np.eye(3)[index],atol=1e-12)
+    with pytest.raises(np.linalg.LinAlgError):
+        fast.state(-theta,False)
+    assert fast.state(theta,False)==nll

@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from collections import defaultdict
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -127,10 +128,44 @@ def genetic_map(path,chrom):
     points=[(int(r[3]),float(r[2])) for r in lines(path) if r[0]==chrom]
     if len(points)<2:
         raise ValueError(f"need at least two map rows for {chrom} with matching contig spelling")
-    bp,cm=np.array(points).T
+    # NumPy interpolation uses contiguous coordinate vectors.
+    bp,cm=np.array(points, order="F").T
     if np.any(np.diff(bp)<=0) or np.any(np.diff(cm)<0) or not np.isfinite(cm).all() or cm[-1]<=cm[0]:
         raise ValueError("GRCh38 PLINK map needs strictly increasing bp and nondecreasing cM")
     return bp,cm
+
+
+def write_segments(out, rows, chrom, loc, bp, cm):
+    """Map bounded batches of hap-IBD endpoints, preserving the input row order."""
+    emit(out, ["id1", "hap1", "id2", "hap2", "chrom", "start_cm", "end_cm"])
+    rows = iter(rows)
+    written = 0
+    batch_size = 8192
+    while True:
+        batch, endpoints = [], []
+        try:
+            for row in islice(rows, batch_size):
+                if len(row) != 8 or row[4] != chrom or row[1] not in ("1", "2") or row[3] not in ("1", "2"):
+                    raise ValueError("invalid raw hap-IBD row")
+                if row[0] not in loc or row[2] not in loc:
+                    raise ValueError("segment names outside input VCF")
+                left, right = map(int, row[5:7])
+                if left > right or left < bp[0] or right > bp[-1]:
+                    raise ValueError("segment endpoints outside map")
+                batch.append(row)
+                endpoints.extend((left, right))
+        finally:
+            # The streaming converter writes the valid prefix even when the next row fails.
+            if batch:
+                mapped = np.interp(endpoints, bp, cm).reshape(-1, 2)
+                output = [
+                    f"{row[0]}\t{int(row[1])-1}\t{row[2]}\t{int(row[3])-1}\t{chrom}\t{lo:.9f}\t{hi:.9f}\n"
+                    for row, (lo, hi) in zip(batch, mapped) if hi > lo
+                ]
+                out.write("".join(output))
+                written += len(output)
+        if len(batch) < batch_size:
+            return written
 
 
 def origins_from_votes(v0, v1, step, max_dist, threshold, min_anchors):
@@ -308,21 +343,8 @@ def chrom_inputs(args):
                 a,b=np.interp([left,right],bp,cm)
                 if b>a:
                     emit(f,[r[0],args.chrom,f"{a:.9f}",f"{b:.9f}"])
-    nseg=0
     with gzip.open(args.out+".segments.tsv.gz","wt") as f:
-        emit(f,["id1","hap1","id2","hap2","chrom","start_cm","end_cm"])
-        for r in lines(args.ibd):
-            if len(r)!=8 or r[4]!=args.chrom or r[1] not in ("1","2") or r[3] not in ("1","2"):
-                raise ValueError("invalid raw hap-IBD row")
-            if r[0] not in loc or r[2] not in loc:
-                raise ValueError("segment names outside input VCF")
-            a,b=map(int,r[5:7])
-            if a>b or a<bp[0] or b>bp[-1]:
-                raise ValueError("segment endpoints outside map")
-            lo,hi=np.interp([a,b],bp,cm)
-            if hi>lo:
-                emit(f,[r[0],int(r[1])-1,r[2],int(r[3])-1,r[4],f"{lo:.9f}",f"{hi:.9f}"])
-                nseg+=1
+        nseg = write_segments(f, lines(args.ibd), args.chrom, loc, bp, cm)
     with open(args.out+".qc.json","w") as f:
         json.dump(dict(chromosome=args.chrom,markers=nmarker,samples=len(sample),segments=nseg,
                        map_length_cm=sum(b-a for a,b in ranges),origin_edges=len(parents),

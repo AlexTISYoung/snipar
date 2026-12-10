@@ -238,3 +238,41 @@ sparse mode applications, the additional dense contrast product, and the
 two roster matrices. Sparser score sets share a single set of per-mode
 quadratics between both pilots. Both routes evaluate the same traces and
 normalizations. The native IBD-only command retains its existing evaluation.
+
+Converged sibling REML and between-family HE scores
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To use the segment-IBD score from the converged whole-sibship likelihood in a
+joint fit, add ``--ibd-anchor sibling``. Each fit estimates the direct
+variance coefficient among measured siblings and divides it by the adjusted
+phenotype variance on the entire eligible roster. It evaluates the normalized
+sibling score at the fitted coefficients and calibrates its responses to
+the SNP, residual segment-IBD, individual and sibship covariance matrices.
+
+To combine this score with the sibling–duo, duo–duo and duo–trio transmission
+scores, add ``--ibd-anchor sibling_one_parent --ibd-anchor-weights weights.json``.
+Use ``sibling_all_between`` to include all six between-family scores. Supply a
+fixed-weight manifest in the HE/REML format with the observed QR denominator.
+Choose the weights independently of the outcomes being evaluated. The fit
+recalculates the sibling likelihood, the HE denominators and the joint SNP
+equations on every retained pedigree sample.
+
+The output gives the corresponding IBD-only estimate (``ibd_anchor_only``),
+its value on the joint fit's centered IBD scale
+(``ibd_anchor_only_unit_scale``) and paired differences from the joint total.
+The pedigree deletions estimate the uncertainty of both coefficients and their
+sum, including their covariance. Compare precision for common-SNP heritability
+and total heritability separately.
+
+Family-block equations for a single SNP bin
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For SNP-only analyses with one marker bin and measured siblings,
+``--family-block-budget-mib N`` permits an in-memory calculation within a
+process-wide workspace limit. The code uses the block-diagonal structure of
+the sibling and residual equations. Between-family transmission sharing has
+zero entries within each measured sibship. These zeros simplify its working
+covariances with the block-diagonal equations. A low-rank correction accounts
+for fitting the covariates. Each pedigree deletion repeats the calculation
+on its measured roster. The QC field ``equation_evaluation`` records
+``family_blocks`` when this route is used. The default is the disk-backed fit.

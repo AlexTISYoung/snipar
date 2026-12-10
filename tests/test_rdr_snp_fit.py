@@ -141,3 +141,34 @@ def test_snp_only_cli_and_ratio_jackknife(tmp_path):
     opt.common_bins = ["unknown"]
     with pytest.raises(ValueError, match="distinct names"):
         fit.run(opt)
+
+
+def test_budgeted_single_bin_family_blocks(tmp_path, monkeypatch):
+    from snipar import resources
+    monkeypatch.setattr(resources, 'get_memory_budget', lambda: 1024**3)
+    rng = np.random.default_rng(149)
+    families = np.repeat(np.array([f'f{i:02d}' for i in range(24)]), rng.integers(1, 5, 24))
+    n = len(families)
+    x = rng.normal(size=(n, 3))
+    y = x.sum(1) + rng.normal(size=n)
+    chip, deviations = [rng.normal(size=(n, 60)) for _ in range(2)]
+    perm = rng.permutation(n)
+    bins = [('chip', chip[perm] @ chip[perm].T / 60, deviations[perm] @ deviations[perm].T / 60)]
+    excluded = [('f01', 'f08'), ('f08', 'f01'), ('f03', 'outside')]
+    for drop in ([], ['f01', 'f09', 'f15']):
+        keep = np.flatnonzero(~np.isin(families, drop))
+        order = np.argsort(perm)[keep]
+        args = (y[keep], x[keep], families[keep], bins, order, excluded, tmp_path, ['chip'])
+        full, dense = fit.estimate(*args)
+        fast, block = fit.estimate(*args, family_block_budget_bytes=1024**3)
+        assert block['equation_evaluation'] == 'family_blocks'
+        for key in full:
+            np.testing.assert_allclose(fast[key], full[key], rtol=1e-10, atol=1e-10)
+        for key in ('working_gram', 'response', 'numerators', 'vp', 'score_rank', 'score_min_eigenvalue',
+                    'design_condition', 'response_identity_error', 'sibling_pairs', 'excluded_distinct_family_pairs'):
+            np.testing.assert_allclose(block[key], dense[key], rtol=1e-10, atol=1e-10)
+        for key in ('score_names', 'kernel_names', 'zero_score_directions'):
+            assert block[key] == dense[key]
+        fallback, qc = fit.estimate(*args, family_block_budget_bytes=1)
+        assert 'equation_evaluation' not in qc
+        assert fallback == full

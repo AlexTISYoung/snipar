@@ -80,6 +80,12 @@ def test_singleton_parent_scores_and_typed_family_detection(tmp_path):
     assert data["singleton_parent_design"]
     result, qc = estimate(db, data, families, trio, ids, y, np.empty((n,0)),
                           [.4,.1,.5], [.4,0,0,.6], joint12=True)
+    compressed, compressed_qc = estimate(db, data, families, trio, ids, y, np.empty((n,0)),
+                                         [.4,.1,.5], [.4,0,0,.6], joint12=True, compressed_working_gram=True)
+    for name, fitted in result.items():
+        np.testing.assert_allclose(compressed[name]["h2"], fitted["h2"], atol=1e-10)
+        np.testing.assert_allclose(compressed[name]["working_se"], fitted["working_se"], atol=1e-10)
+    assert compressed_qc["working_component_diagnostics"]["working_gram_evaluation"] == "compressed_projection"
     assert qc["joint12_strategy"] == "singleton_duos_and_adjusted_trios"
     for name, expected in [("joint12", {"duo_duo","duo_trio","rdr_fisher"}),
                            ("joint12_four", {"duo_duo","duo_trio","rdr_fisher","trio_rdr"}),
@@ -172,6 +178,24 @@ def test_fixed_and_adaptive_dense_pilot_traces_and_projected_anchor(monkeypatch)
     lam, modes, _ = error_modes(kin, contrast_basis, x - x.mean(axis=0))
     assert module.use_dense_pilot_traces(contrast_basis, modes, scores)
     assert not module.use_dense_pilot_traces(contrast_basis, modes, [scores[1]])
+
+    budget = module.single_pilot_workspace(contrast_basis, modes, scores)
+    modal = fit_contrast(kin, family, residuals, x, scores)
+    with monkeypatch.context() as patched:
+        original = module.dense_contrast_operator
+        calls = []
+        def lifted(*args):
+            calls.append(1)
+            return original(*args)
+        patched.setattr(module, "dense_contrast_operator", lifted)
+        fallback = fit_contrast(kin, family, residuals, x, scores, dense_budget_bytes=budget-1)
+        np.testing.assert_array_equal(fallback["traces"], modal["traces"])
+        assert not calls
+        single = fit_contrast(kin, family, residuals, x, scores, dense_budget_bytes=budget)
+        assert len(calls) == 1
+        np.testing.assert_allclose(single["traces"], modal["traces"], atol=1e-11)
+        np.testing.assert_allclose(single["a"], modal["a"], atol=1e-12)
+        assert "fixed_pilot" not in single
 
     dense = fit_contrast(kin, family, residuals, x, scores, fixed_pilot=(.4, .6))
     dense_fixed = dense["fixed_pilot"]

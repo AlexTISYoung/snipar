@@ -95,6 +95,13 @@ def test_converged_weights_cli_refits_and_preserves_output(tmp_path, origin):
     main([*args,"--converged-components","--out",str(tmp_path/"legacy")],joint12=True)
     qc=json.loads((tmp_path/"weighted.qc.json").read_text())
     old=json.loads((tmp_path/"legacy.qc.json").read_text())
+    if not origin:
+        main([*args,"--ibd-working-weights","--dense-ibd-budget-mib","32",
+              "--out",str(tmp_path/"dense")],joint12=True)
+        dense=json.loads((tmp_path/"dense.qc.json").read_text())
+        assert dense["jackknife_group_sizes"] == qc["jackknife_group_sizes"]
+        for name in qc["jackknife_h2"]:
+            np.testing.assert_allclose(dense["jackknife_h2"][name], qc["jackknife_h2"][name], rtol=1e-8, atol=1e-10)
     for name, value in qc["components"].items():
         # The fitted-kernel variant solves the two local likelihoods to a
         # tighter score tolerance than the legacy point-only option.
@@ -152,3 +159,39 @@ def test_near_redundant_scores_at_null_fit_have_bounded_weights():
     w,h,se,diag = fit_weights(traces,None,np.array([.03,.03000001,-.02]),[0,1,2],0.,np.ones(3),1.)
     assert diag["covariance_rank"] == 2 and np.linalg.norm(w) < 2
     assert abs(w[1]-w[0]) < 1e-6 and se>0
+
+
+def test_dense_bank_preserves_probe_order_and_sparse_fallback(monkeypatch):
+    n = 409
+    rng = np.random.default_rng(805)
+    u = rng.normal(size=(n, 8))
+    kin = sparse.csr_matrix(u @ u.T / 32 + np.eye(n))
+    family = np.arange(n) // 2
+    x = np.column_stack((np.ones(n), rng.normal(size=n)))
+    model = IBDCovariance(kin, family, x)
+    scores = [Quadratic(sparse.diags(rng.normal(size=n) / n, format="csr")) for _ in range(3)]
+    g = gram_terms(scores, family, x)
+    args = model, [.48,.2,.32], scores, g, 35, 87131
+    stock = bank_traces(*args)
+    toarray = sparse.csr_matrix.toarray
+    calls = []
+
+    def converted(matrix, *args, **kwargs):
+        calls.append(matrix.shape)
+        return toarray(matrix, *args, **kwargs)
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", converted)
+    accepted = bank_traces(*args, dense_budget_bytes=2**25)
+    assert (n, n) in calls
+    assert accepted[2] == stock[2]
+    for k in (0, 1):
+        np.testing.assert_allclose(accepted[k], stock[k], rtol=1e-10, atol=1e-14)
+
+    def no_memory(*args, **kwargs):
+        raise MemoryError
+
+    monkeypatch.setattr(sparse.csr_matrix, "toarray", no_memory)
+    for cap in (1, 2**25):
+        again = bank_traces(*args, dense_budget_bytes=cap)
+        np.testing.assert_array_equal(again[0], stock[0])
+        np.testing.assert_array_equal(again[1], stock[1])

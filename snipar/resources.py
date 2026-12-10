@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import os
 from pathlib import Path, PurePosixPath
 import sys
+import threading
 
 import psutil
 
@@ -108,6 +109,33 @@ def get_memory_budget():
         allocated = (node or (per_cpu * available_cpus())) * MIB
         available = min(available, max(0, allocated - psutil.Process().memory_info().rss))
     return available * 3 // 5
+
+
+
+_dense_lock = threading.Lock()
+_reserved_dense_bytes = 0
+
+
+@contextmanager
+def reserve_dense_workspace(requested, limit):
+    """Reserve optional dense bytes across operations and refit threads in this process."""
+    global _reserved_dense_bytes
+    granted = False
+    if 0 < requested <= limit:
+        with _dense_lock:
+            try:
+                headroom = get_memory_budget()
+            except (OSError, ValueError, psutil.Error):
+                headroom = 0
+            if requested <= min(headroom, limit) - _reserved_dense_bytes:
+                _reserved_dense_bytes += requested
+                granted = True
+    try:
+        yield granted
+    finally:
+        if granted:
+            with _dense_lock:
+                _reserved_dense_bytes -= requested
 
 
 def plan_batches(n_items, bytes_per_item, workers=1, batch_size=None, fixed_bytes_per_worker=0,

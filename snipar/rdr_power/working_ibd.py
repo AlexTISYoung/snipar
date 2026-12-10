@@ -1,10 +1,15 @@
 """Fitted genome-wide IBD and shared-sibship covariance for GRDR working SEs."""
 from dataclasses import dataclass
+from threading import Lock
 import numpy as np
 from scipy import optimize, sparse
 from scipy.sparse.linalg import eigsh
 
 from .quadratic import Quadratic, inner_views
+
+
+# Some supported SciPy/ARPACK builds share a process-wide Arnoldi workspace.
+_arpack_lock = Lock()
 
 
 class IBDCovariance:
@@ -74,7 +79,8 @@ class IBDCovariance:
             lower = np.linalg.eigvalsh(v.toarray())[0]
         else:
             start=np.random.default_rng(2701).normal(size=self.n)
-            lower=eigsh(v,k=1,which="SA",return_eigenvectors=False,tol=1e-6,v0=start)[0]
+            with _arpack_lock:
+                lower=eigsh(v,k=1,which="SA",return_eigenvectors=False,tol=1e-6,v0=start)[0]
         if lower < -1e-7*max(np.abs(v.diagonal()).mean(),1e-12):
             raise ValueError("Fitted working covariance is indefinite; check the observed diploid IBD matrix")
 

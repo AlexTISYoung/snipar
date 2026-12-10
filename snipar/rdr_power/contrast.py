@@ -101,6 +101,18 @@ def use_dense_pilot_traces(contrasts, modes, scores, combinations=None):
     return 4 * nonzeros * n_modes >= n_contrasts**2 * n_modes + 2 * n_people**2
 
 
+def single_pilot_workspace(contrasts, modes, scores):
+    """Conservative extra bytes to lift one fitted slope and scan its score bank."""
+    k, n = contrasts.shape
+    width = min(192, n)
+    rank = max((s.basis.shape[1] for s in scores if s.basis is not None), default=0)
+    # Spectral core, transpose temporaries, roster operator, CSR/COO scan stripe,
+    # and the largest low-rank correction. Existing bank and modes are excluded.
+    elements = k * modes.shape[1] + k*k + 2*n*k + n*n
+    elements += 8*width*n + 2*n*rank + 2*rank*rank
+    return 8 * elements
+
+
 def dense_contrast_operator(contrasts, modes, weights):
     """Lift the spectral slope into measured-offspring coordinates."""
     core = (modes * weights) @ modes.T
@@ -134,7 +146,7 @@ def dense_contrast_traces(operator, scores, combinations=None, *, stripe=192):
 
 
 def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False,
-                 fixed_pilot=None):
+                 fixed_pilot=None, dense_budget_bytes=0):
     """Return additive variance and local cross traces with each old quadratic."""
     t = sibling_basis(family)
     if t.shape[0] < 2:
@@ -156,13 +168,23 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
     # Averaged Fisher linearization at the REML solution. The normalization
     # gives c'1=0 and c'lambda=1. The modes annihilate X and home indicators.
     dense_pilots = fixed_pilot is not None and use_dense_pilot_traces(t, basis, scores, combinations)
+    cross = None
     if dense_pilots:
         # Release this pilot's roster matrix before allocating the fixed one.
         cross = dense_contrast_traces(dense_contrast_operator(t, basis, c), scores, combinations)
-    elif accelerated or combinations is not None or fixed_pilot is not None:
+    elif (fixed_pilot is None and dense_budget_bytes > 0
+          and use_dense_pilot_traces(t, basis, scores, combinations)):
+        from snipar.resources import reserve_dense_workspace
+        with reserve_dense_workspace(single_pilot_workspace(t, basis, scores), dense_budget_bytes) as granted:
+            if granted:
+                try:
+                    cross = dense_contrast_traces(dense_contrast_operator(t, basis, c), scores, combinations)
+                except MemoryError:
+                    pass
+    if cross is None and (accelerated or combinations is not None or fixed_pilot is not None):
         mode_scores = mode_quadratics(t, basis, scores, combinations)
         cross = mode_scores @ c
-    else:
+    elif cross is None:
         # Keep the original evaluation and accumulation order for pooled-only fits.
         cross = np.zeros(len(scores))
         for start in range(0, len(c), 128):

@@ -41,3 +41,20 @@ def test_spawn_environment_restored(monkeypatch):
         assert resources.os.environ['MKL_NUM_THREADS'] == '2'
     assert resources.os.environ['OPENBLAS_NUM_THREADS'] == '8'
     assert 'MKL_NUM_THREADS' not in resources.os.environ
+
+
+def test_dense_workspaces_share_one_limit_across_threads(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setattr(resources, "get_memory_budget", lambda: 200)
+    def probe():
+        with resources.reserve_dense_workspace(81, 100) as acquired:
+            return acquired
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with resources.reserve_dense_workspace(20, 100) as first:
+            assert first and not pool.submit(probe).result()
+            with resources.reserve_dense_workspace(80, 100) as second:
+                assert second
+        assert pool.submit(probe).result()
+    with resources.reserve_dense_workspace(201, 300) as beyond_headroom:
+        assert not beyond_headroom

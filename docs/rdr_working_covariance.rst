@@ -54,6 +54,14 @@ computes a working SE under the fitted covariance for each reported portfolio.
        --phenotypes traits.tsv --trait height --covariates age sex \
        --ibd-working-weights --jackknife-groups 12 --out height_ibd_weights
 
+Genome-wide IBD matrices can contain many nonzero entries. On these inputs,
+``--dense-ibd-budget-mib M`` allows dense matrix multiplication for eligible
+score traces and a single fitted sibling-contrast operator. Set ``M`` to the
+MiB available for these additional arrays. Refit threads in the same process
+share this allowance. The default is zero. If the allowance or available
+memory is insufficient, the analysis uses the original calculation. Both paths
+use the requested trace probes, seed and pedigree deletions.
+
 Write :math:`A_j` for the projected numerator operator of component :math:`j`,
 :math:`A_P=P/n` for the phenotype-variance operator and :math:`d_j` for the
 response of the numerator to one unit of direct additive variance. The pooled
@@ -107,6 +115,72 @@ The probe setting controls the joint trace calculation. The component fits
 still require the sibling-contrast eigendecomposition and the complete-trio
 covariance solves, and every jackknife group repeats those operations.
 
+Named HE and converged REML comparisons
+---------------------------------------
+
+With observational IBD supplied through ``--grm``, add
+``--ibd-working-weights --he-reml-comparisons`` to ``snipar-rdr joint12``
+to report the following methods in addition to the joint estimator. For example, a fitted analysis can also use up to two
+concurrent pedigree deletions and a shared 512 MiB allowance for dense traces::
+
+    snipar-rdr joint12 --design design.sqlite --grm observed-grm.npz \
+        --phenotypes traits.tsv --trait height --covariates age sex \
+        --ibd-working-weights --he-reml-comparisons --jackknife-groups 12 \
+        --jackknife-workers 2 --dense-ibd-budget-mib 512 --out height_he
+
+Each deletion recomputes its own scores and weights. The optional extra-array
+allowance is shared across the worker threads. A refit uses its original
+trace calculation whenever another refit holds the available allowance.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Method suffix
+     - Components
+   * - ``sibling``, ``sibling_trio``
+     - Converged whole-sibship REML alone or combined with converged complete-trio REML.
+   * - ``sibling_one_parent``, ``sibling_trio_one_parent``
+     - The corresponding REML components plus separate sib–duo, duo–duo and duo–trio transmission HE scores.
+   * - ``sibling_all_between``, ``sibling_trio_all_between``
+     - The corresponding REML components plus all six between-family transmission HE scores.
+
+The estimate table prefixes these names with ``he_reml_``. Each row uses the
+same eligible phenotype variance and covariates as the main joint estimator.
+The direct between-family scores use their observed genetic first stages, with
+the duo–trio denominator chosen by ``--duo-trio-denominator``. The fit reuses
+the component estimates, influence kernels at the REML optima and joint traces
+computed for the full score bank. The signed working weights minimize the
+subset's estimated variance at the same within-sibling pilot. The working SE
+accounts for the shared phenotype variance and is evaluated at the resulting
+estimate. Every family-block deletion recomputes the components, common
+denominator, working covariance and working weights on the retained roster.
+
+Use ``--he-reml-fixed-weights FILE`` with ``--ibd-working-weights`` to add
+comparisons with externally supplied weights (suffix ``_fixed``). For example,
+a JSON file for just the three one-parent channels and whole-sibship REML is::
+
+   {"denominator":"qr","weights":{"sibling_one_parent":{
+     "sibling_reml":0.85,"sib_duo":0.10,"duo_duo":0.07,"duo_trio":-0.02}}}
+
+Supply every component of each chosen method exactly once. The complete-trio
+component is ``trio_reml``. The other between-family channels are
+``sib_sib``, ``sib_trio`` and ``trio_trio``. Coefficients must be finite
+and sum to one within an absolute tolerance of 1e-12. The declared denominator
+(``qr`` or ``q2``) must match the fit. The full roster and each deletion use
+the submitted coefficients. Prespecify these weights using independent
+information when that independence is part of the analysis design. The grouped
+SE treats submitted coefficients as fixed.
+
+The QC entry ``working_component_diagnostics.he_reml_comparisons`` records the
+submitted manifest SHA-256 and weights, working diagnostics and the weights
+from each deletion. Native QC names the converged sibling and trio components
+``sibship_fisher`` and ``rdr_fisher``. A named method requires all its scores,
+including any declared zero-weight component. The QC entry records missing
+scores or numerical failures on the full fit. If an otherwise successful
+deletion lacks a named comparison, its weight and estimate are null at that
+group and the corresponding grouped SE and interval are blank. The primary
+joint fit retains its own coverage checks.
+
 Matched gene drops on 9,518 offspring
 -------------------------------------
 
@@ -139,3 +213,29 @@ We retained the same pedigree, districts, phenotype and genotype mask in 32 sex-
 Information gain is the variance of the default estimate divided by the variance of the fitted-weight estimate, expressed as a percentage change. In the regional scenario the fitted working 95% interval covered the nominal target on 91.9% of outcomes. The corresponding default coverage was 95.4%. The regional data-generating model includes district covariance beyond the fitted three terms.
 
 Holding the converged score kernels fixed, switching from sibship weights to fitted IBD weights gained 0.39% information for the additive trait (95% Monte Carlo interval -0.06% to +0.85%). The gain from both changes was equivalent to about 130 additional offspring (40 to 220) under the locally estimated information growth for this family mix. We use the default pooled fit as the primary analysis for traits of unknown architecture and the fitted-weight option for a matched sensitivity analysis.
+
+Fixed-effect projection of the pooled score covariance
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a large pedigree, ``joint12 --compressed-working-gram`` computes the
+three pooled working covariance matrices using the thin fixed-effect basis.
+The calculation applies each raw score to that basis and to its sibship
+sums, then accounts for the fitted fixed effects in the small resulting
+matrices. It includes the phenotype variance in each covariance matrix.
+Each pedigree deletion gets its own basis, scores and covariances.
+The same option on ``snp-fit`` applies to the native IBD score in a joint
+SNP and segment-IBD fit. Both calculations use the original score definitions.
+
+Reusing an IBD covariance check across pedigree deletions
+--------------------------------------------------------
+
+For a fitted covariance or its working standard error, add
+``--ibd-psd-budget-mib M`` to ``joint12`` to allocate up to ``M`` MiB for one
+dense Cholesky array. The command attempts to certify a lower eigenvalue
+bound on the measured offspring's observed IBD matrix. A positive bound
+also covers each principal submatrix when pedigrees are deleted. The IBD,
+sibship and residual covariance coefficients must all be nonnegative
+for the certificate to cover their sum. QC records the successful bound
+and roster size or the use of the original spectral check. The default
+budget of zero retains the existing validation. Sparse matrix storage and
+the rest of the statistical fit require additional memory.

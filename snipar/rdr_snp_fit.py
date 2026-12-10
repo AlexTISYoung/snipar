@@ -170,7 +170,7 @@ def fixed_effects(y, x):
 
 
 def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=None,
-             between_only=False):
+             between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None):
     """Fit a single measured roster. Source SNP matrices are indexed by order.
 
     family, y, x and optional (K_IBD, A_IBD) are in *measured* order. Each bin
@@ -180,6 +180,21 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
     n = len(y)
     if len(order) != n or len(family) != n or len(x) != n:
         raise ValueError("Inconsistent roster")
+    if ibd_anchor_h2 is not None and (ibd is None or not np.isfinite(ibd_anchor_h2)):
+        raise ValueError("A converged IBD point requires an IBD score and a finite estimate")
+    if family_block_budget_bytes < 0:
+        raise ValueError("Family-block memory budget must be nonnegative")
+    if family_block_budget_bytes and ibd is None and not between_only and len(bins) == 1:
+        from .resources import reserve_dense_workspace
+        from . import rdr_snp_blocks
+        _, sizes = np.unique(family, return_counts=True)
+        required = rdr_snp_blocks.workspace_bytes(n, np.asarray(x).shape[1], sizes)
+        with reserve_dense_workspace(required, family_block_budget_bytes) as granted:
+            if granted and len(sizes) < n:
+                try:
+                    return rdr_snp_blocks.estimate(y, x, family, bins[0], order, excluded, common_bins)
+                except (MemoryError, ArithmeticError):
+                    pass  # The original equations remain available, including rank-deficient designs.
     sort = np.argsort(family, kind="stable")
     family = np.asarray(family)[sort]
     u, residual, vp = fixed_effects(np.asarray(y)[sort], np.asarray(x)[sort])
@@ -224,6 +239,10 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
             a = household_score(layout, household=(kind == "sibship"))
         project(a, u)
         numerators[i] = residual @ (a @ residual)
+        if kind == "ibd_anchor" and ibd_anchor_h2 is not None:
+            if not np.isclose(numerators[i] / vp, ibd_anchor_h2, atol=2e-5, rtol=2e-5):
+                raise ValueError("The IBD influence and supplied converged estimate disagree")
+            numerators[i] = ibd_anchor_h2 * vp
         response[i, :len(raw)] = np.array([dotmat(a, k) for k in raw]) / scales
         response[i, len(raw)] = np.trace(a)
         if siblings:
@@ -347,14 +366,24 @@ def run(args):
     measured = np.flatnonzero(np.isfinite(yy) & np.isfinite(xx).all(axis=1))
     if len(measured) == 0:
         raise ValueError("No eligible complete phenotype/covariate records")
+    block_budget = getattr(args, "family_block_budget_mib", 0)
+    if block_budget < 0:
+        raise ValueError("--family-block-budget-mib must be nonnegative")
     requested = args.jackknife_groups
     if requested < 3 or requested > len(set(blocks[measured])):
         raise ValueError("--jackknife-groups must be between 3 and the number of measured pedigree blocks")
     groups = jackknife_groups(blocks[measured], requested)
     provider = None
+    anchor_name = getattr(args, "ibd_anchor", "joint12")
+    weights_path = getattr(args, "ibd_anchor_weights", None)
+    if args.design is None and (anchor_name != "joint12" or weights_path is not None):
+        raise ValueError("Choosing an IBD anchor requires --design and --grm")
     if args.design is not None:
         from .rdr_snp_ibd import IBDAnchor
-        provider = IBDAnchor(args.design, args.grm)
+        options = {"compressed_working_gram": True} if getattr(args, "compressed_working_gram", False) else {}
+        if anchor_name != "joint12" or weights_path is not None:
+            options.update(anchor=anchor_name, weights_path=weights_path)
+        provider = IBDAnchor(args.design, args.grm, **options)
         provider.validate_roster(ids[measured], families[measured], blocks[measured])
     fit_rows, qc_rows = [], []
     for g in range(-1, requested):
@@ -366,18 +395,23 @@ def run(args):
                 k_ibd, anchor, native = provider.for_roster(ids[take], yy[take], xx[take], families[take])
                 ibd = (k_ibd, anchor)
             with tempfile.TemporaryDirectory(dir=args.work_dir, prefix="snipar-snp-fit-") as temp:
+                options = {"family_block_budget_bytes": block_budget * 1024**2} if block_budget else {}
+                if native is not None and anchor_name != "joint12":
+                    options["ibd_anchor_h2"] = native["h2"]
                 h, qc = estimate(yy[take], xx[take], families[take], bins, take, exclusions,
-                                 Path(temp), common, ibd, args.between_only)
+                                 Path(temp), common, ibd, args.between_only,
+                                 **options)
         except (ValueError, ArithmeticError) as exc:
             raise ValueError(f"{label} fit: {exc}") from exc
         if native is not None:
-            h["ibd_grdr"] = float(native["h2"])
-            h["total_minus_ibd_grdr"] = h["total"] - h["ibd_grdr"]
-            h["ibd_grdr_unit_scale"] = h["ibd_grdr"] * qc["scales"]["residual_ibd"]
-            h["total_minus_ibd_grdr_unit_scale"] = h["total"] - h["ibd_grdr_unit_scale"]
-            qc["native_ibd_grdr"] = {k: native[k] for k in
-                                     ("h2", "se", "label", "components", "fixed_weights",
-                                      "native_weights", "strategy") if k in native}
+            reference = "ibd_grdr" if anchor_name == "joint12" else "ibd_anchor_only"
+            h[reference] = float(native["h2"])
+            h["total_minus_" + reference] = h["total"] - h[reference]
+            h[reference + "_unit_scale"] = h[reference] * qc["scales"]["residual_ibd"]
+            h["total_minus_" + reference + "_unit_scale"] = h["total"] - h[reference + "_unit_scale"]
+            qc["native_" + reference] = {k: native[k] for k in
+                                         ("h2", "se", "label", "components", "fixed_weights",
+                                          "native_weights", "strategy", "weights_sha256") if k in native}
             del k_ibd, anchor, ibd
         qc_rows.append(dict(replicate=label, **qc))
         fit_rows.append(h)
@@ -416,6 +450,14 @@ def add_arguments(parser):
     parser.add_argument("--grm", type=Path, help="Native reml-grm IBD archive matching --design")
     parser.add_argument("--jackknife-groups", type=int, default=12)
     parser.add_argument("--between-only", action="store_true", help="Omit within-sibship SNP scores")
+    parser.add_argument("--ibd-anchor", choices=("joint12", "sibling", "sibling_one_parent", "sibling_all_between"),
+                        default="joint12", help="IBD score used in a joint SNP and segment-IBD fit")
+    parser.add_argument("--ibd-anchor-weights", type=Path,
+                        help="Frozen HE/REML comparison weights (observed QR first stage)")
+    parser.add_argument("--compressed-working-gram", action="store_true",
+                        help="Use low-rank fixed-effect corrections for the native IBD score covariance in a joint fit")
+    parser.add_argument("--family-block-budget-mib", type=int, default=0,
+                        help="Optional workspace for exact family-block SNP-only equations (MiB)")
     parser.add_argument("--work-dir", type=Path, help="Directory for temporary dense kernel and score files")
     parser.add_argument("--out", type=Path, required=True, help="Output prefix")
 

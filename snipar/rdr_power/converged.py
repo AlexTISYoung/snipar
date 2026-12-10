@@ -152,7 +152,7 @@ class BlockREML:
     def fit(self, pilot, names, *, return_kernel=False):
         theta = np.asarray(pilot, dtype=float).copy()
         tolerance = 1e-7 if return_kernel else 2e-5
-        for iteration in range(81):
+        for iteration in range(86 if return_kernel else 81):
             nll, score, ai = self.state(theta, True)
             if not np.isfinite(ai).all() or np.linalg.cond(ai) > 1e13:
                 raise ValueError(f"Average information is singular for the {names} REML fit")
@@ -172,6 +172,16 @@ class BlockREML:
                             coefficients=dict(zip(names, (theta*self.scale).tolist())),
                             people=self.n, fixed_effect_rank=self.rank, iterations=iteration,
                             scaled_score=norm, minus2loglik_standardized=nll, **extra)
+            if return_kernel and iteration >= 80:
+                # Near a stationary point, average-information iterations can
+                # contract slowly when observed and expected curvature differ.
+                if norm >= 1e-4:
+                    break
+                try:
+                    observed = self.state(theta, True, curvature=True)
+                    step = linalg.cho_solve(linalg.cho_factor(2*observed, lower=True), score)
+                except linalg.LinAlgError:
+                    break
             alpha = 1.
             while alpha >= 1e-8:
                 trial = theta + alpha*step
@@ -188,12 +198,16 @@ class BlockREML:
         raise ValueError(f"Component REML {names} failed to converge (scaled score {norm:.4g})")
 
 
-def fit_trios(ids, trio_ids, kernels, x, y, pilot, *, return_kernel=False):
+def fit_trios(ids, trio_ids, kernels, x, y, pilot, *, return_kernel=False, dense=False):
     # Permute both the response and design into the trio covariance's ID order.
     locate = {sample: j for j, sample in enumerate(ids)}
     rows = np.array([[locate[sample] for sample in trio_ids]])
     design = np.stack([*kernels, np.eye(len(trio_ids))])[:, None]
-    return BlockREML([(rows, design)], x, y).fit(pilot, ("a", "b", "c", "e"), return_kernel=return_kernel)
+    model = BlockREML
+    if dense:
+        from .dense_reml import DenseBlockREML
+        model = DenseBlockREML
+    return model([(rows, design)], x, y).fit(pilot, ("a", "b", "c", "e"), return_kernel=return_kernel)
 
 
 def trio_score_kernel(rows, kernels, x, theta):

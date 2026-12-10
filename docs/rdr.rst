@@ -171,6 +171,34 @@ relevant to the study. ``--jackknife-groups 0`` is useful for a point-estimation
 pilot. A requested joint12 interval requires at least three available groups
 and a successful fit in every deletion.
 
+Use ``--save-jackknife-components`` to retain the component estimates, fitted
+weights, measured roster size and adjusted phenotype variance for every
+deletion in the QC JSON. Each entry in ``jackknife_component_fits`` identifies
+its group. Failed fits record the error at that group. The assignment digest
+identifies the partition of the measured offspring. These values permit
+paired uncertainty calculations for independently specified combinations
+without repeating the likelihood fits. Weights learned from the phenotype
+must themselves be refitted when estimating their sampling uncertainty.
+
+Use ``--jackknife-workers N`` to request up to N concurrent delete-group fits
+(default 1). Each fit shares the loaded design and uses its own phenotype
+roster and likelihood workspace. The worker count is capped by available
+CPUs, native numerical-library thread counts, available memory and the peak
+memory observed through the full fit. Set ``--jackknife-memory-gib G`` to
+give this process a smaller memory allowance when several analyses share a
+host. The program uses one worker if it cannot measure capacity.
+
+On a long run, ``--fit-checkpoints DIR`` saves the full fit and each completed
+pedigree deletion as soon as it finishes. Run the same command again after an
+interruption to calculate the missing fits and assemble the usual estimates
+and QC files. The checkpoint directory can serve several traits. The program
+hashes each input file, analysis settings and RDR sources at startup and
+records the Python, NumPy and SciPy versions. A different input digest,
+fitting option, source digest or recorded version selects fresh checkpoints. Changing
+the number of workers, output prefix or component-export setting permits
+reuse. Keep the directory alongside the study results under the same access
+restrictions. The files include the fitted component results and QC.
+
 The sibling eigendecomposition requires quadratic storage and generally cubic
 time in the number of measured sibling contrasts. Repeated deletions incur
 additional eigendecompositions. Pilot the design and a complete fit on a
@@ -221,6 +249,20 @@ and is on the direct variance scale. Old component keys
 ``sibship_fisher`` and ``rdr_fisher`` identify the two replacements throughout
 the output. ``one_step_h2_at_same_weights`` reports the original combination
 using the same weights.
+
+For a dense complete-trio fit, add ``--dense-trio-reml`` to
+``--converged-components`` or ``--ibd-working-weights``. The fit reuses the
+accepted Cholesky factor for the next REML score evaluation. At convergence
+it shares a single projected precision matrix and Fisher information matrix
+across the requested genetic score operators. The fitted likelihood,
+convergence criterion and eligible phenotype roster are the same for both
+implementations. Peak memory includes dense matrices on the measured
+complete-trio sample.
+
+Strict REML fits for covariance weighting can use observed-information
+updates near a stationary point if the average-information iterations reach
+their limit. These updates require positive observed curvature and pass the
+same likelihood line search. The final score tolerance is the same.
 
 When used alone, ``--converged-components`` keeps the pilot quadratic
 kernels for weighting and analytic standard errors. For fitted genome-wide IBD

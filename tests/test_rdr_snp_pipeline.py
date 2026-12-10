@@ -133,3 +133,58 @@ def test_fixed_ibd_operator_on_reduced_designs(tmp_path):
             assert set(info["components"]) == {"within", "within_sum", "sib_sib", "sibship_fisher", "contrast_reml"}
         else:
             assert info["components"] == ["rdr_fisher"]
+
+
+def test_sibling_he_ibd_anchor_and_matched_reference(tmp_path):
+    from types import SimpleNamespace
+
+    from test_rdr import check
+    from snipar import rdr
+    from snipar.rdr_power import cli
+    from snipar.rdr_power.converged import BlockREML
+    from snipar.rdr_power.sibship import SibshipDesign
+    from snipar.rdr_snp_fit import load_bundle
+
+    check(tmp_path)
+    simulate_panel(tmp_path)
+    hbd = tmp_path / "empty-hbd"
+    hbd.write_text("id\tchrom\tstart_cm\tend_cm\n")
+    grm, bundle = tmp_path / "kin.npz", tmp_path / "chip"
+    build(tmp_path / "gen", tmp_path / "seg", tmp_path / "mask", hbd, grm)
+    main(["snp-grm", "--vcf", str(tmp_path / "chip.vcf"), "--pedigree", str(tmp_path / "ped"),
+          "--origins", str(tmp_path / "orig.bp"), "--out", str(bundle)])
+    weights = dict(sibling_reml=.85, sib_duo=.05, duo_duo=.07, duo_trio=.03)
+    manifest = tmp_path / "weights.json"
+    manifest.write_text(json.dumps(dict(denominator="qr", weights={"sibling_one_parent": weights})))
+
+    db = tmp_path / "out"
+    data, _ = cli.read_edges(db, rdr.load_design(db, memory=False))
+    _, roster, _, blocks, _ = load_bundle(bundle)
+    y, x = rdr.phenotypes(SimpleNamespace(ids=roster), tmp_path / "ph", "y", ["age"])
+    measured = np.flatnonzero(np.isfinite(y) & np.isfinite(x).all(axis=1))
+    group = cli.jackknife_groups(blocks[measured], 3)
+    for kind, mix in [("sibling", {"sibling_reml": 1.}), ("sibling_one_parent", weights)]:
+        args = ["snp-fit", "--matrices", str(bundle), "--common-bins", "common",
+                "--design", str(db), "--grm", str(grm), "--phenotypes", str(tmp_path / "ph"),
+                "--trait", "y", "--covariates", "age", "--jackknife-groups", "3",
+                "--ibd-anchor", kind, "--out", str(tmp_path / kind)]
+        if kind == "sibling_one_parent":
+            args += ["--ibd-anchor-weights", str(manifest)]
+        main(args)
+        records = rows(tmp_path / (kind + ".jackknife.tsv"))
+        assert len(records) == 4
+        for row in records:
+            label = row["replicate"]
+            take = measured if label == "full" else measured[group != int(label)]
+            ids = roster[take]
+            fixed = np.column_stack((np.ones(len(take)), x[take]))
+            e = y[take] - fixed @ np.linalg.lstsq(fixed, y[take], rcond=None)[0]
+            vp = e @ e / len(e)
+            groups = SibshipDesign.from_sqlite(db, ids).groups
+            root = BlockREML(groups, fixed, y[take]).fit((.4, .1, .5), ("a", "h", "e"), return_kernel=True)
+            h = mix["sibling_reml"] * root["coefficients"]["a"] / vp
+            bank, *_ = cli.bank(data, None, ids, strict=False)
+            h += sum(w * bank[cli.BASIC.index(k)].values(e) / vp for k, w in mix.items() if k != "sibling_reml")
+            np.testing.assert_allclose(float(row["ibd_anchor_only"]), h, atol=2e-8)
+            np.testing.assert_allclose(float(row["total"]), float(row["common_snp"]) + float(row["residual_ibd"]))
+            assert "ibd_grdr" not in row
