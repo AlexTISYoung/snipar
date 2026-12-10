@@ -1,7 +1,7 @@
 Genome-wide IBD working covariance
 ==================================
 
-For a quantitative trait, ``snipar-rdr joint12 --ibd-working-se`` adds a model-based standard error for the pooled estimate and, when requested, the origin-weighted estimate. It retains the original score weights and grouped-jackknife calculation. The method takes the observed diploid IBD matrix, including the individual HBD diagonals and the same sibling IBD observations used by the analysis.
+For a quantitative trait, ``snipar-rdr joint12 --ibd-working-se`` adds a fitted-IBD standard error for the pooled estimate and, when requested, the origin-weighted estimate. It retains the original score weights and standard working interval. Request ``--jackknife-groups N`` to add a grouped sensitivity analysis. The method takes the observed diploid IBD matrix, including the individual HBD diagonals and the same sibling IBD observations used by the analysis.
 
 .. code-block:: bash
 

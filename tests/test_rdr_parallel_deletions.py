@@ -1,3 +1,4 @@
+import csv
 import json
 import threading
 import time
@@ -6,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 from scipy import sparse
+from scipy.stats import norm, t
 
 from snipar.rdr_power import cli, deletions, working_ibd
 
@@ -25,6 +27,36 @@ def fixture(tmp_path_factory):
          "--origin-policy", "fallback", "--origin-resolved", "--out", str(root/"origin.sqlite")])
     return ["--design", str(root/"origin.sqlite"), "--grm", str(root/"grm.npz"),
             "--phenotypes", str(root/"ph"), "--covariates", "age", "--jackknife-groups", "3"]
+
+
+def test_working_interval_default_and_explicit_jackknife(fixture, tmp_path, monkeypatch):
+    real = cli.estimate
+    calls = []
+
+    def count(*args, **kwargs):
+        calls.append(len(args[4]))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, 'estimate', count)
+
+    def fit(name, options):
+        prefix = tmp_path/name
+        cli.main([*options, '--out', str(prefix)], joint12=True)
+        with prefix.with_suffix('.estimates.tsv').open() as stream:
+            return next(row for row in csv.DictReader(stream, delimiter='\t') if row['method'] == 'joint12')
+
+    primary = fit('primary', fixture[:-2])
+    assert len(calls) == 1 and primary['jackknife_se'] == ''
+    assert primary['interval_method'] == 'working' and primary['interval_se'] == primary['working_se']
+    h2 = float(primary['h2'])
+    assert float(primary['upper_95'])-h2 == pytest.approx(norm.ppf(.975)*float(primary['working_se']))
+    both = fit('sensitivity', fixture)
+    assert len(calls) == 5 and both['jackknife_se']
+    assert both['lower_95'] == primary['lower_95']
+    grouped = fit('grouped', [*fixture, '--interval-se', 'jackknife'])
+    assert grouped['h2'] == primary['h2']
+    assert grouped['interval_method'] == 'jackknife' and grouped['interval_se'] == grouped['jackknife_se']
+    assert h2-float(grouped['lower_95']) == pytest.approx(t.ppf(.975, 2)*float(grouped['jackknife_se']))
 
 
 @pytest.mark.parametrize("extra", [[], ["--origin-resolved", "--ibd-working-weights", "--ibd-se-probes", "16"]])

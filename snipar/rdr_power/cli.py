@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 from scipy.linalg import LinAlgError
-from scipy.stats import t as tdist
+from scipy.stats import norm, t as tdist
 
 from snipar.rdr import load_design, phenotypes
 from .bank import BASIC, bank, embedded_kernel, gls_mean_kernel, origin_bank, pooled_origin_combinations
@@ -439,6 +439,8 @@ def main(argv=None, joint12=False):
                             'on the full roster and every deletion. Requires --ibd-working-weights.')
         p.add_argument('--ibd-working-se', action='store_true',
                        help='Also report model-based SEs from fitted genome-wide diploid IBD, shared sibship and residual covariance.')
+        p.add_argument('--interval-se', choices=('working', 'jackknife'), default='working',
+                       help='SE for the reported interval (default: working). Request jackknife intervals with at least three groups.')
         p.add_argument('--compressed-working-gram', action='store_true',
                        help='Compute the exact pooled score covariance using low-rank fixed-effect corrections.')
         p.add_argument('--dense-ibd-budget-mib', type=int, default=0,
@@ -459,7 +461,9 @@ def main(argv=None, joint12=False):
     p.add_argument('--sib-working',nargs=3,type=float,default=[.4,.1,.5],metavar=('A','HOME','E'))
     p.add_argument('--rdr-working',nargs=4,type=float,default=[.4,0,0,.6],metavar=('R','B','C','I'))
     p.add_argument('--trio-grms',type=Path,help='Observed complete-trio kernels for a previous design cache')
-    p.add_argument('--jackknife-groups',type=int,default=12,help='Number of balanced groups of dependence blocks; 0 for point estimate and working-model SE only')
+    p.add_argument('--jackknife-groups', type=int,
+                   help='Balanced groups of dependence blocks (default: 0 for joint12 working intervals, '
+                        '12 for jackknife intervals or the joint command). Zero skips deletion refits.')
     p.add_argument('--save-jackknife-components', action='store_true',
                    help='Save component h2, fitted weights, roster size and phenotype variance for each deletion in QC.')
     p.add_argument('--fit-checkpoints', type=Path, metavar='DIR',
@@ -469,6 +473,11 @@ def main(argv=None, joint12=False):
     p.add_argument('--jackknife-memory-gib', type=float,
                    help='Optional total process memory allowance in GiB for choosing delete-group concurrency.')
     args=p.parse_args(argv)
+    interval_method = getattr(args, 'interval_se', 'jackknife')
+    if args.jackknife_groups is None:
+        args.jackknife_groups = 0 if interval_method == 'working' else 12
+    if joint12 and interval_method == 'jackknife' and not args.jackknife_groups:
+        p.error("--interval-se jackknife requires at least three jackknife groups")
     if getattr(args, "dense_ibd_budget_mib", 0) < 0:
         p.error("--dense-ibd-budget-mib must be nonnegative")
     if getattr(args, "ibd_psd_budget_mib", 0) < 0:
@@ -612,13 +621,19 @@ def main(argv=None, joint12=False):
                     raise ValueError(f"One or more {required} delete-group refits failed: {gaps}")
         for name,v in loo.items():
             if len(v)==len(groups) and None not in v:
-                se=float(np.std(v)*np.sqrt(len(groups)-1))
-                radius=float(tdist.ppf(.975,len(groups)-1))*se
-                result[name].update(jackknife_se=se,lower_95=result[name]['h2']-radius,upper_95=result[name]['h2']+radius)
+                result[name]['jackknife_se'] = float(np.std(v)*np.sqrt(len(groups)-1))
     else:
         qc['jackknife_groups']=0
         if joint12 and args.jackknife_groups:
             raise ValueError("At least three independent dependency blocks are required for grouped inference")
+    if interval_method == 'working' or jk is not None:
+        critical = norm.ppf(.975) if interval_method == 'working' else tdist.ppf(.975, len(groups)-1)
+        for row in result.values():
+            se = row.get(interval_method+'_se')
+            if se is not None:
+                radius = float(critical)*se
+                row.update(interval_method=interval_method, interval_se=se,
+                           lower_95=row['h2']-radius, upper_95=row['h2']+radius)
     if checkpoints is not None:
         checkpoints.check_inputs()
     args.out.parent.mkdir(exist_ok=True,parents=True)
@@ -626,9 +641,13 @@ def main(argv=None, joint12=False):
         cols=['method','h2','additive_variance','working_se','jackknife_se','lower_95','upper_95']
         if getattr(args,"ibd_working_se",False) or getattr(args,"ibd_working_weights",False):
             cols.extend(["ibd_working_se","ibd_working_se_mcse"])
+        if joint12:
+            cols.extend(['interval_method','interval_se'])
         out=csv.DictWriter(f,cols,delimiter='\t',lineterminator='\n');out.writeheader()
         for name,row in result.items():out.writerow(dict(method=name,**{k:row.get(k,'') for k in cols[1:]}))
     qc['weights']={k:v['weights'] for k,v in result.items()}
+    if joint12:
+        qc['interval_method'] = interval_method
     Path(str(args.out)+'.qc.json').write_text(json.dumps(qc,indent=2,allow_nan=False)+'\n')
     primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")

@@ -95,11 +95,16 @@ def check(fixture,run):
     principal=list(rows(run/"height_joint12.estimates.tsv"))
     assert {"joint12","joint","existing"}.issubset({r["method"] for r in principal})
     joint_qc=json.loads((run/"height_joint12.qc.json").read_text())
-    assert joint_qc["sibling_pairs"]==sibling_counts["within"] and joint_qc["jackknife_groups"]>=3
+    assert joint_qc["sibling_pairs"]==sibling_counts["within"]
     assert "contrast_reml" in joint_qc["weights"]["joint12"]
     primary = next(r for r in principal if r["method"] == "joint12")
-    assert float(primary["working_se"]) > 0 and float(primary["jackknife_se"]) > 0
-    assert len(joint_qc["jackknife_h2"]["joint12"]) == joint_qc["jackknife_groups"]
+    assert float(primary["working_se"]) > 0 and float(primary["interval_se"]) > 0
+    assert primary["interval_method"] == joint_qc["interval_method"]
+    if joint_qc["jackknife_groups"]:
+        assert float(primary["jackknife_se"]) > 0
+        assert len(joint_qc["jackknife_h2"]["joint12"]) == joint_qc["jackknife_groups"]
+    else:
+        assert primary["interval_method"] == "working" and primary["jackknife_se"] == ""
     return dict(sibling_pipeline_checks=hybrid,primary_method="joint12",pilot=audit.get("pilot"),joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
                 joint_jackknife_groups=joint_qc["jackknife_groups"],regression_estimator=meta["primary"],measured_sibling_dyads=sibling_counts["within"],all_data="synthetic",observed_genomes=len(typed),offspring_by_typed_parent_count=count,
                 target_phenotyped_offspring=sum(1 for _ in rows(run/"inputs/phenotypes.tsv")),

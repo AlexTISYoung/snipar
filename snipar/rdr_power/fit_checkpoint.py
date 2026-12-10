@@ -40,7 +40,7 @@ class FitCheckpoints:
         options = {"joint12": joint12}
         for name, value in sorted(vars(args).items()):
             if name in {"out", "fit_checkpoints", "jackknife_workers", "jackknife_memory_gib",
-                        "save_jackknife_components"}:
+                        "save_jackknife_components", "interval_se"}:
                 continue
             if isinstance(value, Path):
                 paths[name] = value

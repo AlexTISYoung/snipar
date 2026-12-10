@@ -77,19 +77,43 @@ The wrapper performs the following steps.
 2. Screen PC-Relate at kinship 0.15 and run KING on candidate families to distinguish full siblings and parent–offspring relationships. Orient parentage using age and sex. Build dependence blocks from kinship connections at 0.10. Inspect the family roster, counts by parental configuration and largest blocks.
 3. Extract the fully called, phased, biallelic SNP scaffold. Call **within-sibship IBD0, IBD1 and IBD2 with phased snipar** for each verified full-sibling pair, including pairs without a typed parent. Give snipar the filtered v9 phase and observed pedigree. Its internal family phaser can use a genotyped parent. Independently, run standalone duoHMM on the same starting VCF using the observed parent–child edges. Run hap-IBD on that corrected VCF for between-family haplotype sharing and within-person homozygosity by descent (HBD). Use the same corrected copy order to label parent of origin for the between-family transmission terms.
 4. Join the chromosomes and build the segregation design and diploid relationship matrix on a common callable map. The design integrates the sibling states in `joined/sibling_states.tsv.gz`. The GRM reads the finalized sibling entries from `design.sqlite`. All three data types (siblings, duos and trios) can then enter the same fit. Supply `CALLABLE_MASK` to restrict the analysis further.
-5. Fit the nine-score diagnostic and the primary 12-component estimator. Read **row `joint12` in `height_joint12.estimates.tsv`**, including `h2`, `working_se` and `jackknife_se`. The QC JSON records component availability, weights, jackknife sizes and deleted-group estimates. The `joint` row is the 11-component predecessor. The `existing` row combines the available sibling and complete-trio moments and working likelihood scores.
+5. Fit the nine-score diagnostic and the primary 12-component estimator. Read **row `joint12` in `height_joint12.estimates.tsv`**, including `h2` and `interval_se`. The default uses the model-based `working_se` and fits the full roster once. Set `JACKKNIFE_GROUPS` to add grouped SEs and deletion results. Set `INTERVAL_SE=jackknife` to report the grouped interval. The QC JSON records component availability, weights and any deletion fits. The `joint` row is the 11-component predecessor. The `existing` row combines the available sibling and complete-trio moments and working likelihood scores.
 
 To inspect genotype inputs before trait fitting, set `RUN_THROUGH=segments` when invoking the wrapper. For an alternative outcome after a complete run, reuse the genotype caches. Supply unique IDs, a numeric outcome and numeric covariates in a tab-separated file. The fit uses all eligible complete cases for the denominator and rebuilds the sibling contrasts for that mask.
 
 ```bash
 snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
   --phenotypes /workspace/traits.tsv --trait bmi --covariates age male pc1 pc2 \
-  --jackknife-groups 12 --out "$out/bmi_joint12"
+  --out "$out/bmi_joint12"
 ```
 
 Read `joint12_no_raw_tt` alongside the primary mixed-family estimate when present. It reweights all of the other scores with the same pilot and returns its own uncertainty. This comparison is especially relevant when most complete-trio families have a single child.
 
 If every participating nuclear family has a single genotyped offspring and only duos and complete trios contribute, read `joint12_strategy` in the QC JSON. The primary `joint12` fit then combines duo–duo, duo–trio and adjusted trio RDR scores. `joint12_raw` shows the unrestricted scores and `joint12_four` also uses the partial RDR slope. Each row has its own working and grouped standard errors. A typed sibling with a missing phenotype still contributes to the genotype design. [Design-specific derivation and bias comparison](../../docs/rdr.rst)
+
+### Mean and variance adjustment in a mixed ancestry sample
+
+Use a common set of ancestry axes across the eligible cohort. When constructing PCs, estimate the axes in unrelated reference individuals and project relatives onto the same axes. Family-background PCs from observed parental genotypes are useful where available. A child's own PCs, and averages across measured siblings, can contain realized transmissions. Report the choice of PC covariates and compare mean adjustment with mean and SD adjustment on the same eligible people.
+
+For quantitative traits, the following example predicts the conditional mean and SD with whole dependency blocks held out. The mean regression uses age, sex and the PCs. A log-link regression predicts variance from squared training residuals using the PCs. The two output phenotypes use the same held-out mean and differ only in scaling.
+
+```bash
+pcs=()
+for ((i=1; i<=${N_PCS:-10}; i++)); do pcs+=("pc$i"); done
+python examples/rdr_aou/phenotype_scale.py --design "$out/design.sqlite" \
+  --phenotypes "$out/inputs/phenotypes.tsv" --trait y \
+  --mean-covariates age male "${pcs[@]}" --scale-covariates "${pcs[@]}" \
+  --out "$out/height_pc_adjusted.tsv"
+for trait in mean_adjusted mean_sd_adjusted; do
+  snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+    --phenotypes "$out/height_pc_adjusted.tsv" --trait "$trait" \
+    --compressed-working-gram --out "$out/height_$trait"
+done
+```
+
+Inspect held-out residual variance and predicted SDs across the PC range. The mean-and-SD fit estimates direct heritability on the standardized scale. With heterogeneous variances or genetic effects, the standardized and original-scale ratios can differ. The working SE treats the predicted mean and SD as fitted inputs. A pedigree jackknife targeting uncertainty from the entire procedure repeats the nuisance fits within each outer deletion.
+
+In a matched simulation with common direct heritability and a twofold variance gradient, child-PC standardization gained about 3% information. With an elevenfold gradient it gained 51%. The size of the gradient and the effect of scaling should be checked in the AoU data.
 
 ## 4. Check the measurements and uncertainty
 

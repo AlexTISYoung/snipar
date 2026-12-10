@@ -139,7 +139,7 @@ a mask for which the caller actually evaluated autozygosity.
      --hbd hbd.tsv.gz --mask mask.tsv --out diploid.npz
    snipar-rdr joint12 --design design.sqlite --grm diploid.npz \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
-     --jackknife-groups 12 --out height_joint12
+     --out height_joint12
 
 The first cache stores the observed sibling, transmission and trio scores.
 The second stores diploid IBD and its sample IDs. The last command checks
@@ -160,16 +160,28 @@ combines the sibling and trio regression and working-likelihood components.
 It is distinct from the benchmark that combined independently iterated sibling
 and trio REML fits.
 
-``working_se`` uses a local linearization of the fitted sibling likelihood and
-the joint Gaussian working covariance, including estimation of the common
-phenotype denominator. ``jackknife_se`` recomputes the complete estimate after
-deleting each group of dependency blocks, including covariates, denominator,
-all component weights and the likelihood. ``lower_95`` and ``upper_95`` use the
-grouped SE and a Student multiplier. The QC JSON records the group sizes and
-replicate estimates. Choose groups large enough to capture the dependencies
-relevant to the study. ``--jackknife-groups 0`` is useful for a point-estimation
-pilot. A requested joint12 interval requires at least three available groups
-and a successful fit in every deletion.
+``working_se`` is the default SE for pooled GRDR. It uses a local linearization
+of the fitted sibling-contrast likelihood and the joint Gaussian working
+covariance, including estimation of the common phenotype denominator.
+``interval_method`` and ``interval_se`` identify the SE for ``lower_95`` and
+``upper_95``. Working intervals use the normal multiplier. The default
+``joint12`` run fits the full roster once.
+
+Use ``--jackknife-groups N`` to also report ``jackknife_se``. Every deletion
+refits covariates, the phenotype denominator, component weights and the
+likelihood. Add ``--interval-se jackknife`` to use that SE and a Student
+multiplier for the reported interval. The QC JSON records the group sizes
+and replicate estimates. Grouped inference for the primary estimate
+requires at least three available groups and successful fits in every
+deletion.
+
+In three sets of 512 quantitative traits drawn on the observed Generation
+Scotland height genomes, the standard working SE for pooled GRDR was
+within 5% of the empirical sampling SD and nominal 95% intervals covered
+94–97%. The 96-group jackknife SE was 12–20% above the sampling SD.
+Both calculations condition on the measured genotype design. Compare
+them when phenotype distributions or family covariance differ from
+the working model.
 
 Use ``--save-jackknife-components`` to retain the component estimates, fitted
 weights, measured roster size and adjusted phenotype variance for every
