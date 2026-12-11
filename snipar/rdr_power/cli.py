@@ -268,11 +268,6 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         strategy = "singleton_duos_and_adjusted_trios"
     elif joint12 and "trio_trio" in labels and len(group["joint12"]) > 1:
         group["joint12_no_raw_tt"] = [j for j in group["joint12"] if labels[j] != "trio_trio"]
-    if joint12 and not singleton:
-        primary = group["joint12"]
-        keep = [j for j in primary if labels[j] not in {"sib_duo", "duo_duo", "duo_trio"}]
-        if 0 < len(keep) < len(primary):
-            group["joint12_no_duo_cross"] = keep
     if origin_resolved:
         if not joint12:
             raise ValueError("Origin-resolved weighting is available in joint12")
@@ -335,7 +330,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             if not np.isfinite(w).all():
                 raise ValueError("Nonfinite working weights")
         except (ValueError, LinAlgError) as err:
-            if name == "joint12_no_duo_cross" or (singleton and name not in {"joint12", "joint12_origin"}):
+            if singleton and name not in {"joint12", "joint12_origin"}:
                 notes[name]=str(err)
                 continue
             raise
