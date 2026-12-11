@@ -26,14 +26,15 @@ def cohort():
             kernels, instruments, [("F00", "F09"), ("F01", "F03")])
 
 
-def test_two_bins_plus_anchor_match_dense_equations(tmp_path):
+def test_two_bins_plus_anchor_match_dense_equations(tmp_path, monkeypatch):
     y, x, f, perm, k, q, excluded = cohort()
     n = len(y)
     kin = k[-1]
     anchor = q[-1].copy()
     bins = [(str(i), k[i][np.ix_(perm, perm)], q[i][np.ix_(perm, perm)]) for i in range(2)]
     inv = np.argsort(perm)
-    h, qc = fit.estimate(y, x, f, bins, inv, excluded, tmp_path, ("0",), (kin, anchor))
+    h, qc = fit.estimate(y, x, f, bins, inv, excluded, tmp_path, ("0",), (kin, anchor),
+                         fitted_se=(["1"], 256, 17))
     fam = (f[:, None] == f[None, :]).astype(float)
     w = .8*np.eye(n) + .2*fam
     spec, basis = np.linalg.eigh(w)
@@ -73,6 +74,25 @@ def test_two_bins_plus_anchor_match_dense_equations(tmp_path):
     total_index = list(h).index("total")
     np.testing.assert_allclose(covariance[total_index, total_index],
                                2*np.trace(total_operator @ w @ total_operator @ w))
+    from scipy.optimize import nnls
+    from snipar import rdr_snp_uncertainty
+    report = qc["fitted_component_se"]
+    # Independent whitening by Cholesky and trace using explicit projected scores.
+    chol = np.linalg.cholesky(gram)
+    theta = nnls(np.linalg.solve(chol, design), np.linalg.solve(chol, numer/vp))[0]
+    np.testing.assert_allclose(list(report["coefficients"].values()), theta, atol=1e-10)
+    fitted = sum(t*K for t, K in zip(theta, [*kd, np.eye(n), fam]))
+    B = [np.einsum("i,ijk->jk", solver[j], scores) - exact[j]*p/(vp*n) for j in (2,1)]
+    expected = np.array([[2*np.trace(a@fitted@b@fitted) for b in B] for a in B])
+    np.testing.assert_allclose(report["covariance"], expected, atol=1e-10)
+    assert report["trace"] == "exact"
+    monkeypatch.setattr(rdr_snp_uncertainty, "EXACT_LIMIT", 0)
+    _, sim = fit.estimate(y, x, f, bins, inv, excluded, tmp_path, ("0",), (kin, anchor),
+                          fitted_se=(["1"], 4096, 17))
+    sampled = sim["fitted_component_se"]
+    np.testing.assert_allclose(sampled["covariance"], expected, atol=.04*expected.diagonal().max())
+    for k, row in enumerate(sampled["rows"]):
+        assert abs(row["fitted_se"] - np.sqrt(expected[k,k])) < 5*row["trace_mcse"]
     assert qc["score_rank"] == 7
 
 
@@ -141,6 +161,25 @@ def test_snp_only_cli_and_ratio_jackknife(tmp_path):
         d = np.column_stack((np.ones(len(ok)), x[ok]))
         residual = y[ok] - d @ np.linalg.lstsq(d, y[ok], rcond=None)[0]
         assert float(row["vp"]) == pytest.approx(np.mean(residual**2))
+    opt.fitted_component_se = True
+    opt.rare_bins = ["b0"]
+    opt.component_se_probes = 128
+    opt.component_se_seed = 731
+    with pytest.raises(ValueError, match="single fit"):
+        fit.run(opt)
+    opt.jackknife_groups = None
+    _, single = fit.run(opt)
+    assert single["jackknife_groups"] == 0 and len(single["fits"]) == 1
+    with (tmp_path/"out.fitted_components.tsv").open() as handle:
+        allocations = list(csv.DictReader(handle, delimiter="\t"))
+    assert [r["parameter"] for r in allocations] == ["rare_snp", "common_snp"]
+    assert all(float(r["fitted_se"]) > 0 for r in allocations)
+    assert float(allocations[1]["h2"]) == pytest.approx(float(snp["h2"]))
+    opt.rare_bins = ["b1"]
+    with pytest.raises(ValueError, match="disjoint"):
+        fit.run(opt)
+    opt.fitted_component_se = False
+    opt.rare_bins = []
     opt.jackknife_groups = 9
     with pytest.raises(ValueError, match="number of measured pedigree blocks"):
         fit.run(opt)

@@ -22,6 +22,7 @@ rdr=${SNIPAR_RDR:-snipar-rdr}
   ${phase[@]+"${phase[@]}"} --origins "$origins" --map "$map" --mask "$run/joined/mask.tsv" \
   --maf-ld "$ref" --maf-breaks .001 .01 .10 --min-maf 0 --min-call-rate .99 --out "$out/kernels"
 args=(--matrices "$out/kernels" --phenotypes "$phen" --trait "$trait" --covariates "$@" \
-  --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high --jackknife-groups 0 --work-dir "$out")
+  --fitted-component-se --rare-bins maf1_ld_low maf1_ld_high maf2_ld_low maf2_ld_high \
+  --component-se-probes "${COMPONENT_SE_PROBES:-256}" --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high --jackknife-groups 0 --work-dir "$out")
 "$rdr" snp-fit "${args[@]}" --out "$out/wgs"
 "$rdr" snp-fit "${args[@]}" --design "$fit/design.sqlite" --grm "$fit/diploid.npz" --out "$out/joint"

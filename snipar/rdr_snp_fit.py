@@ -112,7 +112,7 @@ def dotmat(left, right):
     return float(np.einsum("ij,ij->", left, right))
 
 
-def solve_gmm(gram, design, numerators):
+def score_whitener(gram):
     sd = np.sqrt(np.diag(gram))
     if not (np.isfinite(sd).all() and np.min(sd) > 0):
         raise ArithmeticError("Empty score direction in the joint fit")
@@ -122,6 +122,11 @@ def solve_gmm(gram, design, numerators):
         raise ArithmeticError("Indefinite working score covariance")
     keep = lam > 1e-9 * lam[-1]
     whitener = (vec[:, keep] / np.sqrt(lam[keep])).T / sd
+    return whitener, lam
+
+
+def solve_gmm(gram, design, numerators):
+    whitener, lam = score_whitener(gram)
     white_design = whitener @ design
     sv = np.linalg.svd(white_design, compute_uv=False)
     if len(sv) < design.shape[1] or sv[0] <= 0 or sv[-1] <= 1e-9 * sv[0]:
@@ -130,7 +135,7 @@ def solve_gmm(gram, design, numerators):
     error = np.max(abs(solver @ design - np.eye(design.shape[1])))
     if error > 1e-7:
         raise ArithmeticError("Failed response identity check")
-    return solver @ numerators, dict(score_rank=int(keep.sum()), score_min_eigenvalue=float(lam[0]),
+    return solver @ numerators, dict(score_rank=len(whitener), score_min_eigenvalue=float(lam[0]),
                                      design_condition=float(sv[0]/sv[-1]), response_identity_error=float(error))
 
 
@@ -170,7 +175,7 @@ def fixed_effects(y, x):
 
 
 def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=None,
-             between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None):
+             between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None, fitted_se=None):
     """Fit a single measured roster. Source SNP matrices are indexed by order.
 
     family, y, x and optional (K_IBD, A_IBD) are in *measured* order. Each bin
@@ -184,7 +189,7 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
         raise ValueError("A converged IBD point requires an IBD score and a finite estimate")
     if family_block_budget_bytes < 0:
         raise ValueError("Family-block memory budget must be nonnegative")
-    if family_block_budget_bytes and ibd is None and not between_only and len(bins) == 1:
+    if fitted_se is None and family_block_budget_bytes and ibd is None and not between_only and len(bins) == 1:
         from .resources import reserve_dense_workspace
         from . import rdr_snp_blocks
         _, sizes = np.unique(family, return_counts=True)
@@ -253,7 +258,7 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
             previous = np.load(scratch / f"score-{j}.npy", mmap_mode="r")
             gram[i, j] = gram[j, i] = dotmat(a, previous)
             del previous
-        if i+1 < m:
+        if i+1 < m or fitted_se is not None:
             np.save(scratch / f"score-{i}.npy", a, allow_pickle=False)
         del a
 
@@ -277,6 +282,11 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
               zero_score_directions=[labels[i] for i in np.flatnonzero(~active)],
               numerators=numerators.tolist(), response=response.tolist(), working_gram=gram.tolist(),
               variance_components=dict(zip(names, variances)))
+    if fitted_se is not None:
+        from .rdr_snp_uncertainty import component_statistics
+        rare, probes, seed = fitted_se
+        qc["fitted_component_se"] = component_statistics(
+            qc, raw, scratch, layout, rare, common_bins, h, probes, seed)
     return h, qc
 
 
@@ -410,6 +420,20 @@ def run(args):
     if block_budget < 0:
         raise ValueError("--family-block-budget-mib must be nonnegative")
     requested = args.jackknife_groups
+    fitted = getattr(args, "fitted_component_se", False)
+    rare = list(getattr(args, "rare_bins", None) or [])
+    if requested is None:
+        requested = 0 if fitted else 12
+    if fitted:
+        if requested:
+            raise ValueError("--fitted-component-se uses a single fit; set --jackknife-groups 0")
+        if (not rare or not common or len(rare) != len(set(rare)) or set(rare) & set(common)
+                or not set(rare) <= {b[0] for b in bins}):
+            raise ValueError("Provide nonempty, disjoint --rare-bins and --common-bins from the manifest")
+        if args.component_se_probes < 16 or args.component_se_seed < 0:
+            raise ValueError("Specify at least 16 component SE probes and a nonnegative seed")
+    elif rare:
+        raise ValueError("--rare-bins requires --fitted-component-se")
     if requested != 0 and (requested < 3 or requested > len(set(blocks[measured]))):
         raise ValueError("--jackknife-groups must be zero or between 3 and the number of measured pedigree blocks")
     groups = jackknife_groups(blocks[measured], requested) if requested else np.array([], dtype=int)
@@ -436,6 +460,8 @@ def run(args):
                 ibd = (k_ibd, anchor)
             with tempfile.TemporaryDirectory(dir=args.work_dir, prefix="snipar-snp-fit-") as temp:
                 options = {"family_block_budget_bytes": block_budget * 1024**2} if block_budget else {}
+                if fitted:
+                    options["fitted_se"] = (rare, args.component_se_probes, args.component_se_seed)
                 if native is not None and anchor_name != "joint12":
                     options["ibd_anchor_h2"] = native["h2"]
                 h, qc = estimate(yy[take], xx[take], families[take], bins, take, exclusions,
@@ -470,6 +496,8 @@ def run(args):
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".snp-fit-") as staging:
         stage = Path(staging)
         write_table(stage/"estimates.tsv", estimates)
+        if fitted:
+            write_table(stage/"fitted_components.tsv", qc_rows[0]["fitted_component_se"]["rows"])
         write_table(stage/"jackknife.tsv", [dict(replicate=q["replicate"], n=q["n"], vp=q["vp"], **h)
                                             for q, h in zip(qc_rows, fit_rows)])
         for label, mat in (("covariance", cov), ("correlation", corr)):
@@ -490,7 +518,13 @@ def add_arguments(parser):
     parser.add_argument("--common-bins", nargs="+", help="Named bins to sum for common-SNP heritability")
     parser.add_argument("--design", type=Path, help="Native snipar-rdr design for joint SNP + IBD")
     parser.add_argument("--grm", type=Path, help="Native reml-grm IBD archive matching --design")
-    parser.add_argument("--jackknife-groups", type=int, default=12)
+    parser.add_argument("--jackknife-groups", type=int, help="Default 12, or zero with --fitted-component-se")
+    parser.add_argument("--fitted-component-se", action="store_true",
+                        help="Single-fit Gaussian intervals for rare and common tagged fractions")
+    parser.add_argument("--rare-bins", nargs="+", help="Bins summed for the fitted rare-SNP interval")
+    parser.add_argument("--component-se-probes", type=int, default=256,
+                        help="Rademacher trace probes for rosters over 128 offspring (default 256)")
+    parser.add_argument("--component-se-seed", type=int, default=87131)
     parser.add_argument("--between-only", action="store_true", help="Omit within-sibship SNP scores")
     parser.add_argument("--ibd-anchor", choices=("joint12", "sibling", "sibling_one_parent", "sibling_all_between"),
                         default="joint12", help="IBD score used in a joint SNP and segment-IBD fit")

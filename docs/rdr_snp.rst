@@ -295,3 +295,38 @@ single-fit uncertainty here. Use the matched native joint12 working SE for
 the IBD comparator. WGS interval coverage depends on the phenotype covariance
 and has yet to be established in AoU. The command retains its existing
 delete-group default for other callers.
+
+Fitted covariance for rare and common WGS intervals
+--------------------------------------------------
+
+For one phenotype, request two component intervals directly from the full fit::
+
+   snipar-rdr snp-fit --matrices kernels --phenotypes height.tsv --trait y \
+       --design design.sqlite --grm diploid.npz --covariates age male \
+       --rare-bins maf1_ld_low maf1_ld_high maf2_ld_low maf2_ld_high \
+       --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high \
+       --fitted-component-se --jackknife-groups 0 --out height_joint
+
+The two bin lists must be nonempty and disjoint. Additional modeled bins may
+be omitted from both sums. Omit the design and GRM for the SNP-only fit.
+Read ``.fitted_components.tsv`` for the two signed sums, fitted SEs,
+normal 95% intervals and numerical trace MCSEs. The existing estimates and
+covariance tables use the standard working model in this mode.
+The QC JSON stores the two-by-two sampling covariance in labeled order,
+the fitted standardized variance coefficients, bin lists, probe seed and count.
+
+The covariance fit minimizes the original whitened moment residuals by
+nonnegative least squares, after dividing the observed score numerators by
+the measured phenotype variance. Each scaled SNP kernel, residual IBD (when
+included), individual residual and identifiable sibship covariance enters
+this fit. Let C be the resulting covariance on the standardized phenotype
+scale. For each aggregate s, the influence B_s combines its projected GRDR
+scores and subtracts its estimated fraction times the residual projection
+divided by sample size. The sampling covariance of two fractions is
+twice the trace of B_s C B_t C, conditional on the genetic design and fitted
+weights. The estimator keeps the original signed points. The trace is exact
+through 128 measured offspring. Larger rosters use shared Rademacher probes
+(default 256), applying the fitted kernels in row stripes. Compare
+``trace_mcse`` to the reported SE and increase ``--component-se-probes``
+if needed. ``--component-se-seed`` sets the probe seed. Probe memory grows
+with both roster size and probe count.
