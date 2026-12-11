@@ -42,7 +42,8 @@ def read_edges(path, design):
         fam=[z[0] for z in roster]
         modes={z[1] for z in roster}
         singleton=(len(fam)==len(set(fam)) and modes <= {"duo","trio"} and "trio" in modes)
-    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,singleton_parent_design=singleton),np.asarray(fam)
+    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,
+                parent_modes=np.asarray([z[1] for z in roster]), singleton_parent_design=singleton),np.asarray(fam)
 
 
 def read_origin_edges(path, design):
@@ -267,6 +268,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         strategy = "singleton_duos_and_adjusted_trios"
     elif joint12 and "trio_trio" in labels and len(group["joint12"]) > 1:
         group["joint12_no_raw_tt"] = [j for j in group["joint12"] if labels[j] != "trio_trio"]
+    if joint12 and not singleton:
+        primary = group["joint12"]
+        keep = [j for j in primary if labels[j] not in {"sib_duo", "duo_duo", "duo_trio"}]
+        if 0 < len(keep) < len(primary):
+            group["joint12_no_duo_cross"] = keep
     if origin_resolved:
         if not joint12:
             raise ValueError("Origin-resolved weighting is available in joint12")
@@ -329,7 +335,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             if not np.isfinite(w).all():
                 raise ValueError("Nonfinite working weights")
         except (ValueError, LinAlgError) as err:
-            if singleton and name not in {"joint12", "joint12_origin"}:
+            if name == "joint12_no_duo_cross" or (singleton and name not in {"joint12", "joint12_origin"}):
                 notes[name]=str(err)
                 continue
             raise
@@ -551,6 +557,14 @@ def main(argv=None, joint12=False):
         return checkpoints.fit(name, lambda: run(mask, full))
 
     result,qc=roster_fit("full", np.ones(len(y),bool), full=True)
+    qc.update(trait=args.trait, covariates=args.covariates)
+    if "parent_modes" in data:
+        modes = data["parent_modes"][valid]
+        qc["measured_by_typed_parents"] = {
+            str(k): {"offspring": int((modes == mode).sum()),
+                     "nuclear_families": len(set(fam[modes == mode]))}
+            for k, mode in enumerate(("sib", "duo", "trio"))
+        } if all(mode is not None for mode in modes) else None
     if certificate_requested:
         qc['ibd_psd_check'] = (dict(method='principal_cholesky', people=len(ids), lower_bound=grm.lower_bound)
                                if isinstance(grm, CertifiedKinship) else dict(method='spectral_fallback'))

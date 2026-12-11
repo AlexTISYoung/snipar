@@ -120,7 +120,7 @@ def run(args):
                     print(iid,iid,sep="\t",file=f)
             base=tmp/"batch"
             with (tmp/"plink.stdout").open("w") as log:
-                subprocess.run([args.plink2,"--bfile",args.bfile,"--keep",tmp/"keep","--make-bed","--out",base],
+                subprocess.run([args.plink2,"--bfile",args.bfile,"--keep",tmp/"keep","--maj-ref","force","--make-bed","--out",base],
                                stdout=log,check=True)
             # Prefix is unique per pass so a no-result batch cannot reuse older calls.
             prefix=tmp/f"rel-{number}"

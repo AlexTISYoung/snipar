@@ -276,3 +276,22 @@ covariances with the block-diagonal equations. A low-rank correction accounts
 for fitting the covariates. Each pedigree deletion repeats the calculation
 on its measured roster. The QC field ``equation_evaluation`` records
 ``family_blocks`` when this route is used. The default is the disk-backed fit.
+
+Single-fit uncertainty for sequence analyses
+-------------------------------------------
+
+Pass ``--jackknife-groups 0`` to compute a Gaussian working covariance for the
+SNP coefficients, sums and joint total in one fit. This mode conditions on the
+genetic design, weights and fitted phenotype adjustment. Under the working
+model the phenotype covariance is the observed residual variance times
+:math:`W=0.8I+0.2FF^T`. For score-to-parameter map :math:`L`, projected
+scores :math:`A_j`, residual projection :math:`P` and fitted variance fraction
+:math:`h`, the influence operator on standardized phenotypes is
+:math:`B=\sum_j L_j A_j-hP/n`. Two reported fractions have working covariance
+:math:`2\operatorname{tr}(B_1 W B_2 W)`. The output includes Wald intervals
+and the joint covariance of common, sequence-sum, residual IBD and total
+fractions. Native IBD comparator and difference rows have unavailable
+single-fit uncertainty here. Use the matched native joint12 working SE for
+the IBD comparator. WGS interval coverage depends on the phenotype covariance
+and has yet to be established in AoU. The command retains its existing
+delete-group default for other callers.

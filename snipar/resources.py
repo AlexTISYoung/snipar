@@ -99,9 +99,21 @@ def get_memory_budget():
         else:
             continue
         if usage.isdecimal():
+            # Inactive file pages may be evicted under pressure. Charge dirty
+            # and writeback pages conservatively until I/O has completed.
+            stat = {}
+            for line in _read_file(path / 'memory.stat').splitlines():
+                fields = line.split()
+                if len(fields) == 2 and fields[1].isdecimal():
+                    stat[fields[0]] = int(fields[1])
+            prefix = 'total_' if controller == 'memory' else ''
+            clean = max(0, stat.get(prefix + 'inactive_file', 0)
+                        - stat.get(prefix + ('dirty' if prefix else 'file_dirty'), 0)
+                        - stat.get(prefix + ('writeback' if prefix else 'file_writeback'), 0))
+            working = max(0, int(usage) - clean)
             for limit in limits:
                 if limit.isdecimal():
-                    available = min(available, max(0, int(limit) - int(usage)))
+                    available = min(available, max(0, int(limit) - working))
     # Slurm may expose the job request even when the system has no memory cgroup.
     node = _positive_environment('SLURM_MEM_PER_NODE')
     per_cpu = _positive_environment('SLURM_MEM_PER_CPU')

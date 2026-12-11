@@ -21,7 +21,7 @@ while IFS=$'\t' read -r chrom vcf map panel; do
   echo "$out/$chrom.vcf.gz" >> "$out/chromosomes.list"
 done < "$manifest"
 "$bcf" concat -f "$out/chromosomes.list" -Oz -o "$out/cohort.vcf.gz"
-"$plink" --vcf "$out/cohort.vcf.gz" --double-id --set-all-var-ids '@:#:$r:$a' --make-bed --out "$out/panel"
+"$plink" --vcf "$out/cohort.vcf.gz" --double-id --set-all-var-ids '@:#:$r:$a' --maj-ref force --make-bed --out "$out/panel"
 if [[ $# -ge 4 ]]; then
   script_dir="$(cd "$(dirname "$0")" && pwd)"
   "${PYTHON:-python}" "$script_dir/king_batches.py" --bfile "$out/panel" --ids "$ids" \

@@ -66,6 +66,13 @@ def test_two_bins_plus_anchor_match_dense_equations(tmp_path):
     np.testing.assert_allclose(qc["numerators"], numer, atol=2e-12)
     np.testing.assert_allclose([h["residual_ibd"], h["common_snp"], h["snp:1"]], exact[:3]/vp)
     assert h["total"] == pytest.approx(exact[:3].sum()/vp)
+    _, covariance, _ = fit.working_statistics(h, qc, ["0"])
+    solver = np.linalg.solve(design.T @ np.linalg.solve(gram, design),
+                             np.linalg.solve(gram, design).T)
+    total_operator = np.einsum("i,ijk->jk", solver[:3].sum(axis=0), scores) - h["total"]*p/n
+    total_index = list(h).index("total")
+    np.testing.assert_allclose(covariance[total_index, total_index],
+                               2*np.trace(total_operator @ w @ total_operator @ w))
     assert qc["score_rank"] == 7
 
 

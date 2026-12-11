@@ -329,6 +329,46 @@ def block_statistics(full, deleted):
     return estimates, cov, corr
 
 
+def working_statistics(full, qc, common):
+    """Gaussian delta covariance conditional on fitted score kernels and weights."""
+    names = list(full)
+    kernels, scores = qc["kernel_names"], qc["score_names"]
+    gram = np.asarray(qc["working_gram"])
+    active = np.diag(gram) > 0
+    gram = gram[np.ix_(active, active)]
+    solver, _ = solve_gmm(gram, np.asarray(qc["response"])[active], np.eye(len(gram)))
+    # The two projected nuisance scores are P W^-1 P and P W^-1 FF' P.
+    # Their weighted sum is P, whose quadratic form divided by n estimates VP.
+    denom = np.zeros(len(scores))
+    has_sibs = "sibship" in scores
+    denom[scores.index("individual_residual")] = (1 - RHO if has_sibs else 1)
+    if has_sibs:
+        denom[scores.index("sibship")] = RHO
+    denom = denom[active] / qc["n"]
+    gradients = []
+    for name in names:
+        if name in kernels:
+            chosen = [name]
+        elif name in ("snp_sum", "total"):
+            chosen = [k for k in kernels if k.startswith("snp:") or
+                      (name == "total" and k == "residual_ibd")]
+        elif name == "common_snp":
+            chosen = ["snp:" + b for b in common]
+        else:
+            # A separately weighted native comparator has a different score operator.
+            gradients.append(np.full(len(gram), np.nan))
+            continue
+        gradients.append(solver[[kernels.index(k) for k in chosen]].sum(axis=0) - full[name] * denom)
+    gradients = np.asarray(gradients)
+    cov = 2 * gradients @ gram @ gradients.T
+    se = np.sqrt(np.maximum(np.diag(cov), 0))
+    scale = np.outer(se, se)
+    corr = np.divide(cov, scale, out=np.full_like(cov, np.nan), where=scale > 0)
+    estimates = [dict(parameter=k, h2=full[k], se=e, lower_95=full[k]-1.95996398454*e,
+                      upper_95=full[k]+1.95996398454*e) for k, e in zip(names, se)]
+    return estimates, cov, corr
+
+
 def write_table(path, rows):
     with path.open("w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
@@ -370,9 +410,9 @@ def run(args):
     if block_budget < 0:
         raise ValueError("--family-block-budget-mib must be nonnegative")
     requested = args.jackknife_groups
-    if requested < 3 or requested > len(set(blocks[measured])):
-        raise ValueError("--jackknife-groups must be between 3 and the number of measured pedigree blocks")
-    groups = jackknife_groups(blocks[measured], requested)
+    if requested != 0 and (requested < 3 or requested > len(set(blocks[measured]))):
+        raise ValueError("--jackknife-groups must be zero or between 3 and the number of measured pedigree blocks")
+    groups = jackknife_groups(blocks[measured], requested) if requested else np.array([], dtype=int)
     provider = None
     anchor_name = getattr(args, "ibd_anchor", "joint12")
     weights_path = getattr(args, "ibd_anchor_weights", None)
@@ -415,9 +455,11 @@ def run(args):
             del k_ibd, anchor, ibd
         qc_rows.append(dict(replicate=label, **qc))
         fit_rows.append(h)
-    estimates, cov, corr = block_statistics(fit_rows[0], fit_rows[1:])
+    estimates, cov, corr = (block_statistics(fit_rows[0], fit_rows[1:]) if requested else
+                            working_statistics(fit_rows[0], qc_rows[0], common))
     names = list(fit_rows[0])
     diagnostics = dict(trait=args.trait, covariates=args.covariates, common_bins=common,
+                       se_method="pedigree_jackknife" if requested else "gaussian_working",
                        between_only=args.between_only, working_sibship_correlation=RHO,
                        jackknife_groups=requested, jackknife_group_sizes=np.bincount(groups).tolist(),
                        roster_n=len(ids), complete_n=len(measured),

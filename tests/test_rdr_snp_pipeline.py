@@ -73,6 +73,19 @@ def test_joint_and_snp_only_from_phased_genotypes(tmp_path):
     main([*panel_fit, *traits, *observed_ibd, "--out", str(tmp_path / "joint")])
     main(["joint12", *traits, *observed_ibd, "--out", str(tmp_path / "reference")])
 
+    main([*panel_fit, *traits, *observed_ibd, "--jackknife-groups", "0",
+          "--out", str(tmp_path / "working")])
+    working = {r["parameter"]: r for r in rows(tmp_path / "working.estimates.tsv")}
+    cov = {r["parameter"]: r for r in rows(tmp_path / "working.covariance.tsv")}
+    np.testing.assert_allclose(float(working["total"]["se"])**2,
+                               float(cov["residual_ibd"]["residual_ibd"]) +
+                               float(cov["common_snp"]["common_snp"]) +
+                               2 * float(cov["common_snp"]["residual_ibd"]))
+    assert float(working["total"]["se"]) > 0
+    assert len(rows(tmp_path / "working.jackknife.tsv")) == 1
+    np.testing.assert_allclose(float(working["total"]["h2"]),
+                               float(rows(tmp_path / "joint.jackknife.tsv")[0]["total"]))
+
     snp = rows(tmp_path / "snp.jackknife.tsv")
     joint = rows(tmp_path / "joint.jackknife.tsv")
     native = json.loads((tmp_path / "reference.qc.json").read_text())

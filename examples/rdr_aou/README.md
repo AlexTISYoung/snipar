@@ -184,7 +184,7 @@ for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
 snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
   --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
   --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" \
-  --jackknife-groups "${JACKKNIFE_GROUPS:-12}" --ibd-working-weights \
+  --jackknife-groups 0 --ibd-working-weights \
   --out "$out/height_joint12_fitted_weights"
 ```
 
@@ -193,3 +193,22 @@ Compare the `joint12` row in the two estimates files. The new fit uses genome-wi
 The whole-block jackknife estimates sampling uncertainty conditional on the observed genotype design and the chosen dependence grouping. Check whether a few pedigrees dominate the estimate and whether the grouping captures relevant relatedness. The component covariance, especially its one-home Gaussian working model, can be sensitive to phenotype architecture. For mixed ancestry, report within-ancestry fits with support, component counts and group sizes alongside the pooled estimate. A pooled slope can change with ancestry-specific additive variance, ascertainment or tract-detection quality.
 
 Keep participant-level artifacts inside the authorized environment. Staging VCF subsets, sorting haplotype tracts and factoring the sibling-contrast matrix can require substantial local disk and RAM. Measure resource use on a representative subset first. For the exact twelfth component, storage grows quadratically in the number of measured contrasts and factorization time generally grows cubically. Production All of Us accuracy, cohort yields and resource consumption have yet to be measured. [Estimator and output reference](../../docs/rdr.rst)
+
+### Rerun saved calls at different between-family cutoffs
+
+Start with the **original 2 cM** joined output. Run this once per cutoff, in Bash, with new output paths and exactly the phenotype and covariates from the run being compared.
+
+```bash
+pcs=()
+for i in {1..10}; do pcs+=("pc$i"); done
+for cm in 4 3 2; do
+  bash examples/rdr_aou/rerun_cutoff.sh "$run" "$cm" "$run/matched_$cm" \
+    "$run/inputs/phenotypes.tsv" y age male "${pcs[@]}"
+done
+```
+
+Each run uses the entire 2 cM HBD file, fixed origins, map mask, phased snipar sibling states and all original sharing within any nuclear family, including co-parents. The threshold uses mapped end minus start cM before masking. Each run rebuilds both the design and GRM. Use the same measured roster and phenotype denominator and compare the working SEs of `existing` and `joint12`. Their squared ratio estimates relative information under the working model. To isolate duos further, compare with and without their between-family score directions at fixed roster, refitting combination weights. The six weights include other family types and sum to no particular fraction of information. Inspect numbers of typed parents, informative families, origin coverage and first stages for each direction. For the phenotype-scale comparison reuse one matched design and GRM. Report the ancestry filters, retained family counts by ancestry, PC source and exact covariates used.
+
+The cutoff driver requests zero pedigree deletions. Its primary interval uses the standard sibship working covariance. For a secondary SE on the final pooled fit, add `--ibd-working-se` and inspect its numerical MCSE. The interval in the main estimates file continues to use the standard working SE. The [WGS workflow](WGS.md) fits sequence-based and joint sequence-plus-IBD models.
+
+The mixed-design row `joint12_no_duo_cross` removes sib–duo, duo–duo and duo–trio between-family scores while reoptimizing the remaining weights on the full roster. Compare its working SE to `joint12` for the marginal information from those directions. Children with one genotyped parent can still enter sibling scores. This comparison isolates the three directions, whereas a parent-masking experiment would measure the full value of genotyping those parents.
