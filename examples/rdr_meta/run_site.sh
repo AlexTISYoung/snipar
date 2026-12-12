@@ -57,7 +57,12 @@ if [[ "$stage" != inventory ]]; then
     fi
     solver=exact
   fi
-  "$command_path" joint12 --contrast-solver "$solver" --design "$design" --phenotypes "$phe" --trait "$trait" \
+  binary=()
+  if [[ -n "${POPULATION_PREVALENCE:-}" ]]; then binary+=(--population-prevalence "$POPULATION_PREVALENCE"); fi
+  if [[ -n "${POPULATION_PREVALENCES:-}" ]]; then binary+=(--population-prevalences "$POPULATION_PREVALENCES"); fi
+  if [[ "${NO_LIABILITY:-0}" == 1 ]]; then binary+=(--no-liability); fi
+  if [[ "${REPORT_LIABILITY:-0}" == 1 ]]; then report+=(--include-liability); fi
+  "$command_path" joint12 ${binary[@]+"${binary[@]}"} --contrast-solver "$solver" --design "$design" --phenotypes "$phe" --trait "$trait" \
     --covariates "$@" --interval-se working --jackknife-groups 0 --out "$out/ibd"
   report+=(--ibd "$out/ibd")
   if [[ -n "${MARKER_PREFIX:-}" ]]; then

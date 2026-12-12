@@ -3,14 +3,16 @@
 Heritability from observed segregation in relatives
 ===================================================
 
-Use ``snipar-rdr joint12`` to estimate the direct additive variance of a
-quantitative trait from IBD in genotyped siblings, parent–offspring duos and
+Use ``snipar-rdr joint12`` to estimate direct additive variance
+from IBD in genotyped siblings, parent–offspring duos and
 complete trios. The phenotype belongs to the offspring. An observed parent or
 sibling can contribute segregation information without having a phenotype.
 The analysis requires a common genetic map and phased IBD tracts. The
 one-parent contribution also needs intervals on which the child's transmitted
 copy from the typed parent can be oriented.
 
+For quantitative and binary traits, see :doc:`rdr_binary` for ancestry
+PC adjustment, automatic liability conversion and population prevalence.
 For common arrays or frequency- and LD-binned WGS, see the
 :ref:`SNP-only and joint SNP–IBD analysis <rdr_snp>`.
 
@@ -344,7 +346,7 @@ eligible traits, irrespective of their expected effect sizes.
 
    snipar-rdr screen --pedigree pedigree.tsv --genotyped genotyped.tsv \
      --phenotypes traits.tsv --covariates age male pc1 pc2 \
-     --min-n 5000 --min-pair-n 5000 --effective-markers 55000 \
+     --min-n 5000 --min-pair-n 5000 --min-cases 1000 --effective-markers 55000 \
      --ibd-information-per-million 0.1 --out screen
 
 Use ``--traits height bmi`` for a subset or ``--no-pairs`` to avoid quadratic
@@ -357,7 +359,8 @@ not block individual analyses. Use a period for a missing value. The value
   excluding those without that phenotype or a required covariate. A reference
   parent with no informative transmission of their own is not counted.
   Unmeasured siblings can improve the reference. Zero-one outcomes have
-  a case count. Review both cases and controls before fitting a binary trait.
+  case and control counts. ``--min-cases`` checks the minimum for each
+  binary trait and again within each pair intersection. It defaults to zero.
 * ``eligible_traits.txt`` lists varying traits that pass the individual threshold.
   ``pairs.tsv`` can be used directly by ``snp-rg --pairs``.
   ``intersections.tsv`` gives the corresponding counts and planning quantities
@@ -368,6 +371,9 @@ not block individual analyses. Use a period for a missing value. The value
   contrasts, which may occur on different rosters, to size dense arrays.
   The bytes reported size individual arrays and the raw pair payload.
   They exclude other workspaces, SQLite overhead and scratch files.
+
+Use :doc:`the standardize workflow <rdr_binary>` to adjust the mean
+and variance before using one set of outcomes in multiple analyses.
 
 One-parent phase may be incomplete. These counts precede that check. For
 a selected outcome also run ``plan`` with the chromosome mask and origins.

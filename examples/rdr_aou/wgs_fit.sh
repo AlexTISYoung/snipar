@@ -5,6 +5,9 @@ set -euo pipefail
 fit=$1; kernels=$2; out=$3; phen=$4; trait=$5; shift 5
 rdr=${SNIPAR_RDR:-snipar-rdr}
 options=(--ibd-anchor "${WGS_IBD_ANCHOR:-joint12-native}")
+if [[ -n "${POPULATION_PREVALENCE:-}" ]]; then options+=(--population-prevalence "$POPULATION_PREVALENCE"); fi
+if [[ -n "${POPULATION_PREVALENCES:-}" ]]; then options+=(--population-prevalences "$POPULATION_PREVALENCES"); fi
+if [[ "${NO_LIABILITY:-0}" == 1 ]]; then options+=(--no-liability); fi
 # Unadjusted marker distances can track differences in residual variance
 # among families. The IBD anchor always includes sibling IBD information.
 if [[ -n "${DISTANCE_COVARIATES:-}" ]]; then

@@ -13,6 +13,9 @@ def main(argv=None):
     if argv[:1] == ["report"]:
         from snipar.rdr_report import main as report
         return report(argv[1:])
+    if argv[:1] == ["standardize"]:
+        from snipar.rdr_scale import main as standardize
+        return standardize(argv[1:])
     if argv[:1] == ["screen"]:
         from snipar.rdr_screen import main as screen
         return screen(argv[1:])
@@ -86,6 +89,7 @@ def main(argv=None):
                    help="omit weak signed derivatives from GMM; squared block-based signal-to-noise threshold")
     commands.add_parser("balance",help="check signed IBD against parental sharing in a completed design, without phenotypes")
     commands.add_parser("report",help="check matching cohort outputs and prepare a local summary for review")
+    commands.add_parser("standardize",help="adjust screened traits for ancestry-dependent means and variances in held-out pedigrees")
     commands.add_parser("screen",help="screen all available phenotypes and intersections for observed family information")
     commands.add_parser("plan",help="count measured families and estimate SNP kernel storage before fitting")
     commands.add_parser("snp-rhe", help="experimental one-trait randomized marker analysis without SNP matrices")

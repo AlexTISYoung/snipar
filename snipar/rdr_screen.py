@@ -1,6 +1,6 @@
 """Inventory a wide phenotype file and select traits and pairs before GRDR.
 
-The local screen retains one bit per trait and eligible offspring. A measured
+The local screen packs observed and case indicators for each eligible offspring. A measured
 person counts once. Genotyped relatives without phenotypes remain available
 to construct the family reference. No phenotype or person-level mask is saved.
 """
@@ -22,7 +22,17 @@ from .rdr_rg_cli import _names, _open
 from .rdr_snp_matrices import FamilyRoster
 
 
-def _read(args, ids):
+def _packed_columns(matrix, columns):
+    # Transpose in small batches without expanding the full boolean matrix.
+    masks = np.zeros((columns, (len(matrix) + 7) // 8), np.uint8)
+    for i in range(0, len(matrix), 2048):
+        part = np.unpackbits(matrix[i : i + 2048], axis=1, count=columns)
+        packed = np.packbits(part, axis=0)
+        masks[:, i // 8 : i // 8 + len(packed)] = packed.T
+    return masks
+
+
+def _read(args, ids, *, on_row=None):
     """Read once. Unknown labels must not silently become missing phenotypes."""
     lookup = {k: i for i, k in enumerate(ids)}
     seen = set()
@@ -54,10 +64,12 @@ def _read(args, ids):
             raise ValueError("Use trait names that do not start with -, +, = or @ in local TSVs")
         n = len(names)
         measured = np.zeros((len(ids), (n + 7) // 8), np.uint8)
+        affected = None if args.no_pairs else np.zeros_like(measured)
         minimum = np.full(n, np.inf)
         maximum = np.full(n, -np.inf)
         binary = np.ones(n, bool)
         cases = np.zeros(n, np.int64)
+        many_levels = np.zeros(n, dtype=bool)
         index = [columns[name] for name in names]
         for line, row in enumerate(rows, 2):
             if not row:
@@ -70,22 +82,30 @@ def _read(args, ids):
             if pos in seen:
                 raise ValueError(f"Duplicate participant on phenotype line {line}")
             seen.add(pos)
-            if not all(math.isfinite(number(row[columns[t]], line, t)) for t in args.covariates):
+            fixed_values = [number(row[columns[t]], line, t) for t in args.covariates]
+            if not all(map(math.isfinite, fixed_values)):
                 continue
             v = np.array([number(row[k], line, name) for k, name in zip(index, names)])
             valid = np.isfinite(v)
+            many_levels |= valid & (minimum < maximum) & (v != minimum) & (v != maximum)
             np.fmin(minimum, v, out=minimum)
             np.fmax(maximum, v, out=maximum)
             binary &= (~valid) | (v == 1) | (v == 0)
             cases += v == 1
+            if affected is not None:
+                affected[pos] = np.packbits(v == 1)
             measured[pos] = np.packbits(valid)
-    # Transpose in small batches to avoid expanding the whole boolean matrix.
-    masks = np.zeros((len(names), (len(ids) + 7) // 8), np.uint8)
-    for i in range(0, len(ids), 2048):
-        part = np.unpackbits(measured[i : i + 2048], axis=1, count=len(names))
-        packed = np.packbits(part, axis=0)
-        masks[:, i // 8 : i // 8 + len(packed)] = packed.T
-    return names, masks, minimum < maximum, binary, cases
+            if on_row is not None:
+                on_row(pos, fixed_values, v)
+    masks = _packed_columns(measured, n)
+    del measured
+    # Only 0/1 columns need a second mask after reading the file.
+    case_masks = {}
+    if affected is not None and np.any(binary):
+        for k in np.flatnonzero(binary):
+            case_masks[k] = np.packbits(affected[:, k // 8] & (128 >> int(k % 8)) != 0)
+    varies = minimum < maximum
+    return names, masks, varies, binary, cases, case_masks, varies & ~many_levels & ~binary
 
 
 def _family_products(measured, sizes, parents, skip, rho):
@@ -156,9 +176,7 @@ def _summarizer(args, roster):
             products_with_references=products["genotyped_siblings"],
             products_without_duo_phase=products["no_one_parent_phase"],
             products=current,
-            products_rho0=_family_products(m, sizes, parents, skip, 0.0)[
-                "complete_one_parent_phase"
-            ],
+            products_rho0=_family_products(m, sizes, parents, skip, 0.0)["complete_one_parent_phase"],
             snp_se=math.sqrt(args.effective_markers / current)
             if current and args.effective_markers
             else None,
@@ -179,7 +197,27 @@ def _summarizer(args, roster):
     return summarize
 
 
+def family_roster(args):
+    typed = [r["id"] for r in rdr_ibd.records(args.genotyped, ["id"])]
+    if len(typed) != len(set(typed)) or set(typed) & rdr_ibd.MISSING:
+        raise ValueError("Missing or duplicate genotype IDs")
+    return FamilyRoster(typed, args.pedigree)
+
+
+def input_digests(args):
+    """Identify local inputs without embedding paths or participant identifiers."""
+    from hashlib import file_digest
+
+    result = {}
+    for key in ("pedigree", "genotyped", "phenotypes"):
+        with Path(getattr(args, key)).open("rb") as handle:
+            result[key] = file_digest(handle, "sha256").hexdigest()
+    return result
+
+
 def screen(args, stage):
+    if args.min_cases < 0:
+        raise ValueError("--min-cases must be nonnegative")
     if args.min_n < 1:
         raise ValueError("--min-n must be positive")
     if args.min_pair_n is None:
@@ -189,25 +227,27 @@ def screen(args, stage):
     if args.effective_markers is not None and not (1 <= args.effective_markers < math.inf):
         raise ValueError("--effective-markers must be finite and at least 1")
     rdr_plan.sibling_information([], args.sib_correlation, args.sibling_ibd_sd)
-    typed = [r["id"] for r in rdr_ibd.records(args.genotyped, ["id"])]
-    if len(typed) != len(set(typed)) or set(typed) & rdr_ibd.MISSING:
-        raise ValueError("Missing or duplicate genotype IDs")
-    roster = FamilyRoster(typed, args.pedigree)
+    roster = family_roster(args)
     # Before phasing we retain all potentially informative offspring. The
     # two bounds on family products show the sensitivity to one-parent phase.
-    names, bits, varies, binary, cases = _read(args, roster.ids)
+    names, bits, varies, binary, cases, case_masks, ambiguous = _read(args, roster.ids)
     stats = _summarizer(args, roster)
     selected = []
     with (stage / "traits.tsv").open("w", newline="") as f:
         for i, t in enumerate(names):
             d = stats(bits[i].tobytes())
-            status = (
-                "below_minimum"
-                if d["n"] < args.min_n
-                else ("eligible" if varies[i] else "constant")
-            )
+            ncase = int(cases[i]) if binary[i] and d["n"] else None
+            status = "eligible"
+            if d["n"] < args.min_n:
+                status = "below_minimum"
+            elif not varies[i]:
+                status = "constant"
+            elif args.min_cases and ambiguous[i]:
+                status = "check_binary_coding"
+            elif ncase is not None and ncase < args.min_cases:
+                status = "below_case_minimum"
             row = dict(
-                trait=t, status=status, cases=int(cases[i]) if d["n"] and binary[i] else None, **d
+                trait=t, status=status, cases=ncase, controls=None if ncase is None else d["n"] - ncase, **d
             )
             if i == 0:
                 w = csv.DictWriter(f, fieldnames=list(row), delimiter="\t", lineterminator="\n")
@@ -216,7 +256,7 @@ def screen(args, stage):
             if status == "eligible":
                 selected.append(i)
     (stage / "eligible_traits.txt").write_text("".join(names[i] + "\n" for i in selected))
-    count = 0
+    count = excluded_cases = 0
     if not args.no_pairs:
         # Pairs are eligible only if both traits pass individually. Require
         # overlap before computing information sums for a new observation mask.
@@ -226,7 +266,10 @@ def screen(args, stage):
             writer = csv.writer(f, delimiter="\t", lineterminator="\n")
             writer.writerow(["trait1", "trait2"])
             detail = csv.DictWriter(
-                g, fieldnames=["trait1", "trait2", *d], delimiter="\t", lineterminator="\n"
+                g,
+                fieldnames=["trait1", "trait2", "cases1", "controls1", "cases2", "controls2", *d],
+                delimiter="\t",
+                lineterminator="\n",
             )
             detail.writeheader()
             popcount = np.unpackbits(np.arange(256, dtype=np.uint8)[:, None], axis=1).sum(
@@ -234,23 +277,39 @@ def screen(args, stage):
             )
             for i, j in combinations(selected, 2):
                 both = bits[i] & bits[j]
-                if int(popcount[both].sum()) < args.min_pair_n:
+                n = int(popcount[both].sum())
+                if n < args.min_pair_n:
                     continue
-                detail.writerow(dict(trait1=names[i], trait2=names[j], **stats(both.tobytes())))
-                writer.writerow([names[i], names[j]])
-                count += 1
+                counts = {}
+                for side, k in enumerate((i, j), 1):
+                    if binary[k]:
+                        affected = int(popcount[case_masks[k] & both].sum())
+                        if affected < max(args.min_cases, 1) or affected == n:
+                            excluded_cases += 1
+                            break
+                        counts[f"cases{side}"] = affected
+                        counts[f"controls{side}"] = n - affected
+                else:
+                    detail.writerow(
+                        dict(trait1=names[i], trait2=names[j], **counts, **stats(both.tobytes()))
+                    )
+                    writer.writerow([names[i], names[j]])
+                    count += 1
     return dict(
         traits=len(names),
+        input_sha256=input_digests(args),
         eligible=len(selected),
         pairs=count,
         pairs_screened=not args.no_pairs,
         min_n=args.min_n,
         min_pair_n=args.min_pair_n,
+        min_cases=args.min_cases,
+        pairs_removed_for_case_counts=excluded_cases,
         sibling_correlation=args.sib_correlation,
         sibling_ibd_sd=args.sibling_ibd_sd,
         ibd_information_per_million=args.ibd_information_per_million,
         effective_markers=args.effective_markers,
-        genotyped_people=len(typed),
+        genotyped_people=len(roster.samples),
         all_genotyped_offspring=len(roster.ids),
         covariates=args.covariates,
         packed_pair_bytes_upper_bound=25 * len(roster.ids) * (len(roster.ids) - 1) // 2,
@@ -263,9 +322,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr screen", description=__doc__)
     for field in ("pedigree", "genotyped", "phenotypes", "out"):
         p.add_argument("--" + field, type=Path, required=True)
-    p.add_argument(
-        "--traits", nargs="+", help="Default: all non-covariate phenotype columns except id"
-    )
+    p.add_argument("--traits", nargs="+", help="Default: all non-covariate phenotype columns except id")
     p.add_argument("--covariates", nargs="*", default=[])
     p.add_argument(
         "--min-n",
@@ -277,6 +334,13 @@ def main(argv=None):
         "--min-pair-n",
         type=int,
         help="Required intersection for two eligible traits (default --min-n)",
+    )
+    p.add_argument(
+        "--min-cases",
+        type=int,
+        default=0,
+        help="Minimum cases for each 0/1 outcome, including each intersection. "
+        "Use 1000 for the GRDR collaboration. Both cases and controls must be present.",
     )
     p.add_argument("--no-pairs", action="store_true", help="Only count individual traits")
     p.add_argument("--sib-correlation", type=float, default=0.30)
@@ -298,9 +362,7 @@ def main(argv=None):
             stage = Path(temp) / "screen"
             stage.mkdir()
             summary = screen(args, stage)
-            (stage / "screen.json").write_text(
-                json.dumps(summary, allow_nan=False, indent=2) + "\n"
-            )
+            (stage / "screen.json").write_text(json.dumps(summary, allow_nan=False, indent=2) + "\n")
             stage.rename(args.out)
         print(
             f"Selected {summary['eligible']} of {summary['traits']} traits and {summary['pairs']} pairs for local review."

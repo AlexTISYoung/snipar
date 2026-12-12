@@ -248,7 +248,7 @@ class _Derivative:
 
 
 def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominators, settings,
-             *, fixed_basis=None):
+             *, fixed_basis=None, blocks=None):
     """Return the same joint-fit inputs as the spectral reference.
 
     Restore the uncentered diagonal even on a failed diagnostic. The caller
@@ -259,7 +259,7 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
     u = fixed_space(t, fixed - fixed.mean(axis=0)) if fixed_basis is None else fixed_basis
     original = reduced.diagonal().copy()
     try:
-        return _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u)
+        return _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u, blocks)
     finally:
         if sparse.issparse(reduced):
             reduced.setdiag(original)
@@ -268,7 +268,7 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
             np.fill_diagonal(reduced, original)
 
 
-def _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u):
+def _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u, blocks=None):
     n = reduced.shape[0]
     df = n - u.shape[1]
     if df < 2:
@@ -356,6 +356,8 @@ def _evaluate(t, y, packed, reduced, other, channels, available, denominators, s
     if depth_error or probe_error:
         raise DiagnosticError(depth_error, probe_error)
     c = _Derivative(reduced, u, x[1:], w[1:], steps, v[1:], initial[:, 1:], second, shape)
+    if blocks is not None:
+        blocks.lanczos(t,c)
     tr = {}
     if isinstance(packed, SparseContrasts):
         for chan in channels:

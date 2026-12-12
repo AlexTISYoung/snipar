@@ -3,6 +3,12 @@
 Marker estimation without stored SNP matrices
 ==============================================
 
+For 0/1 outcomes the program uses the same :doc:`liability conversion <rdr_binary>`
+as the stored-matrix analysis. Sibling entries needed for the conversion
+are available exactly. Each probe group repeats the conversion when
+estimating numerical uncertainty. See ``liability_numerical_se`` and
+``liability_numerical_covariance.tsv`` as well as ``liability_se``.
+
 Use ``snipar-rdr snp-rhe`` to check a marker analysis quickly on a defined
 phenotype roster. The default reads the genotype blocks once. With
 ``--fitted-component-se`` a second scan gives sampling intervals using the

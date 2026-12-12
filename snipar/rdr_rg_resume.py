@@ -28,6 +28,14 @@ def signature(args, root, metadata):
     files.extend(root / metadata[k] for k in ("pedigree", "excluded_families", "ids", "families", "blocks"))
     for item in metadata["bins"]:
         files += [root / item["K"], root / item["Q"]]
+    prevalence = getattr(args, "population_prevalences", None)
+    if prevalence is not None:
+        files.append(Path(prevalence))
+    from .rdr_liability import adjustment_path
+
+    manifest = adjustment_path(args.phenotypes)
+    if manifest is not None:
+        files.append(manifest)
     if args.pairs:
         files.append(Path(args.pairs))
     if args.design:
@@ -50,7 +58,7 @@ def signature(args, root, metadata):
         "variance_covariates",
         "strict",
     )
-    settings = [getattr(args, k) for k in fields]
+    settings = [getattr(args, k) for k in fields] + [getattr(args, "no_liability", False)]
     records = [bool(args.design), bool(args.pairs), settings, [_digest(p) for p in files]]
     return hashlib.sha256(_encoded(records)).hexdigest()
 

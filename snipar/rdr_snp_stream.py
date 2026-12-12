@@ -258,7 +258,7 @@ class SlabFit:
         for i in range(j, len(self.score_names)):
             yield self.blocks[i][sl], self.wa[i][sl]
 
-    def equations(self, phenotype_covariance, *, residuals=None):
+    def equations(self, phenotype_covariance, *, residuals=None, sibling_response=False):
         """Optionally collect multi-trait products in the same two matrix reads."""
         u, e, n, w = self.u, self.e, self.n, self.w
         p = u.shape[1]
@@ -273,6 +273,10 @@ class SlabFit:
         gram = np.zeros((m, m))
         d = np.zeros((m, k))
         obs = np.zeros(m)
+        if sibling_response:
+            from .rdr_liability_markers import SiblingResponse
+
+            response_blocks = SiblingResponse(self.pairs, m, self.ngen)
         scales = np.zeros(self.ngen)
         raw = np.zeros((k, k))
         rhs = np.zeros(k)
@@ -282,6 +286,8 @@ class SlabFit:
             self.kernel_products = np.zeros((k, t, t))
         for b, sl in enumerate(self.slices):
             kernels = self.kernels(sl, validate=True)
+            if sibling_response:
+                response_blocks.slab(sl, kernels)
             for j, a in enumerate(kernels):
                 ku[j, sl] = a @ u
                 if residuals is not None:
@@ -294,6 +300,8 @@ class SlabFit:
                         raw[j, l] += _product(a, kernels[l])
             weighted = []
             for i, (a, waw) in enumerate(self.scores(b, validate=True)):
+                if sibling_response:
+                    response_blocks.score(i, a)
                 bh[i, sl] = a @ H
                 if residuals is not None:
                     self.score_products[i] += residuals[sl].T @ (a @ residuals)
@@ -319,6 +327,8 @@ class SlabFit:
                 gram[i, j] += 2 * _product(wbi, bc[j]) + _product(reduced[i], reduced[j].T)
                 gram[j, i] = gram[i, j]
         self.scales = scales
+        if sibling_response:
+            self.sibling_response = response_blocks.finish(scales, self.kin is not None, u, bu)
         if phenotype_covariance:
             # Nonnegative least squares of residual products on P K P.
             # The fit determines only the SEs. Point estimates stay signed.
@@ -392,6 +402,7 @@ def estimate(
     variance_columns=(),
     reweight=False,
     probe_buffer_mib=2048,
+    liability=None,
 ):
     session = SlabFit(
         y,
@@ -406,7 +417,7 @@ def estimate(
         distance_columns,
         variance_columns,
     )
-    num, d, gram = session.equations(covariance_fit == "phenotype")
+    num, d, gram = session.equations(covariance_fit == "phenotype", sibling_response=liability is not None)
     if ibd_anchor_h2 is not None:
         if not np.isclose(num[0] / session.vp, ibd_anchor_h2, atol=2.0e-5, rtol=2.0e-5):
             raise ValueError("The IBD influence and supplied converged estimate disagree")
@@ -451,6 +462,10 @@ def estimate(
         from .rdr_snp_fit import add_reduced
 
         add_reduced(h, qc, common)
+    if liability is not None:
+        from .rdr_liability_markers import prepare
+
+        prepare(qc, liability, session.sibling_response, also_snp_only)
     if fitted_se is not None:
         from .rdr_snp_uncertainty import fitted_inference
 

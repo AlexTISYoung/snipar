@@ -10,6 +10,10 @@ same SNP kernels jointly with genome-wide segment IBD. You can use one array
 kernel or several disjoint bins of sequenced SNPs. Both analyses use siblings,
 duos and trios, and both report the joint sampling distribution of the estimates.
 
+For automatic liability conversion and the joint sampling covariance of
+binary-trait estimates, see :doc:`rdr_binary`. Supply
+``--population-prevalence`` to ``snp-fit`` for an external case fraction.
+
 For genetic correlations across several traits on the same marker panel, see
 :doc:`rdr_correlations`. That command forms all three coefficients with
 one fixed equation and accounts for their sampling covariance.
@@ -371,7 +375,8 @@ variance. For score-to-parameter map L, projected score matrices
 influence matrix is :math:`B=\sum_j L_j A_j-hP/n`. The covariance of two
 fractions is :math:`2\operatorname{tr}(B_1 V B_2 V)` under the Gaussian
 model. The common denominator is part of both matrices. The trace is exact
-through 128 measured offspring. Larger rosters use shared random sign
+through 128 measured offspring and up to 1,024 when the requested probe
+count is at least the number of participants. Larger rosters use shared random sign
 vectors. ``--component-se-probes`` defaults to 256 and
 ``--component-se-seed`` controls the seed. Compare ``trace_mcse`` with
 ``fitted_se``. Increasing the probe count reduces trace noise without

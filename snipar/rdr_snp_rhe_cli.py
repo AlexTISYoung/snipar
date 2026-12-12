@@ -11,6 +11,9 @@ from .rdr_snp_rhe import RandomizedFit
 
 
 def add_arguments(parser):
+    from .rdr_liability import add_arguments as add_scale_arguments
+
+    add_scale_arguments(parser)
     parser.add_argument("--phenotypes", type=Path, required=True)
     parser.add_argument("--trait", required=True)
     parser.add_argument("--covariates", nargs="*", default=[])
@@ -91,6 +94,10 @@ class Pilot:
         if not len(keep):
             raise ValueError("No complete phenotype and covariate records")
         family = roster.family[keep]
+        from . import rdr_liability
+
+        binary, self.binary_counts = rdr_liability.single(a, y[keep], x[keep])
+        self.liability = None
         ibd = None
         if a.design:
             from .rdr_snp_ibd import IBDAnchor
@@ -123,6 +130,12 @@ class Pilot:
             _orthogonal_check=len(keep) <= min(a.probes, 1024),
         )
 
+        if binary is not None:
+            i, j = rdr_liability.full_sibling_pairs(family)
+            resid = self.fit.e[np.argsort(self.fit.sort)]
+            product = resid[i] @ resid[j] / (self.fit.vp * len(i)) if len(i) else 0.0
+            self.liability = rdr_liability.profile(binary, (i, j), product)
+
     def add(self, name, x, z, major):
         # Include unmeasured siblings in the construction of Z upstream.
         self.fit.add(name, x[:, self.keep], z[:, self.keep], major=major)
@@ -142,7 +155,10 @@ class Pilot:
             rare=a.rare_bins,
             replay=measured if a.fitted_component_se else None,
             reweight=a.fitted_score_weights,
+            liability=self.liability,
         )
+        if self.binary_counts:
+            qc["binary_outcome"] = self.binary_counts
         if a.fitted_component_se:
             write_fitted(directory, qc["fitted_component_se"])
         if self.anchor is not None:
@@ -164,7 +180,10 @@ class Pilot:
             (v["numerical_over_sampling"] or 0.0) for v in qc["working_rows"]
         )
         write_table(directory / "estimates.tsv", qc["working_rows"])
-        for kind in ("working", "numerical"):
+        tables = ["working", "numerical"]
+        if "liability_covariance" in qc:
+            tables.extend(["liability", "liability_numerical"])
+        for kind in tables:
             rows = [
                 dict(parameter=key, **dict(zip(h, row))) for key, row in zip(h, qc[kind + "_covariance"])
             ]

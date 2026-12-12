@@ -43,6 +43,9 @@ if [[ "$stage" == inventory ]]; then
 else
   fit=(snp-rg --matrices "${MATRICES:?Set MATRICES to a local snp-grm bundle}" --phenotypes "$phe"
        --between-only --target "${TARGET:-snp_sum}" --seed "${TRACE_SEED:-1729}" --out "$out/fit")
+  if [[ -n "${POPULATION_PREVALENCES:-}" ]]; then fit+=(--population-prevalences "$POPULATION_PREVALENCES"); fi
+  if [[ "${NO_LIABILITY:-0}" == 1 ]]; then fit+=(--no-liability); fi
+  if [[ "${REPORT_LIABILITY:-0}" == 1 ]]; then report+=(--liability); fi
   if [[ -n "${TRACE_PROBES:-}" ]]; then fit+=(--trace-probes "$TRACE_PROBES"); fi
   if [[ -n "${TILE_MIB:-}" ]]; then fit+=(--tile-mib "$TILE_MIB"); fi
   if [[ -n "${PROBE_MIB:-}" ]]; then fit+=(--probe-buffer-mib "$PROBE_MIB"); fi

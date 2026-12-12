@@ -101,7 +101,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
              native_anchor=False, matrix_free_anchor=False, lanczos="auto",
              he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
-             trio_score='adjusted', trio_solver='auto'):
+             trio_score='adjusted', trio_solver='auto', binary_outcome=None):
     if trio_score not in {'adjusted', 'omit', 'raw'}:
         raise ValueError('trio_score must be adjusted, omit or raw')
     if lanczos == "auto" and ("stream" not in edges or return_fixed_anchor):
@@ -141,6 +141,10 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     kernels,den,counts,(si,sj)=bank(edges,trios,ids,strict=False,
                                    duo_trio_denominator=duo_trio_denominator,
                                    duo_trio_summary=duo_trio_stage)
+    blocks = None
+    if binary_outcome is not None:
+        from .binary import FamilyEntries
+        blocks = FamilyEntries(n,(si,sj))
     notes={}
     sib=None
     if len(si):
@@ -193,7 +197,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         reduced = reduce(edges, ids, families, x, e, kernels, den, counts, si, sj, grm,
                          duo_trio_denominator, duo_trio_stage,
                          fixed_pilot=anchor_pilot, native_anchor=native_anchor,
-                         matrix_free_anchor=matrix_free_anchor, lanczos=lanczos)
+                         matrix_free_anchor=matrix_free_anchor, lanczos=lanczos, binary_blocks=blocks)
         available = reduced.available
         notes["pair_evaluation"] = reduced.diagnostics
         notes["working_gram_evaluation"] = "streamed_projection"
@@ -306,7 +310,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             if origin_resolved and "origin_edges" not in edges:
                 combinations = pooled_origin_combinations(labels, origin_stages)
             contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved or ibd_working_weights,
-                                    retain_influence=ibd_working_se or ibd_working_weights or native_anchor,
+                                    retain_influence=ibd_working_se or ibd_working_weights or native_anchor or blocks is not None,
                                     fixed_pilot=anchor_pilot, **dense_options)
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
@@ -521,6 +525,16 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast,
                                                         dense_operator=dense_fixed_contrast)
         diagnostics["fixed_weights"] = coefficients
+    if blocks is not None:
+        # The pair order is preserved by bank() after matching the measured roster.
+        present = np.isin(edges["ids"], ids)
+        sibling = edges["sib"]
+        keep = present[sibling[:,0].astype(int)] & present[sibling[:,1].astype(int)]
+        if reduced is None:
+            blocks.collect_explicit(scored,x,contrast["influence"] if contrast is not None else None)
+        diagnostics["liability"] = blocks.summarize(
+            binary_outcome,families,e/np.sqrt(vp),sibling[keep,2],rho,labels,estimates,
+            gaussian=not ibd_working_weights)
     return estimates, diagnostics
 
 
@@ -536,7 +550,9 @@ def jackknife_groups(blocks,requested):
 
 
 def main(argv=None, joint12=False):
+    from snipar import rdr_liability
     p=argparse.ArgumentParser(description=__doc__)
+    rdr_liability.add_arguments(p)
     for key in ('design','phenotypes','out'):p.add_argument('--'+key,required=True,type=Path)
     if joint12:
         p.add_argument('--grm', type=Path, help='External diploid IBD. Pooled joint12 reads observed IBD directly from a current design built with --hbd.')
@@ -702,6 +718,10 @@ def main(argv=None, joint12=False):
     if getattr(args, "origin_resolved", False):
         data["origin_edges"] = read_origin_edges(args.design, des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
+    try:
+        binary, binary_counts = rdr_liability.single(args,y,x)
+    except (ValueError, OSError, csv.Error) as exc:
+        p.error(str(exc))
     certificate_mib = getattr(args, "ibd_psd_budget_mib", None)
     if (certificate_mib is None and getattr(args, "ibd_working_weights", False)
             and args.jackknife_groups >= 3 and 8 * kin.nnz >= kin.shape[0]**2):
@@ -720,7 +740,7 @@ def main(argv=None, joint12=False):
                         ibd_working_weights=getattr(args,"ibd_working_weights",False),
                         ibd_working_se=full and getattr(args,"ibd_working_se",False),
                         ibd_se_probes=getattr(args,"ibd_se_probes",128),ibd_se_seed=getattr(args,"ibd_se_seed",87131),
-                        **optional_fit)
+                        binary_outcome=binary if full else None, **optional_fit)
     def roster_fit(name, mask, full=False):
         if checkpoints is None:
             return run(mask, full)
@@ -728,6 +748,8 @@ def main(argv=None, joint12=False):
 
     result,qc=roster_fit("full", np.ones(len(y),bool), full=True)
     qc.update(trait=args.trait, covariates=args.covariates)
+    if binary_counts:
+        qc["binary_outcome"] = binary_counts
     if "parent_modes" in data:
         modes = data["parent_modes"][valid]
         qc["measured_by_typed_parents"] = {
@@ -828,6 +850,11 @@ def main(argv=None, joint12=False):
             cols.extend(["ibd_working_se","ibd_working_se_mcse"])
         if joint12:
             cols.extend(['interval_method','interval_se'])
+        if "liability" in qc:
+            cols.extend(["empirical_sibship_se","sample_fraction","population_prevalence",
+                         "prevalence_source","sibling_response","liability_response","liability_h2",
+                         "liability_se","liability_lower_95","liability_upper_95",
+                         "liability_se_method","weak_relationship_h2"])
         out=csv.DictWriter(f,cols,delimiter='\t',lineterminator='\n');out.writeheader()
         for name,row in result.items():out.writerow(dict(method=name,**{k:row.get(k,'') for k in cols[1:]}))
     qc['weights']={k:v['weights'] for k,v in result.items()}
@@ -836,5 +863,15 @@ def main(argv=None, joint12=False):
     Path(str(args.out)+'.qc.json').write_text(json.dumps(qc,indent=2,allow_nan=False)+'\n')
     primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")
+
+    if "liability" in qc:
+        detail = qc["liability"]
+        value = result[primary].get("liability_h2")
+        if value is None:
+            print("Liability conversion unavailable. Inspect the sibling response in QC.", file=sys.stderr)
+        else:
+            print(f"{primary} liability h2={value:.6g} (SE {result[primary]['liability_se']:.6g}), "
+                  f"prevalence {detail['population_prevalence']:.5g} ({detail['prevalence_source']}). "
+                  "Assumes " + detail["assumption"] + ".")
 
 if __name__=='__main__': main()

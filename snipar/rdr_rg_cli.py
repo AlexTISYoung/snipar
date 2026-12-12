@@ -7,6 +7,7 @@ from itertools import combinations
 import json
 from pathlib import Path
 import tempfile
+import sys
 
 import numpy as np
 
@@ -124,6 +125,7 @@ def batch(
     provider=None,
     strict=False,
     checkpoints=None,
+    conversion=None,
     **options,
 ):
     """Yield aggregated estimates per unique roster, permitting incremental saves."""
@@ -155,6 +157,14 @@ def batch(
             e = values - xx @ np.linalg.lstsq(xx, values, rcond=None)[0]
             zero = np.sqrt(np.mean(e**2, axis=0)) <= np.max(np.abs(values), axis=0) * 1.0e-12
             missing = [i for i, z in zip(active, zero) if z]
+        # A residualized binary trait can vary even when the intersection
+        # contains no cases or no controls. It cannot identify liability.
+        if conversion and conversion[1]:
+            for t in active:
+                if names[t] in conversion[2] and t not in missing:
+                    status = y[rows, t] > 0
+                    if not status.any() or status.all():
+                        missing.append(t)
         usable = [t for t in active if t not in missing]
         ix = {t: j for j, t in enumerate(usable)}
         good = [(a, b) for a, b in pairs if a in ix and b in ix]
@@ -163,7 +173,7 @@ def batch(
                 trait1=names[a],
                 trait2=names[b],
                 n=len(rows),
-                reason="insufficient observations or constant residual",
+                reason="insufficient observations, cases or controls, or constant residual",
             )
             for a, b in pairs
             if a not in ix or b not in ix
@@ -178,6 +188,10 @@ def batch(
             continue
         y0 = y[np.ix_(rows, usable)]
         ibd = None if provider is None else provider(rows, y0[:, 0], x[rows], families[rows])
+        if conversion is not None:
+            options["liability"] = conversion[0] is not None and any(
+                names[t] in conversion[2] for t in usable
+            )
         bank = rdr_rg.prepare(y0, x[rows], families[rows], bins, order[rows], excluded, ibd=ibd, **options)
         results = bank.pairs([(ix[i], ix[j]) for i, j in good])
         roster = dict(
@@ -186,6 +200,10 @@ def batch(
         records = [
             dict(trait1=names[i], trait2=names[j], **roster, **v) for (i, j), v in zip(good, results)
         ]
+        if conversion is not None:
+            from .rdr_liability_pairs import apply
+
+            apply(records, [names[i] for i in usable], y0, x[rows], families[rows], bank, conversion)
         summary = dict(group=group, **bank.qc, pairs=len(records), omitted=dropped)
         if checkpoints is not None:
             checkpoints.save(records, summary)
@@ -210,6 +228,28 @@ def run(args):
                 raise ValueError("Use a tab-separated pairs file with header trait1, trait2")
             pairs = [r for r in reader if r]
     names, request, y, x = load_outcomes(args.phenotypes, ids, args.covariates, args.traits, pairs)
+
+    from . import rdr_liability
+
+    meta = rdr_liability.scale_info(args.phenotypes)
+    raw_cases = (
+        set(meta.get("binary_traits", ()))
+        if meta
+        else {key for j, key in enumerate(names) if rdr_liability.raw_binary(y[np.isfinite(y[:, j]), j])}
+    )
+    binary = set(names) & raw_cases
+    assigned = None
+    if not getattr(args, "no_liability", False):
+        assigned = rdr_liability.read_prevalences(getattr(args, "population_prevalences", None))
+        if (set(assigned) & set(names)) - binary:
+            raise ValueError("Supply population prevalences for 0/1 traits only")
+        if assigned and binary - set(assigned):
+            print(
+                "Using analysis case fractions for unlisted outcomes: "
+                + ", ".join(sorted(binary - set(assigned))),
+                file=sys.stderr,
+            )
+    conversion = (assigned, meta, binary) if binary else None
 
     def indices(columns):
         if not set(columns).issubset(args.covariates) or len(set(columns)) != len(columns):
@@ -256,6 +296,7 @@ def run(args):
         provider=provider,
         strict=args.strict,
         checkpoints=checkpoints,
+        conversion=conversion,
         target=args.target,
         tile_mib=args.tile_mib,
         probes=args.trace_probes,
@@ -273,6 +314,9 @@ def run(args):
         raise ValueError("No requested pair has estimable adjusted phenotypes")
     rank = {(names[i], names[j]): z for z, (i, j) in enumerate(request)}
     summaries.sort(key=lambda r: rank[r["trait1"], r["trait2"]])
+    from .rdr_liability_pairs import align_columns
+
+    align_columns(summaries)
     dropped = [r for qc in reports for r in qc["omitted"]]
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=path.parent, prefix=".snp-rg-") as temp:
@@ -307,6 +351,9 @@ def run(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr snp-rg", description=__doc__)
+    from .rdr_liability import add_arguments
+
+    add_arguments(p, panel=True)
     p.add_argument("--matrices", required=True, help="existing snp-grm bundle")
     p.add_argument("--phenotypes", required=True, help="wide TSV with id, phenotypes and covariates")
     p.add_argument(
@@ -342,13 +389,17 @@ def main(argv=None):
         help="snp_sum, snp:BIN, total, residual_ibd, or a reduced matched ibd_only or marker_only fit",
     )
     p.add_argument(
-        "--trace-probes", type=int, help="Trace vectors per roster. Default exact through n=256, then 256. Use 0 for exact."
+        "--trace-probes",
+        type=int,
+        help="Trace vectors per roster. Default exact through n=256, then 256. Use 0 for exact.",
     )
     p.add_argument("--seed", type=int, default=1729)
+    p.add_argument("--tile-mib", type=int, help="Row tile budget in MiB (automatic, normally up to 512)")
     p.add_argument(
-        "--tile-mib", type=int, help="Row tile budget in MiB (automatic, normally up to 512)"
+        "--probe-buffer-mib",
+        type=int,
+        help="Separate workspace in MiB for trace vectors (automatic up to 512)",
     )
-    p.add_argument("--probe-buffer-mib", type=int, help="Separate workspace in MiB for trace vectors (automatic up to 512)")
     p.add_argument(
         "--checkpoint-dir", help="optional local restart directory, verified with SHA-256 of all inputs"
     )

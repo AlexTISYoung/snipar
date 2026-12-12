@@ -12,6 +12,9 @@ family_design		Biological family checks, parental status, unmeasured references 
 ibd		Caller and version, map, marker filters, callable length, segment thresholds by relationship and HBD threshold
 phase_qc		Masked-parent check on common markers, copy orientation, sibling sharing accuracy and differential failure
 markers		If used, variant classes, genotype QC, scaling reference, frequency and LD bins, marker equation choices and probes
+binary_outcome		If binary, define cases and controls, observation window, population at risk and individual or family selection
+prevalence		If converted, record sample or supplied prevalence, source, matching population and time window, and whether risks were adjusted for covariates
+scale		Indicator, centered or standardized outcome, or residual liability. Give liability estimates a separate analysis code
 trait_pairs		Harmonized pair codes, phenotype intersection, outcome directions, any differences between single-trait and bivariate rosters, target and missing pair reasons
 overlap		Other releases, consortia or samples known or suspected to overlap
 external_results		Any published estimate this local analysis would replace

@@ -40,5 +40,9 @@ esac
 "$rdr" design ${pair_flags[@]+"${pair_flags[@]}"} "${shared[@]}" --pedigree "$run/families.tsv" --origins "$joined/origins.tsv" \
   --sibling-states "$joined/sibling_states.tsv.gz" --out "$out/design.sqlite"
 if [[ "${BUILD_MARKER_GRM:-0}" == 1 ]]; then bash "$(dirname "$0")/marker_grm.sh" "$run" "$out"; fi
-"$rdr" joint12 --contrast-solver "${CONTRAST_SOLVER:-auto}" --design "$out/design.sqlite" --phenotypes "$phen" \
+options=(--contrast-solver "${CONTRAST_SOLVER:-auto}")
+if [[ -n "${POPULATION_PREVALENCE:-}" ]]; then options+=(--population-prevalence "$POPULATION_PREVALENCE"); fi
+if [[ -n "${POPULATION_PREVALENCES:-}" ]]; then options+=(--population-prevalences "$POPULATION_PREVALENCES"); fi
+if [[ "${NO_LIABILITY:-0}" == 1 ]]; then options+=(--no-liability); fi
+"$rdr" joint12 "${options[@]}" --design "$out/design.sqlite" --phenotypes "$phen" \
   --trait "$trait" --covariates "$@" --interval-se working --jackknife-groups 0 --out "$out/height"

@@ -182,6 +182,64 @@ def _marker(prefix, trait, ibd, covariates, weighting):
     )
 
 
+def _binary_summary(args, qc, out):
+    """Opt in to a second, labelled scale. Do not disclose counts or fitted risks."""
+    info = qc.get("liability")
+    if not info:
+        raise ValueError("No liability fit was available for the requested IBD trait")
+    source = info["prevalence_source"]
+    if source not in {"sample", "supplied"}:
+        raise ValueError("Unknown prevalence source")
+    observed = out["ibd"]["estimates"]["joint12"]
+    r = _rows(Path(str(args.ibd) + ".estimates.tsv"), "method")["joint12"]
+    d = _num(r["liability_response"], True)
+    _match(d * _num(r["liability_h2"]), observed["h2"], "liability coefficient")
+    method = r["liability_se_method"]
+    if method not in {"empirical_sibship", "working"}:
+        raise ValueError("Unknown liability standard error method")
+    e = _num(r["liability_se"], True)
+    _match(
+        d * e, r["empirical_sibship_se" if method == "empirical_sibship" else "working_se"], "liability SE"
+    )
+    _match(info["population_prevalence"], r["population_prevalence"], "population prevalence")
+    result = dict(prevalence_source=source, joint12=dict(h2=_num(r["liability_h2"]), se=e, method=method))
+    if source == "supplied":
+        result["population_prevalence"] = _num(info["population_prevalence"], True)
+    if args.markers:
+        if args.marker_weights != "standard":
+            raise ValueError("Use standard marker weights for the liability summary")
+        (fit,) = [r for r in _fit(args.markers)["fits"] if r["replicate"] == "full"]
+        marker = fit["liability"]
+        for k in ("population_prevalence", "sample_fraction", "between_derivative"):
+            _match(info[k], marker[k], k)
+        if any(info[k] != marker[k] for k in ("model", "prevalence_source", "cases", "controls")):
+            raise ValueError("The two analyses used different outcome or prevalence definitions")
+        details = fit["fitted_component_se"]
+        labels = out["markers"]["parameters"]
+        idx = [details["parameters"].index(k) for k in labels]
+        cov = np.asarray(details["liability_covariance"])[np.ix_(idx, idx)]
+        values = {r["parameter"]: r for r in details["rows"]}
+        tab = _rows(Path(str(args.markers) + ".fitted_components.tsv"), "parameter")
+        v = _rows(Path(str(args.markers) + ".fitted_liability_covariance.tsv"), "parameter")
+        if (
+            not np.allclose(cov, [[_num(v[i][j]) for j in labels] for i in labels])
+            or not np.allclose(cov, cov.T)
+            or not np.allclose(cov[:-1].sum(0), cov[-1])
+            or np.linalg.eigvalsh(cov).min() < -1.0e-7 * max(1.0e-8, np.abs(cov).max())
+        ):
+            raise ValueError("Inconsistent fitted liability sampling covariance")
+        estimates = {}
+        for i, k in enumerate(labels):
+            h, se = _num(tab[k]["liability_h2"]), _num(tab[k]["liability_se"], True)
+            _match(h, values[k]["liability_h2"], "marker liability estimate")
+            _match(se, values[k]["liability_se"], "marker liability standard error")
+            _match(se**2, cov[i, i], "marker liability variance")
+            estimates[k] = dict(h2=h, fitted_se=se)
+        _match(sum(estimates[k]["h2"] for k in labels[:-1]), estimates["total"]["h2"], "liability total")
+        result["markers"] = dict(parameters=labels, estimates=estimates, sampling_covariance=cov.tolist())
+    return result
+
+
 def summarize(args):
     for name in (args.cohort, args.analysis):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", name):
@@ -225,6 +283,10 @@ def summarize(args):
                     "--contrast-solver exact on the same roster for a matched report."
                 )
             out["markers"] = _marker(args.markers, args.trait, ibd, qc["covariates"], args.marker_weights)
+    if getattr(args, "include_liability", False):
+        if not args.ibd:
+            raise ValueError("Use --include-liability with a fitted analysis")
+        out["liability"] = _binary_summary(args, qc, out)
     return out
 
 
@@ -242,6 +304,11 @@ def main(argv=None):
         choices=("standard", "fitted"),
         default="standard",
         help="Use fitted_weights.tsv only when fitted weights are requested",
+    )
+    p.add_argument(
+        "--include-liability",
+        action="store_true",
+        help="Add the converted joint12 and matched marker estimates, SEs and supplied K",
     )
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args(argv)

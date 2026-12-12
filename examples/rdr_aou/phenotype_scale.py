@@ -1,61 +1,24 @@
 """Create matched mean-adjusted and mean-and-SD-adjusted phenotypes for GRDR."""
 import argparse
 import csv
+import json
 from pathlib import Path
 
 import numpy as np
 
 from snipar.rdr import load_design, phenotypes
+from snipar.rdr_scale import adjust, digest
 from snipar.rdr_power.cli import jackknife_groups
-
-
-def fit_log_variance(x, square):
-    """Fit the log link by Fisher scoring on squared training residuals."""
-    start = np.mean(square)
-    if start <= 0:
-        raise ValueError("The training phenotype has zero residual variance")
-    q, r = np.linalg.qr(x, mode="reduced")
-    if np.linalg.matrix_rank(r) != x.shape[1]:
-        raise ValueError("The variance covariates are rank deficient in a training fold")
-    coefficients = np.zeros(x.shape[1])
-    coefficients[0] = np.log(start)
-    for _ in range(100):
-        relative = square*np.exp(-(x@coefficients))
-        step = np.linalg.solve(r, q.T@(relative-1))
-        change = np.max(np.abs(x@step))
-        coefficients += step/max(1, change/.7)
-        if change < 1e-7:
-            return coefficients
-    raise ValueError("The log-variance regression did not converge in a training fold")
-
-
-def adjust(y, location, scale, folds):
-    centered = np.empty_like(y)
-    sd = np.empty_like(y)
-    for fold in np.unique(folds):
-        train = folds != fold
-        x = location[train]
-        b, _, rank, _ = np.linalg.lstsq(x, y[train], rcond=None)
-        df = len(x)-rank
-        if rank != x.shape[1] or df <= 0:
-            raise ValueError("The mean fit is rank deficient or has no residual degrees of freedom")
-        residual = y[train]-x@b
-        a = fit_log_variance(scale[train], residual**2*(len(x)/df))
-        centered[~train] = y[~train]-location[~train]@b
-        sd[~train] = np.exp((scale[~train]@a)/2)
-    if not (np.isfinite(sd).all() and (sd > 0).all()):
-        raise ValueError("A held-out fold has an invalid predicted standard deviation")
-    return centered, sd
 
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ('design', 'phenotypes', 'out'):
-        p.add_argument('--'+name, type=Path, required=True)
-    p.add_argument('--trait', default='y')
-    p.add_argument('--mean-covariates', nargs='+', required=True)
-    p.add_argument('--scale-covariates', nargs='+', required=True)
-    p.add_argument('--folds', type=int, default=5)
+    for name in ("design", "phenotypes", "out"):
+        p.add_argument("--" + name, type=Path, required=True)
+    p.add_argument("--trait", default="y")
+    p.add_argument("--mean-covariates", nargs="+", required=True)
+    p.add_argument("--scale-covariates", nargs="+", required=True)
+    p.add_argument("--folds", type=int, default=5)
     args = p.parse_args(argv)
     if args.out.resolve() in (args.phenotypes.resolve(), args.design.resolve()):
         p.error("The adjusted phenotype output must be separate from both inputs")
@@ -69,13 +32,28 @@ def main(argv=None):
         p.error("At least three measured dependency blocks and folds are required")
     location = np.column_stack((np.ones(len(y)), data[:, [cols.index(k) for k in args.mean_covariates]]))
     scale = np.column_stack((np.ones(len(y)), data[:, [cols.index(k) for k in args.scale_covariates]]))
-    centered, sd = adjust(y, location, scale, fold)
+    binary = bool(np.isin(y, (0.0, 1.0)).all())
+    manifest = args.out.with_name(args.out.name + ".adjustment.json")
+    if manifest.exists() or (binary and args.out.exists()):
+        p.error("Choose a fresh --out file for a binary outcome and its adjustment manifest")
+    centered, sd = adjust(y, location, scale, fold, binary=binary)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open('w', newline='') as stream:
-        rows = csv.writer(stream, delimiter='\t', lineterminator='\n')
-        rows.writerow(('id', 'mean_adjusted', 'mean_sd_adjusted', 'predicted_sd', 'fold'))
-        rows.writerows(zip(ids, centered, centered/sd, sd, fold, strict=True))
+    with args.out.open("w", newline="") as stream:
+        rows = csv.writer(stream, delimiter="\t", lineterminator="\n")
+        rows.writerow(("id", "mean_adjusted", "mean_sd_adjusted", "predicted_sd", "fold"))
+        rows.writerows(zip(ids, centered, centered / sd, sd, fold, strict=True))
+    if binary:
+        args.out.chmod(0o600)
+        info = dict(
+            version=1,
+            scale="matched_columns",
+            binary_traits=["mean_adjusted", "mean_sd_adjusted"],
+            phenotype_sha256=digest(args.out),
+        )
+        manifest.write_text(json.dumps(info, indent=2) + "\n")
+        manifest.chmod(0o600)
+        print("Keep the adjustment manifest with this file. Specify one adjusted column per fit.")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

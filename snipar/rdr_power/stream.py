@@ -294,7 +294,7 @@ def _trio_terms(overlap, cross, i, j, q, channel, home):
             cross[axis, :, key] += np.bincount(channel[hit], q[hit] * raw, minlength=7)
 
 
-def _diagonal_result(t, y, reduced, other, channels, available):
+def _diagonal_result(t, y, reduced, other, channels, available, blocks=None):
     """An already diagonal contrast covariance needs no eigenvectors.
 
     Off-home signed scores have no diagonal in this basis. Project the
@@ -305,6 +305,8 @@ def _diagonal_result(t, y, reduced, other, channels, available):
     if len(lam) < 2 or np.ptp(lam) < 1e-12 * max(1., np.max(np.abs(lam))):
         return None
     fit, c = contrast.fit_rotated(lam, t @ y)
+    if blocks is not None:
+        blocks.spectral(t,None,c)
     traces = dict.fromkeys(channels, 0.)
     for k, op in other.items():
         a = (t @ op.matrix @ t.T).diagonal()
@@ -319,7 +321,7 @@ def _diagonal_result(t, y, reduced, other, channels, available):
 
 def _contrast_result(
     t, x, y, lifted, reduced, other, channels, available, den, fixed_pilot=None, retain_influence=False,
-    *, fixed_basis=None
+    *, fixed_basis=None, blocks=None
 ):
     if reduced.shape[0] < 2:
         return None
@@ -330,6 +332,8 @@ def _contrast_result(
         return None
     lam, basis, rank = modes
     fit, c = contrast.fit_modes(t, y, lam, basis)
+    if blocks is not None:
+        blocks.spectral(t,basis,c)
     coeffs = [c]
     if fixed_pilot is not None:
         coeffs.append(contrast.pilot_slope(lam, fixed_pilot))
@@ -466,6 +470,7 @@ def reduce(
     native_anchor=False,
     matrix_free_anchor=False,
     lanczos=None,
+    binary_blocks=None,
 ):
     """Accumulate exact traces with the phenotype denominator in the last row.
 
@@ -605,6 +610,8 @@ def reduce(
     # Correct the raw overlap for fixed effects *jointly* with all other
     # estimates and the denominator. Remove unidentified columns as usual.
     normal = gram.project_gram(raw[:, order][:, :, order], f, u, [ab[k] for k in order])
+    if binary_blocks is not None:
+        binary_blocks.collect_streamed(order,rest,u,ab)
     del act, ab, variables, P
     if cached and parts is not None:
         reduced = reduced + parts.release(0)
@@ -612,17 +619,17 @@ def reduce(
     def exact():
         return _contrast_result(
             t, x, e, lifted, reduced, other, channels, available, denominators,
-            fixed_pilot, native_anchor, fixed_basis=fixed_basis
+            fixed_pilot, native_anchor, fixed_basis=fixed_basis, blocks=binary_blocks
         )
 
     def iterative(settings):
         from .lanczos import evaluate
         return evaluate(t, x, e, lifted, reduced, other, channels, available, denominators,
-                        settings, fixed_basis=fixed_basis)
+                        settings, fixed_basis=fixed_basis, blocks=binary_blocks)
 
     if (plan.request == "auto" and sparse.issparse(reduced) and not fixed_basis.shape[1]
             and reduced.count_nonzero() == np.count_nonzero(reduced.diagonal())):
-        estimate = _diagonal_result(t, e, reduced, other, channels, available)
+        estimate = _diagonal_result(t, e, reduced, other, channels, available, binary_blocks)
         decision = plan.report()
         decision.update(used="exact_diagonal" if estimate else "unidentified",
                         reason="diagonal_after_projection")

@@ -333,7 +333,7 @@ class RandomizedFit:
         self.pairs = pairs.shape[1]
         return kernels, scores
 
-    def _equations(self):
+    def _equations(self, *, binary=False):
         if self.done:
             raise RuntimeError("The marker fit has already finished")
         if any(self.count[name] == 0 for name in self.names):
@@ -376,6 +376,17 @@ class RandomizedFit:
         bh = np.stack([x[1] for x in scores])
         p = u.shape[1]
         bu = bh[:, :, :p]
+        if binary:
+            # Sibling entries and fixed-effect actions are already exact.
+            # No additional scan, dense relationship matrix or probes.
+            from .rdr_liability_markers import SiblingResponse
+
+            blocks = SiblingResponse(sibling_pairs(self.layout), b, self.ngen)
+            blocks.slab(slice(0, self.n), [term[0] for term in kernels])
+            for index, (local, _, _, _) in enumerate(scores):
+                if local is not None:
+                    blocks.score(index, local)
+            self.sibling_response = blocks.finish(scales, self.ibd is not None, u, bu)
         correction = -2 * np.einsum("aip,bip->ab", bu, ku)
         correction += np.einsum("apq,bqp->ab", u.T @ bu, u.T @ ku)
         for i, (_, _, _, ar) in enumerate(scores):
@@ -399,7 +410,9 @@ class RandomizedFit:
             self.traces.prepare(kernels, scores)
         return num, d, g, rd, rg
 
-    def finish(self, common=(), also_snp_only=False, *, rare=(), replay=None, reweight=False):
+    def finish(
+        self, common=(), also_snp_only=False, *, rare=(), replay=None, reweight=False, liability=None
+    ):
         """Return estimates, working covariance and *numerical* uncertainty.
 
         The probe-batch calculation measures only integration error and
@@ -418,7 +431,7 @@ class RandomizedFit:
             raise ValueError("Use distinct rare-marker bins disjoint from common-marker bins")
         if also_snp_only and self.ibd is None:
             raise ValueError("The reduced estimator requires a joint fit")
-        num, d, g, rd, rg = self._equations()
+        num, d, g, rd, rg = self._equations(binary=liability is not None)
         names = self.kernel_names
 
         def fit(response, gram):
@@ -451,12 +464,35 @@ class RandomizedFit:
                 add_reduced(out, audit, common)
                 if rare:
                     out["snp_only_rare"] = sum(out["snp_only:" + n] for n in rare)
+            if liability is not None:
+                from .rdr_liability_markers import prepare
+
+                audit["scales"] = dict(zip(names, self.scales))
+                prepare(audit, liability, self.sibling_response, also_snp_only)
             return out, audit
 
         h, qc = fit(d + rd.mean(axis=2), g + rg.mean(axis=2))
         rows, vc, corr = working_statistics(h, qc, common, rare=rare)
+        transformed = None
+        if liability is not None:
+            from .rdr_liability_markers import transform_rows, heads
+
+            transformed = transform_rows(qc, rows, h, vc, common, rare)
+
+        def points(estimates, audit):
+            raw = [estimates[k] for k in h]
+            if transformed is None:
+                return np.asarray(raw)
+            info = audit["liability"]
+            if "inverse_response" not in info:
+                raise ArithmeticError("Unstable liability response for a probe group. Increase --probes")
+            maps = heads(info, common, rare)
+            observed = [estimates[k] for k in info["parameters"]]
+            return np.r_[raw, np.vstack([maps[k] for k in h]) @ observed]
+
         if self.check:
-            mc = np.zeros_like(vc)
+            count = len(h) * (2 if transformed is not None else 1)
+            mc = np.zeros((count, count))
             groups = 0
         else:
             groups = min(16, self.probes // 2)
@@ -464,18 +500,25 @@ class RandomizedFit:
             # probe count has few divisors. Group pseudo-values approximate
             # independent averages with variance proportional to 1/size.
             fractions, pseudo = [], []
-            full = np.array(list(h.values()))
+            full = points(h, qc)
             for sel in np.array_split(np.arange(self.probes), groups):
 
                 def without(z):
                     return (z.sum(2) - z[:, :, sel].sum(2)) / (self.probes - len(sel))
 
-                alt = fit(d + without(rd), g + without(rg))[0]
+                alt = points(*fit(d + without(rd), g + without(rg)))
                 fraction = len(sel) / self.probes
                 fractions.append(fraction)
-                pseudo.append((full - (1 - fraction) * np.array([alt[n] for n in h])) / fraction)
+                pseudo.append((full - (1 - fraction) * alt) / fraction)
             delta = np.asarray(pseudo) - np.average(pseudo, axis=0, weights=fractions)
             mc = (delta.T * fractions) @ delta / (groups - 1)
+        if transformed is not None:
+            numerical = mc[len(h) :, len(h) :]
+            qc["liability_covariance"] = transformed.tolist()
+            qc["liability_numerical_covariance"] = numerical.tolist()
+            mc = mc[: len(h), : len(h)]
+            for row, err in zip(rows, np.sqrt(np.maximum(0.0, np.diag(numerical)))):
+                row["liability_numerical_se"] = float(err)
         for row, err in zip(rows, np.sqrt(np.maximum(np.diag(mc), 0.0))):
             row["numerical_se"] = float(err)
             row["numerical_over_sampling"] = float(err / row["se"]) if row["se"] else None

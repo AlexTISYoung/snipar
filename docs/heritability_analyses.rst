@@ -31,6 +31,11 @@ within-family LD, see :ref:`the summary-statistic examples <summary_examples>`.
    when a correlation is poorly determined, and pool summaries from two
    independent samples.
 
+:doc:`Adjust phenotypes and analyze binary outcomes <rdr_binary>`
+   Fit trait means and variances using ancestry PCs. Compare automatic
+   and supplied prevalences for two simulated case indicators and check
+   the scales of the SNP and IBD results.
+
 .. _summary_examples:
 
 .. rubric:: Family GWAS summary statistics
@@ -67,6 +72,7 @@ within-family LD, see :ref:`the summary-statistic examples <summary_examples>`.
    WGS and marker matrices <rdr_snp>
    Without SNP matrices <rdr_randomized>
    Genetic correlations <rdr_correlations>
+   PC adjustment and binary traits <rdr_binary>
    Robust GWAS example <family_ld_tutorial>
    Height and BMI <family_ld_biobank>
    IBD method and workflow <rdr>

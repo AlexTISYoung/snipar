@@ -373,6 +373,7 @@ def prepare(
     buffer_mib=None,
     distance_columns=(),
     variance_columns=(),
+    liability=False,
 ):
     """Compute one common score and its trace bank on a complete measured roster.
 
@@ -400,11 +401,18 @@ def prepare(
     if not bins or len({b[0] for b in bins}) != len(bins):
         raise ValueError("Expected uniquely named SNP bins")
     from .rdr_compute import score_workspace, correlation_probes
+
     probes = correlation_probes(len(y), probes)
     largest = int(np.unique(family, return_counts=True)[1].max())
     tile_mib, buffer_mib = score_workspace(
-        len(y), len(bins), largest, joint=ibd is not None, tile=tile_mib,
-        probes=buffer_mib, fitted=True, correlation=True
+        len(y),
+        len(bins),
+        largest,
+        joint=ibd is not None,
+        tile=tile_mib,
+        probes=buffer_mib,
+        fitted=True,
+        correlation=True,
     )
     session = SlabFit(
         y[:, 0],
@@ -426,11 +434,24 @@ def prepare(
     if not np.isfinite(sd).all() or np.any(sd <= np.maximum(np.max(np.abs(y), axis=0) * 1.0e-12, 0.0)):
         raise ValueError("Constant phenotype or no covariate-adjusted variance")
     r /= sd
-    obs, d, gram = session.equations(True, residuals=r)
+    marker_only = target == "marker_only" or ibd is None
+    local = liability and not (marker_only and between_only)
+    obs, d, gram = session.equations(True, residuals=r, sibling_response=local)
     active, weights, qc = _score(session, d, gram, target)
     genetic = _sym(np.einsum("i,ijk->jk", weights, session.score_products[active]))
     if not np.isclose(genetic[0, 0], weights @ obs[active] / session.vp, atol=1.0e-9, rtol=1.0e-8):
         raise ArithmeticError("Multivariate and univariate score products disagree")
+    if liability:
+        if not local or not session.pairs.shape[1]:
+            qc["sibling_fraction"] = 0.0
+        elif target == "ibd_only" or session.ngen == 1:
+            qc["sibling_fraction"] = float(weights @ session.sibling_response[active, 0])
+        elif target == "marker_only" and session.ngen == 2:
+            qc["sibling_fraction"] = float(weights @ session.sibling_response[active, 1])
+        else:
+            # A scalar rescaling is not identified for a mixture of separate
+            # genetic components with different sibling response matrices.
+            qc["sibling_fraction"] = None
     traces, half = trace_bank(session, active, weights, probes, seed, buffer_mib)
     qc.update(
         n=len(y),

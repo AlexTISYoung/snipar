@@ -1,6 +1,6 @@
 # Running generalized relatedness disequilibrium regression at a participating cohort
 
-Start by **screening all traits** for which your cohort can supply a well-defined phenotype. A pedigree, genotyped roster and phenotype table suffice. We propose a minimum of 5,000 distinct eligible offspring per trait and per trait-pair intersection. A person can contribute through a genotyped full sibling, a genotyped parent or both. A site with sibling pairs alone can contribute.
+Start by **screening all traits** for which your cohort can supply a well-defined phenotype. A pedigree, genotyped roster and phenotype table suffice. We propose a minimum of 5,000 distinct eligible offspring per trait and per trait-pair intersection. Each binary outcome must have at least 1,000 cases and at least one control on the corresponding roster. A person can contribute through a genotyped full sibling, a genotyped parent or both. A site with sibling pairs alone can contribute.
 
 The scripts operate locally. Review all proposed outputs under the study's disclosure rules. Small aggregate cells and details of rare family designs can require suppression. No step uploads files or attempts to link participants across cohorts.
 
@@ -10,11 +10,11 @@ The scripts operate locally. Review all proposed outputs under the study's discl
 |---|---|---|
 | `pedigree.tsv` | `family_id child_id mother_id father_id block_id` | One row per genotyped offspring. Group biological full siblings by their two parents. Use a common block for linked families. |
 | `genotyped.tsv` | `id` | Each genotyped person once, including parents and unphenotyped siblings. |
-| `phenotypes.tsv` | `id`, then numeric traits and covariates | Keep the phenotype and covariates for each measured offspring. Use a period for missing numerical values. |
+| `phenotypes.tsv` | `id`, then numeric traits and covariates | Keep the phenotype and covariates for each measured offspring. Use 0 for controls, 1 for cases and a period for missing numerical values. |
 
 Use tabs between the field names. Use the same local IDs in every input. Only parents in the genotyped file contribute observed parental copies. Check genetic kinship, age, sex and generation when identifying biological parents. Exclude duplicate samples and resolve monozygotic twins. A half sibling cannot substitute for a full sibling. Give genotyped siblings without a phenotype a place in the pedigree. They can improve the reference for the sibling with a phenotype.
 
-Install the [development version of snipar](https://github.com/AlexTISYoung/snipar/tree/development/audit-performance) in a clean environment using its build instructions. Check that `snipar-rdr plan --help`, `snipar-rdr joint12 --help` and `snipar-rdr report --help` work. Use the same revision across the site analyses and record it. The example runs from the directory containing this guide.
+Install the [development version of snipar](https://github.com/AlexTISYoung/snipar/tree/development/audit-performance) in a clean environment using its build instructions. Check that `snipar-rdr standardize --help`, `snipar-rdr plan --help`, `snipar-rdr joint12 --help` and `snipar-rdr report --help` work. Use the same revision across the site analyses and record it. The example runs from the directory containing this guide.
 
 ### Screen the full panel
 
@@ -22,8 +22,8 @@ Use a file with an ID, all candidate numerical traits and the listed covariates.
 
 ```bash
 snipar-rdr screen --pedigree data/pedigree.tsv --genotyped data/genotyped.tsv \
-  --phenotypes data/phenotypes.tsv --covariates age age2 sex birth_year \
-  --min-n 5000 --min-pair-n 5000 --out results/screen
+  --phenotypes data/phenotypes.tsv --covariates age age2 sex pc1 pc2 \
+  --min-n 5000 --min-pair-n 5000 --min-cases 1000 --out results/screen
 ```
 
 Review `traits.tsv`, `intersections.tsv`, `eligible_traits.txt` and `pairs.tsv` in `results/screen`. Check case counts and phenotype definitions. Eligibility at screening precedes the phase and IBD checks. Recheck the analysis counts before approving results. If different covariates or transformations are needed, group the traits with a common definition and repeat in separate directories.
@@ -44,6 +44,28 @@ Review `plan.json` for complete cases and matrix sizes and `local-review.json` f
 Fill in [the study definition](phenotype_definition.tsv). For education, use completed attainment in adults. Record how qualifications are assigned and, where justified, the country- and cohort-specific mapping to years. The Generation Scotland analysis uses the qualifications measure only. Keep qualification scales separate when they cannot be mapped defensibly. For cognition, report the test, age, administration mode and observed scores. Keep predicted values, school tests, older-age screens and qualifications separate from direct adult testing. For earnings distinguish individual labour income from household income, missing years from zero income and actual earnings from occupational proxies.
 
 Predefine the mean model and the population in which residual variance is measured. In heterogeneous cohorts, record whether adjustments use the parents, a family estimate, or the measured offspring themselves. A child's own PC can contain part of the signal. Fit all eligible ancestries in the primary sample. Report technical performance and phenotype coverage across backgrounds at an approved level of aggregation.
+
+### Adjust for ancestry with snipar
+
+Keep all ancestries. Supply ancestry principal component (PC) columns, preferably representing the parents' background on common axes. If you use offspring PCs or a family predictor based on the offspring, record the choice. Both can contain transmitted genetic variation.
+
+```bash
+snipar-rdr standardize --screen results/screen \
+  --pedigree data/pedigree.tsv --genotyped data/genotyped.tsv \
+  --phenotypes data/phenotypes.tsv --pcs pc1 pc2 --out results/adjusted
+```
+
+Use your prespecified set of PCs both here and in the screen. The software holds out whole pedigrees in five groups. It predicts each quantitative trait's mean from the screen covariates and its residual variance from the PCs. For indicators it fits logistic regression and uses the corresponding Bernoulli variance. Review `diagnostics.tsv` and the distribution of residuals across ancestry backgrounds. Use `--center-only` in a separate directory for mean adjustment alone. Leave the raw covariates out of subsequent analyses of the adjusted file. Keep `phenotypes.tsv` beside `adjustment.json`. Both contain sensitive information.
+
+### Choose the binary scale
+
+The software reports the observed result and, when identified, a liability estimate for each 0/1 outcome. By default it assumes unselected participants and uses each analysis sample's case fraction. When sampling depends on the individual's case status, you can supply population prevalences. Match the case definition, ages, time window and population. Use fractions strictly between 0 and 1 and the exact local trait names. For example, if the columns are `outcome_a` and `outcome_b`, a tab-separated file could be created with
+
+```bash
+printf 'trait\tprevalence\noutcome_a\t0.12\noutcome_b\t0.08\n' > data/prevalences.tsv
+```
+
+Add `--population-prevalences data/prevalences.tsv` to `run_panel.py`, `joint12`, `snp-fit` or `snp-rg`. For one phenotype `joint12` and `snp-fit` also accept `--population-prevalence 0.12`. Unlisted binary traits use their own case fraction. The supplied-prevalence model assumes independent sampling by individual status and comparable sampling odds after applying family eligibility. Recruitment through an affected relative or joint selection on two diagnoses needs separate treatment. Use `--no-liability` to retain just the indicator-scale analysis when appropriate. Review [the worked example and assumptions](https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/docs/rdr_binary.rst).
 
 ## 3. Pilot one chromosome
 
@@ -122,19 +144,23 @@ MATRICES=chip.matrices TRACE_PROBES=256 RESTART=local/pair-restart \
 Use the IBD design built with HBD records and one common-SNP panel. First print the commands, then run them locally. Either `--design` or `--matrices` can be used alone.
 
 ```bash
-python run_panel.py --screen results/screen --phenotypes data/phenotypes.tsv \
+python run_panel.py --screen results/screen --adjusted results/adjusted \
   --design design.sqlite --matrices chip.matrices --out results/panel --preview
-python run_panel.py --screen results/screen --phenotypes data/phenotypes.tsv \
+python run_panel.py --screen results/screen --adjusted results/adjusted \
   --design design.sqlite --matrices chip.matrices --out results/panel
 ```
 
-The panel fits IBD GRDR and common-SNP GRDR separately per trait and then calls `snp-rg` once on the selected trait pairs. It uses both within- and between-family comparisons for IBD. It uses between-family products of segregation deviations for the common-marker analyses. The single-marker-panel fit and the joint marker plus IBD fit in section 5 answer different questions.
+Omit a prevalence file for an unselected sample. Where applicable, add `--population-prevalences data/prevalences.tsv` to both commands. If the prespecified analysis uses raw phenotypes and linear adjustment, replace `--adjusted results/adjusted` with `--phenotypes data/phenotypes.tsv`. The panel fits IBD GRDR and common-SNP GRDR separately per trait and then calls `snp-rg` once on the selected trait pairs. It uses both within- and between-family comparisons for IBD. It uses between-family products of segregation deviations for the common-marker analyses. The single-marker-panel fit and the joint marker plus IBD fit in section 5 answer different questions.
 
 - To narrow the list, copy selected lines from `eligible_traits.txt` to a new file for `--traits`. For `--pairs` keep the header and order of the two trait columns in the original file. Use `--no-pairs` for single traits only.
 - Start with a single trait on one chromosome. The program selects the sibling solver from the number of measured contrasts, IBD density and available memory. Inspect `working_component_diagnostics.pair_evaluation.contrast_solver` in the QC file. Set `CONTRAST_SOLVER=exact` or use `run_panel.py --contrast-solver exact` to reproduce an exact fit. The site script does this automatically for a matched report with `MARKER_PREFIX`. Allow scratch space for the phase, segment and design files. Run one memory-intensive stage at a time. The software’s buffer sizes cover named arrays only.
-- Review `index.tsv`, the individual QC files, `pair-results/correlations.tsv` and `completed.json`. An interrupted analysis has no completion record. The screen and panel directories contain local trait names and are for use within your site. Use the reporting commands in sections 4–6 to prepare summaries.
+- Review `final_counts.tsv` and resolve any flags before including a trait or pair. Recheck the case and control counts on the actual analysis rosters. Review `index.tsv`, the individual QC files, `pair-results/correlations.tsv` and `completed.json`. An interrupted analysis has no completion record. The screen and panel directories contain local trait names and are for use within your site. Use the reporting commands in sections 4–6 to prepare summaries.
 
 ## 8. Review the proposed return
+
+The reporting commands default to the observed scale. For an eligible 0/1 result, `report --include-liability` adds the IBD and matched marker estimates on the liability scale. For pairs, `snp-rg-report --liability` produces a separate summary using the transformed signed coefficients and their sampling covariance. Assign this a distinct protocol code. The meta-analysis checks that each shared trait uses the same scale. Inspect the fitted and reported scales before release.
+
+If using the shell scripts, set `PHENOTYPES=results/adjusted/phenotypes.tsv` and omit the trailing covariates for the adjusted panel. Set `POPULATION_PREVALENCES=data/prevalences.tsv` if needed, or `POPULATION_PREVALENCE=0.12` for a single outcome in `run_site.sh`. Use `REPORT_LIABILITY=1` for a converted report or `NO_LIABILITY=1` to suppress the conversion entirely.
 
 - Check the inventory, number measured by parental status, number of contributing sibling pairs, origin support and phenotype definition. Keep pilot and genome-wide results distinct.
 - When approved, the requested return consists of the aggregate summary (`local-review.json` for one trait or the two files in `local-review/` for pairs) and completed phenotype definition. Review all counts for local release rules. A site can omit or combine sensitive cells and describe the change.

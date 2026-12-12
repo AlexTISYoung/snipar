@@ -85,7 +85,7 @@ def inventory(plan, names, minimum):
     return result
 
 
-def coefficients(fit, names, minimum):
+def coefficients(fit, names, minimum, liability=False):
     meta = json.loads((fit / "qc.json").read_text())
     if meta.get("format") != "snipar-snp-rg-v1" or "report" in meta:
         raise ValueError("Use an original snp-rg output directory")
@@ -104,8 +104,16 @@ def coefficients(fit, names, minimum):
     }:
         raise ValueError("Unknown target or missing marker bins")
     seen, rows = set(), []
+    converted = set()
     for row in _rows(fit / "correlations.tsv"):
         labels = _pair(row, names, seen)
+        if liability:
+            affected = [labels["trait" + k] for k in ("1", "2") if row.get("cases" + k)]
+            if affected:
+                if row.get("liability_method") not in ("local", "between_family"):
+                    raise ValueError("Requested liability moments are unavailable for a binary pair")
+                converted.update(affected)
+                row = dict(row, **{k: row["liability_" + k] for k in FIELDS[3:]})
         _, covariance, n = unpack(row)
         _count(n, minimum)
         se = np.sqrt(np.diag(covariance))
@@ -115,6 +123,10 @@ def coefficients(fit, names, minimum):
         rows.append(dict(**labels, n=n, **{k: float(row[k]) for k in FIELDS[3:]}))
     if len(rows) != _count(meta["estimated"], 1):
         raise ValueError("Incomplete correlation result")
+    if liability:
+        if not converted:
+            raise ValueError("Expected at least one converted binary outcome")
+        options["liability_traits"] = sorted(converted)
     return dict(format=meta["format"], target=target, markers=bins, estimated=len(rows), **options), rows
 
 
@@ -126,6 +138,8 @@ def run(args):
     report = dict(cohort=code(args.cohort), analysis=code(args.analysis), scope=args.scope)
     names = translations(args.names)
     if args.scope == "inventory":
+        if getattr(args, "liability", False):
+            raise ValueError("Use --liability with a fitted analysis")
         if not args.plan:
             raise ValueError("Use --plan for an inventory")
         rows = inventory(args.plan, names, args.min_n)
@@ -134,7 +148,7 @@ def run(args):
     else:
         if not args.fit:
             raise ValueError("Use --fit for a pilot or genome analysis")
-        options, rows = coefficients(args.fit, names, args.min_n)
+        options, rows = coefficients(args.fit, names, args.min_n, getattr(args, "liability", False))
         file = "correlations.tsv"
     args.out.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".snp-rg-report-") as tmp:
@@ -157,6 +171,11 @@ def main(argv=None):
     inputs = p.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--fit", type=Path, help="snp-rg output directory")
     inputs.add_argument("--plan", type=Path, help="plan --trait-pairs JSON")
+    p.add_argument(
+        "--liability",
+        action="store_true",
+        help="Use converted signed moments for binary traits. Give the analysis a distinct code",
+    )
     p.add_argument("--min-n", type=int, default=0, help="stop if any pair has fewer participants")
     p.add_argument("--out", type=Path, required=True, help="new local review directory")
     try:

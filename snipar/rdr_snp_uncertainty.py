@@ -3,7 +3,7 @@ import numpy as np
 from scipy.optimize import nnls
 
 
-EXACT_LIMIT = 128
+EXACT_LIMIT = 1024
 
 
 def _trace_basis(weights, scale):
@@ -102,13 +102,21 @@ def fitted_inference(qc, rare, common, h, probes, seed, covariance_times, scores
             weights.append(sum(z[1] for z in selected)-points[-1]*denom[active]/n)
         labels.extend(reduced_labels)
     weights = np.asarray(weights)
-    exact = n <= EXACT_LIMIT if trace_provider is None else trace_provider.exact
+    # Keep the small-roster guarantee, and avoid spending more on random
+    # probes than enumerating the basis when the basis fits comfortably.
+    exact = n <= min(EXACT_LIMIT, max(128, probes)) if trace_provider is None else trace_provider.exact
     probe_weights = weights
     if reweight:
         from .rdr_snp_weights import controls, compare
         basis = controls(white, design)
         if len(basis):
             probe_weights = np.vstack((weights, basis, denom[active]/n))
+    binary = None
+    if "liability" in qc:
+        from .rdr_liability_markers import fitted_directions
+        binary = fitted_directions(qc,common,rare,h,solver,denom[active]/n,labels)
+        if binary is not None:
+            probe_weights = np.vstack((probe_weights,binary[0]))
     width = n if exact else probes
     if probe_buffer_mib <= 0:
         raise ValueError("The trace probe buffer must be positive")
@@ -126,6 +134,10 @@ def fitted_inference(qc, rare, common, h, probes, seed, covariance_times, scores
         samples = np.einsum("ia,abp,jb->ijp", lift, samples, lift, optimize=True)
     samples = .5 * (samples + samples.swapaxes(0, 1))
     extra = {}
+    if binary is not None:
+        count = len(binary[0])
+        liability_samples = (samples[-count:,-count:],binary[1])
+        samples = samples[:-count,:-count]
     if reweight:
         numerators = np.asarray(qc["numerators"])[active]/qc["vp"]
         extended = samples
@@ -177,6 +189,9 @@ def fitted_inference(qc, rare, common, h, probes, seed, covariance_times, scores
     rows = [dict(parameter=k, h2=p, fitted_se=e, lower_95=p-1.95996398454*e,
                  upper_95=p+1.95996398454*e, trace_mcse=mc)
             for k, p, e, mc in zip(labels, points, se, mcse)]
+    if binary is not None:
+        from .rdr_liability_markers import fitted_results
+        extra.update(fitted_results(qc,rows,liability_samples,exact,transform))
     return dict(rows=rows, parameters=labels, covariance=cov.tolist(),
                 correlation=[[float(v/(a*b)) if a and b else None for v,b in zip(r,se)]
                              for r,a in zip(cov,se)], coefficients=dict(zip(names, theta.tolist())),

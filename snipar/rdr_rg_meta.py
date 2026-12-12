@@ -100,6 +100,7 @@ def _check_name(s):
 def read_sites(manifest):
     manifest = Path(manifest)
     sites, roots, signatures, values, pair_order, qc = set(), set(), set(), {}, {}, {}
+    converted = {}
     for row in _rows(manifest):
         if set(row) != {"cohort", "results"}:
             raise ValueError("Expected two columns named cohort and results in site manifest")
@@ -141,6 +142,7 @@ def read_sites(manifest):
             "covariates",
             "distance_covariates",
             "variance_covariates",
+            "liability_traits",
         )
         qc[name] = {k: meta.get(k) for k in fields}
         visited = set()
@@ -148,6 +150,10 @@ def read_sites(manifest):
             if not set(FIELDS).issubset(row):
                 raise ValueError(f"Missing coefficient or sampling covariance for {name}")
             pair = tuple(_check_name(row[k]) for k in ("trait1", "trait2"))
+            for trait in pair:
+                liability = trait in (meta.get("liability_traits") or ())
+                if converted.setdefault(trait, liability) != liability:
+                    raise ValueError(f"Different observed and liability scales across cohorts for {trait}")
             pair_set = frozenset(pair)
             if len(pair_set) != 2 or pair_set in visited:
                 raise ValueError(f"Invalid or duplicate pair in {name}")

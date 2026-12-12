@@ -177,7 +177,7 @@ def fixed_effects(y, x):
 def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=None,
              between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None, fitted_se=None,
              *, tile_bytes=0, covariance_fit="scores", fitted_total=False, distance_columns=(), also_snp_only=False,
-             variance_columns=(), reweight=False, probe_buffer_mib=2048):
+             variance_columns=(), reweight=False, probe_buffer_mib=2048, liability=None):
     """Fit a single measured roster. Source SNP matrices are indexed by order.
 
     family, y, x and optional (K_IBD, A_IBD) are in *measured* order. Each bin
@@ -205,12 +205,12 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
         raise ValueError("--also-snp-only needs both --design and --grm")
     if variance_columns and family_block_budget_bytes:
         raise ValueError("Use tile_bytes for a varying residual variance")
-    if tile_bytes or distance_columns or variance_columns or covariance_fit == "phenotype" or probe_buffer_mib != 2048:
+    if (liability is not None and family_block_budget_bytes) or tile_bytes or distance_columns or variance_columns or covariance_fit == "phenotype" or probe_buffer_mib != 2048:
         from . import rdr_snp_stream
         return rdr_snp_stream.estimate(
             y, x, family, bins, order, excluded, common_bins, ibd, between_only, ibd_anchor_h2,
             fitted_se, tile_bytes or 512*1024**2, covariance_fit, fitted_total, distance_columns, also_snp_only,
-            variance_columns, reweight, probe_buffer_mib)
+            variance_columns, reweight, probe_buffer_mib, liability=liability)
     if fitted_se is None and family_block_budget_bytes and ibd is None and not between_only and len(bins) == 1:
         from .resources import reserve_dense_workspace
         from . import rdr_snp_blocks
@@ -254,6 +254,10 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
     numerators = np.empty(m)
     gram = np.empty((m, m))
     n_excluded = 0
+    if liability is not None:
+        from .rdr_liability_markers import SiblingResponse, prepare
+        response_blocks = SiblingResponse(pairs,m,len(raw))
+        response_blocks.slab(slice(0,n),raw)
     for i, (kind, name) in enumerate(score_names):
         if kind == "ibd_anchor":
             a = submatrix(ibd[1], sort)
@@ -265,6 +269,8 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
         else:
             a = household_score(layout, household=(kind == "sibship"))
         project(a, u)
+        if liability is not None:
+            response_blocks.score(i,a)
         numerators[i] = residual @ (a @ residual)
         if kind == "ibd_anchor" and ibd_anchor_h2 is not None:
             if not np.isclose(numerators[i] / vp, ibd_anchor_h2, atol=2e-5, rtol=2e-5):
@@ -306,6 +312,8 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
               variance_components=dict(zip(names, variances)))
     if also_snp_only:
         add_reduced(h, qc, common_bins)
+    if liability is not None:
+        prepare(qc,liability,response_blocks.finish(scales,ibd is not None),also_snp_only)
     if fitted_se is not None:
         from .rdr_snp_uncertainty import component_statistics
         rare, probes, seed = fitted_se
@@ -474,6 +482,10 @@ def write_fitted(stage, components):
         else:
             print("Exactly identified scores. Fitted covariance weighting leaves the estimates unchanged.")
     parameters = components["parameters"]
+    if "liability_covariance" in components:
+        write_table(stage/"fitted_liability_covariance.tsv",
+                    [dict(parameter=name, **dict(zip(parameters, row)))
+                     for name,row in zip(parameters,components["liability_covariance"])])
     for label in ("covariance", "correlation"):
         write_table(stage/("fitted_"+label+".tsv"),
                     [dict(parameter=name, **dict(zip(parameters, row)))
@@ -516,6 +528,14 @@ def run(args):
     measured = np.flatnonzero(np.isfinite(yy) & np.isfinite(xx).all(axis=1))
     if len(measured) == 0:
         raise ValueError("No eligible complete phenotype/covariate records")
+    from . import rdr_liability
+    liability = None
+    binary, binary_counts = rdr_liability.single(args, yy[measured], xx[measured])
+    if binary is not None:
+        _, e, vp = fixed_effects(yy[measured], xx[measured])
+        i, j = rdr_liability.full_sibling_pairs(families[measured])
+        r = e[i] @ e[j] / (len(i) * vp) if len(i) else 0.
+        liability = rdr_liability.profile(binary, (i, j), r)
     block_budget = getattr(args, "family_block_budget_mib", 0)
     if block_budget < 0:
         raise ValueError("--family-block-budget-mib must be nonnegative")
@@ -597,6 +617,8 @@ def run(args):
                 ibd = (k_ibd, anchor)
             with tempfile.TemporaryDirectory(dir=args.work_dir, prefix="snipar-snp-fit-") as temp:
                 options = {"family_block_budget_bytes": block_budget * 1024**2} if block_budget else {}
+                if g < 0 and liability is not None:
+                    options["liability"] = liability
                 if paired:
                     options["also_snp_only"] = True
                 if tile_mib:
@@ -634,6 +656,10 @@ def run(args):
     estimates, cov, corr = (block_statistics(fit_rows[0], fit_rows[1:]) if requested else
                             working_statistics(fit_rows[0], qc_rows[0], common))
     names = list(fit_rows[0])
+    liability_cov = None
+    if liability is not None:
+        from .rdr_liability_markers import transform_rows
+        liability_cov = transform_rows(qc_rows[0],estimates,fit_rows[0],cov,common,rare)
     diagnostics = dict(trait=args.trait, covariates=args.covariates, common_bins=common,
                        se_method="pedigree_jackknife" if requested else "gaussian_working",
                        between_only=args.between_only, working_sibship_correlation=RHO,
@@ -642,12 +668,17 @@ def run(args):
                        jackknife_groups=requested, jackknife_group_sizes=np.bincount(groups).tolist(),
                        roster_n=len(ids), complete_n=len(measured),
                        fits=qc_rows)
+    if binary_counts:
+        diagnostics["binary_outcome"] = binary_counts
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     # All estimates and refits succeeded before any public result is published.
     with tempfile.TemporaryDirectory(dir=out.parent, prefix=".snp-fit-") as staging:
         stage = Path(staging)
         write_table(stage/"estimates.tsv", estimates)
+        if liability_cov is not None:
+            write_table(stage/"liability_covariance.tsv",
+                        [dict(parameter=k, **dict(zip(names,v))) for k,v in zip(names,liability_cov)])
         if fitted:
             components = qc_rows[0]["fitted_component_se"]
             write_fitted(stage, components)
@@ -663,6 +694,8 @@ def run(args):
 
 
 def add_arguments(parser):
+    from .rdr_liability import add_arguments as liability_arguments
+    liability_arguments(parser)
     parser.add_argument("--matrices", type=Path, required=True, help="Directory from snipar-rdr snp-grm")
     parser.add_argument("--pedigree", type=Path, help="Optional verification against the matrix pedigree")
     parser.add_argument("--phenotypes", type=Path, required=True, help="Tab-separated ID, trait and covariates")
@@ -718,12 +751,19 @@ def main(argv=None):
     try:
         _, diagnostics = run(args)
         print(f"Analyzed {diagnostics['complete_n']} participants. Estimates in {args.out}.estimates.tsv")
+        info = diagnostics["fits"][0].get("liability")
+        if info:
+            if "inverse_response" in info:
+                print(f"Liability columns use prevalence {info['population_prevalence']:.5g} "
+                      f"({info['prevalence_source']}). Assumes {info['assumption']}.")
+            else:
+                print("Liability conversion unavailable. Check the response in QC.")
         if diagnostics["fitted_component_se"]:
             print(f"Fitted genomic SEs in {args.out}.fitted_components.tsv")
         elif diagnostics["se_method"] == "gaussian_working":
             flags = "--fitted-component-se" + (" --fitted-total" if args.design else "")
             print(f"SEs use a working sibling correlation of {RHO}. For genomic SEs use {flags}.")
-    except (ArithmeticError, ValueError, FileNotFoundError) as exc:
+    except (ArithmeticError, ValueError, OSError, csv.Error) as exc:
         parser.exit(2, str(exc)+"\n")
 
 

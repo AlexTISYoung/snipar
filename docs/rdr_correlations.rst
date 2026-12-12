@@ -10,6 +10,11 @@ covariance on the same measured offspring. Use ``snipar-rdr snp-rg`` with a
 stored :doc:`marker panel <rdr_snp>`. For an analysis starting from robust
 GWAS summary statistics, see the separate :doc:`family_ld` method.
 
+For pairs involving a 0/1 trait, see :doc:`rdr_binary`. Set
+``--population-prevalences`` when appropriate. Use
+``snp-rg-report --liability`` to pool converted signed coefficients
+under a separate analysis code.
+
 Run a small example
 -------------------
 

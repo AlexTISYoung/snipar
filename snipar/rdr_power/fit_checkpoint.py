@@ -46,6 +46,11 @@ class FitCheckpoints:
                 paths[name] = value
             else:
                 options[name] = value
+        if "phenotypes" in paths:
+            from ..rdr_liability import adjustment_path
+            manifest = adjustment_path(paths["phenotypes"])
+            if manifest is not None:
+                paths["adjustment_manifest"] = manifest
         for suffix in ("-wal", "-journal"):
             paths["design" + suffix] = Path(str(args.design) + suffix)
         self.inputs = [(path, name in {"design-wal", "design-journal"}) for name, path in paths.items()]

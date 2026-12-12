@@ -97,7 +97,9 @@ If every participating nuclear family has a single genotyped offspring and only 
 
 Use a common set of ancestry axes across the eligible cohort. When constructing PCs, estimate the axes in unrelated reference individuals and project relatives onto the same axes. Family-background PCs from observed parental genotypes are useful where available. A child's own PCs, and averages across measured siblings, can contain realized transmissions. Report the choice of PC covariates and compare mean adjustment with mean and SD adjustment on the same eligible people.
 
-For quantitative traits, the following example predicts the conditional mean and SD with whole dependency blocks held out. The mean regression uses age, sex and the PCs. A log-link regression predicts variance from squared training residuals using the PCs. The two output phenotypes use the same held-out mean and differ only in scaling.
+For the primary all-ancestry analysis use [`snipar-rdr standardize`](../../docs/rdr_binary.rst) after [screening the panel](../rdr_meta/README.md). Include the PCs among the screen covariates. Supply the adjusted `phenotypes.tsv` with its `adjustment.json` for IBD and SNP fits. Omit the original covariates in those fits. Keep the raw indicators coded 0 for controls and 1 for cases before screening. Use `--min-n 5000 --min-cases 1000` in the screen and verify counts on each final roster. The liability output assumes an unselected cohort unless an appropriate population prevalence is supplied. Volunteer participation, differential recording of diagnoses and recruitment through relatives can all invalidate that assumption. Use `--no-liability` where the model is unsuitable.
+
+For a single quantitative trait, the following example predicts the conditional mean and SD with whole dependency blocks held out. The mean regression uses age, sex and the PCs. A log-link regression predicts variance from squared training residuals using the PCs. The two output phenotypes use the same held-out mean and differ only in scaling.
 
 ```bash
 pcs=()
@@ -112,6 +114,8 @@ for trait in mean_adjusted mean_sd_adjusted; do
     --interval-se working --jackknife-groups 0 --out "$out/height_$trait"
 done
 ```
+
+For an indicator, the single-trait example also writes `<output>.adjustment.json`. Retain it beside the output and select `mean_adjusted` or `mean_sd_adjusted` for one fit. Use `--population-prevalence` for this fit if sampling requires it. The panel command preserves the original trait names and is preferable for loading several named prevalences.
 
 Inspect held-out residual variance and predicted SDs across the PC range. The mean-and-SD fit estimates direct heritability on the standardized scale. With heterogeneous variances or genetic effects, the standardized and original-scale ratios can differ. The working SE treats the predicted mean and SD as fitted inputs. A pedigree jackknife targeting uncertainty from the entire procedure repeats the nuisance fits within each outer deletion.
 
