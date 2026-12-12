@@ -136,6 +136,14 @@ def test_cache_cli_and_old_design(tmp_path, monkeypatch):
     new = run([], "default")
     lanczos = run(["--contrast-lanczos", "--contrast-seed", "1"], "slq")
     assert lanczos == new
+    assert run(["--contrast-solver", "exact"], "exact") == new
+    assert run(["--contrast-solver", "lanczos"], "alias") == new
+    qc = json.loads((tmp_path / "default.qc.json").read_text())
+    decision = qc["working_component_diagnostics"]["pair_evaluation"]["contrast_solver"]
+    assert decision["requested"] == "auto" and decision["used"] == "exact"
+    assert decision["reason"] == "small_contrast"
+    with pytest.raises(SystemExit):
+        run(["--contrast-solver", "exact", "--contrast-lanczos"], "conflict")
     with pytest.raises(SystemExit):
         run(["--contrast-lanczos", "--contrast-probes", "3"], "few")
     with pytest.raises(SystemExit):

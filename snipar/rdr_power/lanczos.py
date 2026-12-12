@@ -25,6 +25,15 @@ class Settings:
             raise ValueError("Use at least 8 Lanczos steps, 16 probes and a nonnegative seed")
 
 
+class DiagnosticError(ArithmeticError):
+    """A split-probe or half-depth check requires more numerical work."""
+
+    def __init__(self, depth, probes):
+        self.issue = "both" if depth and probes else ("depth" if depth else "probes")
+        super().__init__(f"Lanczos diagnostic too large ({self.issue}). "
+                         "Increase depth and probes or use the exact fit")
+
+
 class SparseContrasts:
     """Accumulate projected upper-triangle observations on a sparse roster.
 
@@ -58,12 +67,17 @@ class SparseContrasts:
         levels.append(a)
 
     def release(self, channel):
+        result = self.matrix(channel)
+        self.levels[channel] = []
+        return result
+
+    def matrix(self, channel):
+        """Combine one channel without consuming it, allowing exact recovery."""
         n = self.t.shape[0]
         out = sparse.csr_matrix((n, n))
         for part in self.levels[channel]:
             if part is not None:
                 out = out + part
-        self.levels[channel] = []
         out = (out + out.T).tocsr()
         out.eliminate_zeros()
         return out
@@ -233,12 +247,28 @@ class _Derivative:
         return raw
 
 
-def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominators, settings):
-    """Return the same joint-fit inputs as the spectral reference."""
-    span = fixed - fixed.mean(axis=0)
-    scale = np.linalg.norm(span, axis=0)
-    u, s, _ = linalg.svd(t @ (span / np.where(scale > 0, scale, 1.0)), full_matrices=False)
-    u = u[:, s > 1.0e-10]
+def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominators, settings,
+             *, fixed_basis=None):
+    """Return the same joint-fit inputs as the spectral reference.
+
+    Restore the uncentered diagonal even on a failed diagnostic. The caller
+    may repeat the fit with more work or switch to the exact likelihood.
+    """
+    from .contrast import fixed_space
+
+    u = fixed_space(t, fixed - fixed.mean(axis=0)) if fixed_basis is None else fixed_basis
+    original = reduced.diagonal().copy()
+    try:
+        return _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u)
+    finally:
+        if sparse.issparse(reduced):
+            reduced.setdiag(original)
+            reduced.eliminate_zeros()
+        else:
+            np.fill_diagonal(reduced, original)
+
+
+def _evaluate(t, y, packed, reduced, other, channels, available, denominators, settings, u):
     n = reduced.shape[0]
     df = n - u.shape[1]
     if df < 2:
@@ -321,15 +351,15 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
     diag = dict(
         half_depth_change=float(errors[0] - estimate), split_probe_difference=float(errors[1] - errors[2])
     )
-    if abs(diag["half_depth_change"]) > 0.05 * se or abs(diag["split_probe_difference"]) > 0.2 * se:
-        raise ArithmeticError(
-            "Lanczos diagnostic too large. Increase depth and probes or use the exact fit"
-        )
+    depth_error = abs(diag["half_depth_change"]) > 0.05 * se
+    probe_error = abs(diag["split_probe_difference"]) > 0.2 * se
+    if depth_error or probe_error:
+        raise DiagnosticError(depth_error, probe_error)
     c = _Derivative(reduced, u, x[1:], w[1:], steps, v[1:], initial[:, 1:], second, shape)
     tr = {}
     if isinstance(packed, SparseContrasts):
         for chan in channels:
-            tr[chan] = c.trace(packed.release(chan)) / (2.0 * denominators[chan])
+            tr[chan] = c.trace(packed.matrix(chan)) / (2.0 * denominators[chan])
     elif channels:
         raw = c.channel_traces(packed)
         tr.update({chan: raw[chan] / denominators[chan] for chan in channels})

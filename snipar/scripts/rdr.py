@@ -51,7 +51,9 @@ def main(argv=None):
     d=commands.add_parser("design",help="build a phenotype-independent disk-backed cache of observed IBD moments")
     for k in ("pedigree","genotyped","segments","mask","out"):
         d.add_argument("--"+k,required=True)
-    d.add_argument("--pack-pairs", action="store_true", help="store signed pairs as lossless numerical blocks in the SQLite design")
+    d.add_argument("--pack-pairs", action=argparse.BooleanOptionalAction,
+                   help="Use lossless numerical blocks. Automatic for large designs. "
+                        "Use --no-pack-pairs for row-wise SQLite storage.")
     d.add_argument("--hbd",help="observed within-person IBD tracts, complete on the same callable mask; enables self-adjusted sibling sum and difference")
     d.add_argument("--sibling-states",help="complete phased full-sib IBD states in cM (id1,id2,chrom,start_cm,end_cm,state); use with --hbd")
     d.add_argument("--copy-reference", action="store_true",

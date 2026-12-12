@@ -342,13 +342,13 @@ def main(argv=None):
         help="snp_sum, snp:BIN, total, residual_ibd, or a reduced matched ibd_only or marker_only fit",
     )
     p.add_argument(
-        "--trace-probes", type=int, default=256, help="common trace vectors per roster, 0 for exact traces"
+        "--trace-probes", type=int, help="Trace vectors per roster. Default exact through n=256, then 256. Use 0 for exact."
     )
     p.add_argument("--seed", type=int, default=1729)
     p.add_argument(
-        "--tile-mib", type=int, default=512, help="row-slab budget, excludes inputs and probe workspace"
+        "--tile-mib", type=int, help="Row tile budget in MiB (automatic, normally up to 512)"
     )
-    p.add_argument("--probe-buffer-mib", type=int, default=512, help="separate trace vector workspace")
+    p.add_argument("--probe-buffer-mib", type=int, help="Separate workspace in MiB for trace vectors (automatic up to 512)")
     p.add_argument(
         "--checkpoint-dir", help="optional local restart directory, verified with SHA-256 of all inputs"
     )

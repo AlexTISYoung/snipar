@@ -117,7 +117,8 @@ def build_design(args):
                     JOIN categories c ON c.ma=f.mode AND c.mb=g.mode
                     WHERE ABS(x.q)>? ORDER BY edge,x.f,x.g,x.i,x.j"""
                 parameters = (len(block_names), TOL)
-                packed = getattr(args, "pack_pairs", False)
+                from .rdr_compute import pair_storage
+                packed = pair_storage(dest, getattr(args, "pack_pairs", None), rdr_blocks.BATCH)
                 if packed:
                     pair_count = rdr_blocks.save(dest, dest.execute(query, parameters), len(roster))
                 else:

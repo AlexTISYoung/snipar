@@ -30,18 +30,27 @@ def error_modes(kernel, contrasts, fixed):
     return projected_error_modes(diag, contrasts, fixed)
 
 
-def projected_error_modes(diag, contrasts, fixed):
-    """Diagonalize a precomputed T K T' on the residual contrast space."""
+def fixed_space(contrasts, fixed):
+    """Orthonormal span of estimable contrasts of centered covariates."""
     norms = np.linalg.norm(fixed, axis=0)
     standardized = fixed / np.where(norms > 0, norms, 1)
     u, s, _ = linalg.svd(contrasts @ standardized, full_matrices=False)
-    rank = int(np.count_nonzero(s > 1e-10))
+    return u[:, s > 1e-10]
+
+
+def projected_error_modes(diag, contrasts, fixed, *, fixed_basis=None):
+    """Diagonalize a precomputed T K T' on the residual contrast space."""
+    u = fixed_space(contrasts, fixed) if fixed_basis is None else fixed_basis
+    rank = u.shape[1]
     if len(diag) - rank < 2:
         return None
     if rank:
         (qr, tau), _ = linalg.qr(u[:, :rank], mode="raw")
         diag = _rotate(_rotate(diag, qr, tau, "L", "T"), qr, tau, "R", "N")[rank:, rank:]
-    lam, modes = linalg.eigh(diag, driver="evd", overwrite_a=True, check_finite=False)
+    # Divide-and-conquer requires > INT32_MAX workspace entries at
+    # about 32k contrasts on LP64 LAPACK. Use the low-workspace driver.
+    driver = "evd" if 2 * len(diag)**2 + 6 * len(diag) + 1 <= np.iinfo(np.int32).max else "evr"
+    lam, modes = linalg.eigh(diag, driver=driver, overwrite_a=True, check_finite=False)
     if np.ptp(lam) < 1e-12 * max(1., np.max(np.abs(lam))):
         return None
     if rank:
@@ -153,6 +162,11 @@ def dense_contrast_traces(operator, scores, combinations=None, *, stripe=192):
 def fit_modes(t, residuals, lam, basis):
     """REML and Fisher derivative on the residual contrast space."""
     z = basis.T @ (t @ residuals)
+    return fit_rotated(lam, z)
+
+
+def fit_rotated(lam, z):
+    """Fit the diagonal likelihood in already rotated coordinates."""
     fit = _diagonal(lam, z, np.empty((len(z), 0)), False)
     if not fit["converged"]:
         raise ValueError("Sibling-contrast REML has no verified interior solution")

@@ -520,15 +520,22 @@ def run(args):
     if block_budget < 0:
         raise ValueError("--family-block-budget-mib must be nonnegative")
     tile_mib = getattr(args, "tile_mib", None)
-    if tile_mib is None:
-        tile_mib = 0 if block_budget else 512
+    if tile_mib is None and block_budget:
+        tile_mib = 0
     fitted = getattr(args, "fitted_component_se", False)
     covariance_fit = getattr(args, "component_covariance", None)
     if covariance_fit is None:
         covariance_fit = "phenotype" if fitted and not block_budget else "scores"
     fitted_total = getattr(args, "fitted_total", False)
     reweight = getattr(args, "fitted_score_weights", False)
-    probe_buffer = getattr(args, "probe_buffer_mib", 2048)
+    from .rdr_compute import score_workspace
+    largest = int(np.unique(families[measured], return_counts=True)[1].max())
+    tile_mib, probe_buffer = score_workspace(
+        len(measured), len(bins), largest, joint=args.design is not None,
+        tile=tile_mib, probes=getattr(args, "probe_buffer_mib", None), fitted=fitted
+    )
+    if probe_buffer is None:
+        probe_buffer = 2048
     distance_names = getattr(args, "distance_covariates", None) or []
     if any(k not in args.covariates for k in distance_names) or len(set(distance_names)) != len(distance_names):
         raise ValueError("--distance-covariates must be distinct columns already listed in --covariates")
@@ -674,12 +681,12 @@ def add_arguments(parser):
     parser.add_argument("--fitted-score-weights", action="store_true",
                         help="Add a fitted-covariance weighting sensitivity analysis. "
                              "Requires --fitted-component-se --component-covariance phenotype")
-    parser.add_argument("--probe-buffer-mib", type=int, default=2048,
-                        help="Workspace target for trace probe batches in MiB (separate from --tile-mib)")
+    parser.add_argument("--probe-buffer-mib", type=int,
+                        help="Trace batch workspace in MiB (automatic up to 2048, separate from --tile-mib)")
     parser.add_argument("--component-covariance", choices=("scores", "phenotype"),
                         help="Estimate the SE model from whitened scores or projected phenotype products (default)")
     parser.add_argument("--tile-mib", type=int,
-                        help="Use family-aligned SNP matrix rows (default 512 MiB), avoiding dense score files. "
+                        help="Use family-aligned SNP matrix rows (automatic, normally up to 512 MiB), avoiding dense score files. "
                              "Budget covers row tiles only, excluding probes and native IBD fitting")
     parser.add_argument("--variance-covariates", nargs="+",
                         help="Fit a residual variance linear in these family-constant columns of --covariates. Use one fewer indicator than groups.")

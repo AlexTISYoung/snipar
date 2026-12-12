@@ -420,10 +420,24 @@ def plan(args):
         label["storage_bytes"].update(
             one_contrast_matrix=8 * label["sibship_contrasts"] ** 2,
             one_trio_matrix=8 * label["groups"]["T"]["measured"] ** 2,
+            connected_trio_pilot_workspace=14 * 8 * label["groups"]["T"]["measured"] ** 2,
+            connected_trio_converged_workspace=24 * 8 * label["groups"]["T"]["measured"] ** 2,
             exact_joint_ibd_score=8 * m * m,
             randomized_joint_ibd_score=0,
             randomized_point_actions=8 * m * args.bins * (2 * b + 3 * p + 2),
             randomized_fitted_actions=8 * m * args.bins * (5 * b + 3 * p + 3),
+        )
+        # IBD density and covariate rank after projection are not yet
+        # known at planning time. Give both dense numerical costs and
+        # leave solver selection to the fit on the measured roster.
+        from .rdr_power.contrast_plan import Settings, workspace_bytes
+        d = label["sibship_contrasts"]
+        exact, iterative = workspace_bytes(
+            d, min(d, len(args.covariates)), pairs=0, external_nnz=0,
+            sparse=False, settings=Settings()
+        )
+        label["storage_bytes"].update(
+            exact_contrast_workspace=exact, dense_lanczos_workspace=iterative
         )
         label["randomized_probes_planned"] = b
         label["tile_row_limit"] = width

@@ -367,10 +367,10 @@ def prepare(
     ibd=None,
     target="snp_sum",
     between_only=False,
-    tile_mib=512,
-    probes=256,
+    tile_mib=None,
+    probes=None,
     seed=1729,
-    buffer_mib=512,
+    buffer_mib=None,
     distance_columns=(),
     variance_columns=(),
 ):
@@ -391,7 +391,7 @@ def prepare(
         or np.shape(order) != (len(y),)
         or not np.isfinite(y).all()
         or not np.isfinite(x).all()
-        or tile_mib <= 0
+        or (tile_mib is not None and tile_mib <= 0)
     ):
         raise ValueError(
             "Expected two or more complete phenotypes, matching covariates and families, and a positive tile budget"
@@ -399,6 +399,13 @@ def prepare(
     bins = list(bins)
     if not bins or len({b[0] for b in bins}) != len(bins):
         raise ValueError("Expected uniquely named SNP bins")
+    from .rdr_compute import score_workspace, correlation_probes
+    probes = correlation_probes(len(y), probes)
+    largest = int(np.unique(family, return_counts=True)[1].max())
+    tile_mib, buffer_mib = score_workspace(
+        len(y), len(bins), largest, joint=ibd is not None, tile=tile_mib,
+        probes=buffer_mib, fitted=True, correlation=True
+    )
     session = SlabFit(
         y[:, 0],
         x,
@@ -439,6 +446,8 @@ def prepare(
         probes=int(probes),
         seed=int(seed),
         tiles=len(session.slices),
+        tile_mib=tile_mib,
+        probe_buffer_mib=buffer_mib,
     )
     return Bank(
         genetic, r.T @ r / len(y), session.kernel_products, session.kernel_gram, traces, half, sd, qc

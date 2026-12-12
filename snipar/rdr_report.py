@@ -217,6 +217,13 @@ def summarize(args):
             raise ValueError("Different family rosters. Re-run plan with the analysis mask and origins")
         out["ibd"] = ibd
         if args.markers:
+            computation = qc.get("working_component_diagnostics", {})
+            method = computation.get("pair_evaluation", {}).get("contrast_solver", {}).get("used")
+            if method == "controlled_lanczos":
+                raise ValueError(
+                    "The marker fit uses the exact IBD operator. Repeat joint12 with "
+                    "--contrast-solver exact on the same roster for a matched report."
+                )
             out["markers"] = _marker(args.markers, args.trait, ibd, qc["covariates"], args.marker_weights)
     return out
 

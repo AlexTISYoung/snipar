@@ -11,14 +11,14 @@ from scipy import sparse
 from scipy.linalg import LinAlgError
 from scipy.stats import norm, t as tdist
 
-from snipar import rdr_blocks
+from snipar import rdr_blocks, resources
 from snipar.rdr import load_design, phenotypes
-from .bank import BASIC, bank, embedded_kernel, gls_mean_kernel, origin_bank, pooled_origin_combinations
+from .bank import BASIC, bank, gls_mean_kernel, origin_bank, pooled_origin_combinations
 from .deletions import ordered_refits, protect_inputs, worker_count
 from .principal_kinship import CertifiedKinship
 from .quadratic import gram_terms, weighting
 from .sibship import SibshipDesign
-from .trio import quadratic_system
+from .trio_design import TrioDesign
 from .trio_score import LABEL as ADJUSTED_TT, adjusted_score
 
 NAMES = [*BASIC, "sibship_fisher", "rdr_fisher"]
@@ -99,11 +99,13 @@ def read_trios(path,design):
 def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
              duo_trio_denominator="qr", origin_resolved=False, ibd_working_se=False, ibd_se_probes=128, ibd_se_seed=87131,
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
-             native_anchor=False, matrix_free_anchor=False, lanczos=None,
-             he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=0, compressed_working_gram=False, dense_trio_reml=False,
-             trio_score='adjusted'):
+             native_anchor=False, matrix_free_anchor=False, lanczos="auto",
+             he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
+             trio_score='adjusted', trio_solver='auto'):
     if trio_score not in {'adjusted', 'omit', 'raw'}:
         raise ValueError('trio_score must be adjusted, omit or raw')
+    if lanczos == "auto" and ("stream" not in edges or return_fixed_anchor):
+        lanczos = None
     if lanczos is not None and ("stream" not in edges or return_fixed_anchor):
         raise ValueError("Lanczos requires streamed joint12 without a marker anchor")
     if native_anchor and (not return_fixed_anchor or ibd_working_weights or converged_components or origin_resolved):
@@ -111,6 +113,10 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     anchor_pilot = (.4, .6) if return_fixed_anchor and not native_anchor else None
     if matrix_free_anchor and (not return_fixed_anchor or "stream" not in edges or grm is None):
         raise ValueError("A streamed marker score requires observed diploid IBD and a pooled design")
+    if dense_budget_bytes is None and "stream" not in edges and grm is not None:
+        # Optional dense traces must still pass the fill and live reservation
+        # checks in contrast.py and ibd_weights.py.
+        dense_budget_bytes = min(2048 * 2**20, resources.get_memory_budget() // 4)
     dense_options = {"dense_budget_bytes": dense_budget_bytes} if dense_budget_bytes else {}
     if (he_reml_comparisons or he_reml_fixed is not None) and not ibd_working_weights:
         raise ValueError("HE/REML comparisons require --ibd-working-weights")
@@ -149,21 +155,17 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if trios is not None:
         select=np.flatnonzero(np.isin(trios['ids'],ids))
         if len(select)>=4:
-            # Only the two pair regressions remain sparse. The RDR Fisher
-            # score still needs the dense, measured-trio submatrices.
-            sk = []
-            for key in ("R", "B", "C"):
-                source = trios[key]
-                if sparse.issparse(source):
-                    block = source[select][:, select].astype(float, copy=False).toarray()
-                else:
-                    block = np.asarray(source[np.ix_(select, select)], dtype=float)
-                sk.append(block)
+            trio_design = TrioDesign.prepare(
+                trios, select, ids, solver="dense" if dense_trio_reml else trio_solver,
+                converged=converged_components
+            )
+            notes["trio_solver"] = trio_design.diagnostics
             try:
-                a,_,_=quadratic_system([*sk,np.eye(len(select))],trio_params,direct_kernel=True)
-                rdr=embedded_kernel(trios['ids'][select],ids,a)
+                rdr = trio_design.pilot(ids, trio_params)
             except (LinAlgError,ValueError) as err:
                 notes['rdr_fisher']=str(err)
+            if not converged_components or rdr is None:
+                del trio_design
     kernels.append(rdr)
     # Between complete trios, conditioning away the realized parental
     # component must precede rather than follow working GLS weighting.
@@ -216,15 +218,14 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     pilot_values = values.copy()
     component_fits = {}
     if converged_components:
-        from .converged import BlockREML, fit_trios
+        from .converged import BlockREML
         kernel_options = {"return_kernel": True} if ibd_working_weights else {}
         if sib is not None:
             component_fits["sibship_fisher"] = BlockREML(design.groups, x, y).fit(
                 sib_params, ("a", "h", "e"), **kernel_options)
         if rdr is not None:
-            component_fits["rdr_fisher"] = fit_trios(
-                ids, trios["ids"][select], sk, x, y, trio_params, **kernel_options,
-                **({"dense": True} if dense_trio_reml else {}))
+            component_fits["rdr_fisher"] = trio_design.fit(ids, x, y, trio_params, **kernel_options)
+            del trio_design
         if not component_fits and not ibd_working_weights:
             raise ValueError("No identifiable whole-sibship or complete-trio covariance component")
         for label, details in component_fits.items():
@@ -241,6 +242,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             notes["converged_components"].update(working_influences="expected Fisher at converged REML fits",
                 working_weights="fitted genome-wide IBD + sibship + residual")
     evaluate_gram = gram_terms
+    if compressed_working_gram is None:
+        compressed_working_gram = n >= 512 or origin_resolved
     if compressed_working_gram and reduced is None:
         from .projected_gram import gram_terms as evaluate_gram
         notes["working_gram_evaluation"] = "compressed_projection"
@@ -308,6 +311,9 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
+            if reduced is None:
+                contrast.setdefault("method", "exact")
+                notes["contrast_solver"] = dict(used="exact", reason="explicit_score_matrices")
             if native_anchor:
                 fixed_contrast = contrast["influence"]
             elif return_fixed_anchor:
@@ -535,7 +541,11 @@ def main(argv=None, joint12=False):
     if joint12:
         p.add_argument('--grm', type=Path, help='External diploid IBD. Pooled joint12 reads observed IBD directly from a current design built with --hbd.')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
-        p.add_argument('--dense-trio-reml', action='store_true',
+        trio_method = p.add_mutually_exclusive_group()
+        trio_method.add_argument('--trio-solver', choices=('auto', 'dense', 'reference'), default='auto',
+                                 help='Split disconnected complete-trio covariance blocks automatically. '
+                                      'Dense and reference use a single block, with or without factor reuse.')
+        trio_method.add_argument('--dense-trio-reml', action='store_true',
                        help='Reuse the complete-trio covariance factorization and Fisher information '
                             'when fitting converged components or fitted IBD weights.')
         p.add_argument('--converged-components', action='store_true',
@@ -558,21 +568,25 @@ def main(argv=None, joint12=False):
         p.add_argument('--materialize-scores', action='store_true',
                        help='Use explicit sparse score matrices and --grm for a numerical comparison. '
                             'By default pooled joint12 streams family pairs from the design.')
-        p.add_argument('--contrast-lanczos', action='store_true',
-                       help='Use controlled Lanczos quadrature for the genomic sibling contrast in '
-                            'pooled joint12. Small contrast systems still use exact diagonalization.')
+        solver = p.add_mutually_exclusive_group()
+        solver.add_argument('--contrast-solver', choices=('auto', 'exact', 'lanczos'), default='auto',
+                            help='Automatically choose exact diagonalization or controlled Lanczos for '
+                                 'pooled streaming based on contrast count, sparsity and memory. '
+                                 'Other designs use exact calculations.')
+        solver.add_argument('--contrast-lanczos', dest='contrast_solver', action='store_const',
+                            const='lanczos', help='Alias for --contrast-solver lanczos.')
         p.add_argument('--contrast-depth', type=int, help='Lanczos steps (default 16, minimum 8)')
         p.add_argument('--contrast-probes', type=int, help='Lanczos probes (default 64, minimum 16)')
         p.add_argument('--contrast-seed', type=int, help='Lanczos random seed (default 781)')
-        p.add_argument('--compressed-working-gram', action='store_true',
-                       help='Use low-rank projection with explicit matrices. The default streaming fit '
+        p.add_argument('--compressed-working-gram', action=argparse.BooleanOptionalAction,
+                       help='Automatic for large or origin-resolved explicit score banks. Streaming '
                             'already uses low-rank projection.')
-        p.add_argument('--dense-ibd-budget-mib', type=int, default=0,
+        p.add_argument('--dense-ibd-budget-mib', type=int,
                        help='Maximum extra MiB for optional dense sibling-contrast and IBD score traces '
-                            'shared across refits in this process (default: 0).')
-        p.add_argument('--ibd-psd-budget-mib', type=int, default=0,
+                            'shared across refits (automatic up to 2048, zero disables).')
+        p.add_argument('--ibd-psd-budget-mib', type=int,
                        help='Maximum MiB for one dense Cholesky array to certify the measured IBD matrix '
-                            'for this fit and all pedigree deletions. Zero uses the usual spectral checks.')
+                            'for deletion fits (automatic on dense working models, zero disables).')
         p.add_argument('--ibd-se-probes', type=int, default=128,
                        help='Rademacher probes for the IBD SE trace (at least 16); zero gives an exact trace. Samples up to 384 use exact traces.')
         p.add_argument('--ibd-se-seed', type=int, default=87131, help='Seed for IBD working-SE trace probes.')
@@ -596,8 +610,8 @@ def main(argv=None, joint12=False):
                    help='Save component h2, fitted weights, roster size and phenotype variance for each deletion in QC.')
     p.add_argument('--fit-checkpoints', type=Path, metavar='DIR',
                    help='Resume successful full and delete-group fits from a content-checked directory.')
-    p.add_argument('--jackknife-workers', type=int, default=1,
-                   help='Maximum concurrent delete-group refits (default: 1). Shares the loaded design and GRM.')
+    p.add_argument('--jackknife-workers', type=int,
+                   help='Maximum concurrent delete-group refits (automatic from CPU, memory and group count).')
     p.add_argument('--jackknife-memory-gib', type=float,
                    help='Optional total process memory allowance in GiB for choosing delete-group concurrency.')
     args=p.parse_args(argv)
@@ -606,13 +620,15 @@ def main(argv=None, joint12=False):
         args.jackknife_groups = 0 if interval_method == 'working' else 12
     if joint12 and interval_method == 'jackknife' and not args.jackknife_groups:
         p.error("--interval-se jackknife requires at least three jackknife groups")
-    if getattr(args, "dense_ibd_budget_mib", 0) < 0:
+    if (getattr(args, "dense_ibd_budget_mib", None) or 0) < 0:
         p.error("--dense-ibd-budget-mib must be nonnegative")
-    if getattr(args, "ibd_psd_budget_mib", 0) < 0:
+    if (getattr(args, "ibd_psd_budget_mib", None) or 0) < 0:
         p.error("--ibd-psd-budget-mib must be nonnegative")
     if getattr(args, "ibd_psd_budget_mib", 0) and not (args.ibd_working_se or args.ibd_working_weights):
         p.error("--ibd-psd-budget-mib requires --ibd-working-weights or --ibd-working-se")
     if args.jackknife_groups in (1,2) or args.jackknife_groups<0:p.error("--jackknife-groups must be zero or at least 3")
+    if args.jackknife_workers is None:
+        args.jackknife_workers = 1 if args.jackknife_groups < 6 else min(8, resources.available_cpus())
     if args.jackknife_workers < 1:
         p.error("--jackknife-workers must be positive")
     if args.jackknife_memory_gib is not None and not (0 < args.jackknife_memory_gib < np.inf):
@@ -632,26 +648,30 @@ def main(argv=None, joint12=False):
     if joint12:
         options = {k: getattr(args, "contrast_"+k) for k in ("depth", "probes", "seed")
                    if getattr(args, "contrast_"+k) is not None}
-        if args.contrast_lanczos:
+        if args.contrast_solver == "lanczos":
             if args.materialize_scores or args.origin_resolved or args.ibd_working_se or args.ibd_working_weights:
-                p.error("--contrast-lanczos requires streamed joint12 with the sibship working model")
+                p.error("--contrast-solver lanczos requires streamed joint12 with the sibship working model")
             from .lanczos import Settings
             try:
                 optional_fit["lanczos"] = Settings(**options)
             except ValueError as error:
                 p.error(str(error))
         elif options:
-            p.error("Use --contrast-lanczos with --contrast-depth, --contrast-probes or --contrast-seed")
+            p.error("Use --contrast-solver lanczos with --contrast-depth, --contrast-probes or --contrast-seed")
+        elif args.contrast_solver == "exact":
+            optional_fit["lanczos"] = None
     if getattr(args, "trio_score", "adjusted") != "adjusted":
         optional_fit["trio_score"] = args.trio_score
         if args.trio_score == "raw":
             print("Warning: the legacy raw trio score may amplify parental covariance. "
                   "Use the adjusted default for inference.", file=sys.stderr)
+    if getattr(args, "trio_solver", "auto") != "auto":
+        optional_fit["trio_solver"] = args.trio_solver
     if getattr(args, "dense_trio_reml", False):
         optional_fit["dense_trio_reml"] = True
-    if getattr(args, "compressed_working_gram", False):
-        optional_fit["compressed_working_gram"] = True
-    if getattr(args, "dense_ibd_budget_mib", 0):
+    if getattr(args, "compressed_working_gram", None) is not None:
+        optional_fit["compressed_working_gram"] = args.compressed_working_gram
+    if getattr(args, "dense_ibd_budget_mib", None) is not None:
         optional_fit["dense_budget_bytes"] = args.dense_ibd_budget_mib * 1024**2
     if getattr(args, "he_reml_comparisons", False) or getattr(args, "he_reml_fixed_weights", None):
         if not args.ibd_working_weights:
@@ -682,9 +702,13 @@ def main(argv=None, joint12=False):
     if getattr(args, "origin_resolved", False):
         data["origin_edges"] = read_origin_edges(args.design, des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
-    certificate_requested = getattr(args, "ibd_psd_budget_mib", 0) > 0
+    certificate_mib = getattr(args, "ibd_psd_budget_mib", None)
+    if (certificate_mib is None and getattr(args, "ibd_working_weights", False)
+            and args.jackknife_groups >= 3 and 8 * kin.nnz >= kin.shape[0]**2):
+        certificate_mib = min(512, resources.get_memory_budget() // (4 * 2**20))
+    certificate_requested = bool(certificate_mib)
     if certificate_requested:
-        certified = CertifiedKinship.prepare(*grm, ids, args.ibd_psd_budget_mib*1024**2)
+        certified = CertifiedKinship.prepare(*grm, ids, certificate_mib*1024**2)
         if certified is not None:
             grm = certified
             del kin

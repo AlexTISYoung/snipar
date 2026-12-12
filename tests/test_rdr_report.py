@@ -159,3 +159,17 @@ def test_mismatch_is_rejected(tmp_path, error):
     with pytest.raises(SystemExit):
         main(cmd)
     assert not (tmp_path / "private" / "out.json").exists()
+
+def test_joint_report_requires_same_contrast_solver(tmp_path):
+    cmd = setup_case(tmp_path) + [
+        "--scope", "pilot", "--ibd", str(tmp_path / "h"), "--markers", str(tmp_path / "k")
+    ]
+    path = tmp_path / "h.qc.json"
+    obj = json.loads(path.read_text())
+    obj["working_component_diagnostics"] = {
+        "pair_evaluation": {"contrast_solver": {"used": "controlled_lanczos"}}
+    }
+    path.write_text(json.dumps(obj))
+    with pytest.raises(SystemExit):
+        main(cmd)
+    assert not (tmp_path / "private" / "out.json").exists()

@@ -16,7 +16,7 @@ from numba import njit
 from scipy import sparse
 
 from .. import rdr_blocks
-from . import contrast
+from . import contrast, contrast_plan
 from . import projected_gram as gram
 from .quadratic import Quadratic
 
@@ -294,12 +294,38 @@ def _trio_terms(overlap, cross, i, j, q, channel, home):
             cross[axis, :, key] += np.bincount(channel[hit], q[hit] * raw, minlength=7)
 
 
-def _contrast_result(
-    t, x, y, lifted, reduced, other, channels, available, den, fixed_pilot=None, retain_influence=False
-):
-    if len(reduced) < 2:
+def _diagonal_result(t, y, reduced, other, channels, available):
+    """An already diagonal contrast covariance needs no eigenvectors.
+
+    Off-home signed scores have no diagonal in this basis. Project the
+    remaining scores and their low-rank corrections before taking diagonals.
+    This shortcut applies only when no projected covariate remains.
+    """
+    lam = reduced.diagonal()
+    if len(lam) < 2 or np.ptp(lam) < 1e-12 * max(1., np.max(np.abs(lam))):
         return None
-    modes = contrast.projected_error_modes(reduced, t, x - x.mean(axis=0))
+    fit, c = contrast.fit_rotated(lam, t @ y)
+    traces = dict.fromkeys(channels, 0.)
+    for k, op in other.items():
+        a = (t @ op.matrix @ t.T).diagonal()
+        if op.basis is not None:
+            b = t @ op.basis
+            a += np.sum((b @ op.correction) * b, axis=1)
+        traces[k] = a @ c
+    return dict(a=float(fit["theta"][0]), e=float(fit["theta"][1]),
+                trace_self=float(c @ c), traces=np.array([traces[k] for k in available]),
+                rank=0, dim=len(c), score_norm=fit["score_norm"], method="exact_diagonal")
+
+
+def _contrast_result(
+    t, x, y, lifted, reduced, other, channels, available, den, fixed_pilot=None, retain_influence=False,
+    *, fixed_basis=None
+):
+    if reduced.shape[0] < 2:
+        return None
+    if sparse.issparse(reduced):
+        reduced = reduced.toarray(order="F")
+    modes = contrast.projected_error_modes(reduced, t, x - x.mean(axis=0), fixed_basis=fixed_basis)
     if modes is None:
         return None
     lam, basis, rank = modes
@@ -310,7 +336,17 @@ def _contrast_result(
     raw = np.zeros((len(coeffs), 7))
     # Only a band of rows of the fitted contrast derivative is needed.
     # Discard this band immediately after accumulating its six inner products.
-    if len(channels):
+    if channels and hasattr(lifted, "matrix"):
+        # Sparse channels contain both triangles, unlike the dense format.
+        for channel in channels:
+            a = lifted.matrix(channel)
+            for start in range(0, len(c), 96):
+                sl = slice(start, start + 96)
+                u = basis[:, sl]
+                value = np.sum(u * (a @ u), axis=0)
+                for k, coeff in enumerate(coeffs):
+                    raw[k, channel] += 0.5 * (value @ coeff[sl])
+    elif len(channels):
         for start in range(0, len(basis), 192):
             for j, coeff in enumerate(coeffs):
                 slab = (basis[start : start + 192] * coeff) @ basis.T
@@ -482,16 +518,15 @@ def reduce(
     d = t.shape[0]
     ct = t.T.tocsr()
     columns = ct.indptr, ct.indices, ct.data
-    # For sparse designs the iterative calculation can avoid both dense
-    # contrast arrays. For dense ones, keep the packed representation.
-    iterative = lanczos is not None and d > max(256, lanczos.depth, lanczos.probes)
+    fixed_basis = contrast.fixed_space(t, x - x.mean(axis=0))
+    upper = int(metadata.get("cross_pairs", n * n)) + int(metadata.get("contrast_extra_pairs", 0))
+    plan = contrast_plan.choose(
+        d, fixed_basis.shape[1], upper, 0 if grm is None else grm[0].nnz, request=lanczos
+    )
     parts = None
-    if iterative:
+    if plan.sparse:
         from .lanczos import SparseContrasts
-
-        upper = int(metadata.get("cross_pairs", n * n)) + int(metadata.get("contrast_extra_pairs", 0))
-        if 16 * upper < d * d and (grm is None or 8 * grm[0].nnz < d * d):
-            parts = SparseContrasts(t)
+        parts = SparseContrasts(t)
     lifted = np.zeros((d, d), dtype=float) if parts is None else parts
     need_pairs = (native_anchor or fixed_pilot is not None) and not matrix_free_anchor
     packed = np.zeros((n, n)) if need_pairs else None
@@ -571,18 +606,28 @@ def reduce(
     # estimates and the denominator. Remove unidentified columns as usual.
     normal = gram.project_gram(raw[:, order][:, :, order], f, u, [ab[k] for k in order])
     del act, ab, variables, P
-    if iterative:
-        from .lanczos import evaluate
+    if cached and parts is not None:
+        reduced = reduced + parts.release(0)
 
-        if cached and parts is not None:
-            reduced = reduced + parts.release(0)
-        estimate = evaluate(t, x, e, lifted, reduced, other, channels, available, denominators, lanczos)
-    else:
-        estimate = _contrast_result(
-            t, x, e, lifted, reduced, other, channels, available, denominators, fixed_pilot, native_anchor
+    def exact():
+        return _contrast_result(
+            t, x, e, lifted, reduced, other, channels, available, denominators,
+            fixed_pilot, native_anchor, fixed_basis=fixed_basis
         )
-        if lanczos is not None and estimate is not None:
-            estimate["method"] = "exact_small_contrast"
+
+    def iterative(settings):
+        from .lanczos import evaluate
+        return evaluate(t, x, e, lifted, reduced, other, channels, available, denominators,
+                        settings, fixed_basis=fixed_basis)
+
+    if (plan.request == "auto" and sparse.issparse(reduced) and not fixed_basis.shape[1]
+            and reduced.count_nonzero() == np.count_nonzero(reduced.diagonal())):
+        estimate = _diagonal_result(t, e, reduced, other, channels, available)
+        decision = plan.report()
+        decision.update(used="exact_diagonal" if estimate else "unidentified",
+                        reason="diagonal_after_projection")
+    else:
+        estimate, decision = contrast_plan.solve(plan, exact, iterative)
     return Result(
         available,
         np.array([numerators[k] for k in available]),
@@ -594,6 +639,7 @@ def reduce(
             batch=BATCH,
             source="design" if cached else ("external_grm" if d else "no_contrasts"),
             sibling_contrasts=d,
+            contrast_solver=decision,
         ),
         packed,
     )

@@ -7,19 +7,27 @@ from .quadratic import Quadratic
 class BlockREML:
     """Covariance blocks share coefficients and fixed effects across the component's sample."""
 
+    pilot_only = False
+
     def __init__(self, groups, x, y):
-        self.roster_size = len(y)
+        self.pilot_only = y is None
+        self.roster_size = len(x) if self.pilot_only else len(y)
         self.rows = [ii for ii, _ in groups]
         valid = np.unique(np.concatenate([ii.ravel() for ii, _ in groups]))
         x = linalg.orth(x[valid])
         self.n, self.rank = x.shape
         if self.rank >= self.n:
             raise ValueError("No residual degrees of freedom in the component sample")
-        measured = y[valid]
-        y = measured - x @ (x.T @ measured)
-        if np.linalg.norm(y) <= 32*np.finfo(float).eps*np.linalg.norm(measured):
-            raise ValueError("Zero residual phenotype variance in the component sample")
-        self.scale = float(y @ y / self.n)
+        if self.pilot_only:
+            # The expected information and score operator need no phenotype.
+            y = np.zeros(self.n)
+            self.scale = 1.0
+        else:
+            measured = y[valid]
+            y = measured - x @ (x.T @ measured)
+            if np.linalg.norm(y) <= 32*np.finfo(float).eps*np.linalg.norm(measured):
+                raise ValueError("Zero residual phenotype variance in the component sample")
+            self.scale = float(y @ y / self.n)
         self.blocks = []
         for ids, kernels in groups:
             rows = np.searchsorted(valid, ids)
@@ -102,6 +110,8 @@ class BlockREML:
             observed = (observed + observed.T)/2
             if return_kernel:
                 # trace = 2 times the expected Fisher information.
+                if self.pilot_only and np.linalg.cond(trace) > 1e12:
+                    raise ValueError("The four trio RDR variance components are numerically unidentified")
                 target = np.eye(1, count)[0]
                 weights = linalg.solve((trace + trace.T)/2, target, assume_a="pos")
                 kernel = self._assemble(kernel_blocks, fixed_cov, weights)
@@ -150,6 +160,8 @@ class BlockREML:
         return kernel
 
     def fit(self, pilot, names, *, return_kernel=False):
+        if self.pilot_only:
+            raise ValueError("A response is required to fit REML")
         theta = np.asarray(pilot, dtype=float).copy()
         tolerance = 1e-7 if return_kernel else 2e-5
         for iteration in range(86 if return_kernel else 81):

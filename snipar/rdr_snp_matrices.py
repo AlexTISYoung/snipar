@@ -599,6 +599,8 @@ def build_snp_grms(
                 raise ValueError("Matrix update options do not apply to direct randomized fits")
             pilot.start(roster, names)
         else:
+            from .rdr_compute import marker_updates
+            buffer_mib, sparse_updates = marker_updates(n, len(names), min_maf, buffer_mib, sparse_updates)
             accumulator = Accumulator(n, len(names), buffer_mib*1024**2, sparse_updates)
         stage = Path(td) / "cache"
         stage.mkdir()
@@ -1178,10 +1180,10 @@ def main(argv=None, *, randomized=False):
     parser.add_argument("--min-call-rate", type=float, default=0.99)
     parser.add_argument("--block-size", type=int, default=256, help="Markers per input batch")
     if not randomized:
-        parser.add_argument("--buffer-mib", type=int, default=0,
-                            help="Total extra marker batching budget over all bins (MiB, default 0)")
-        parser.add_argument("--sparse-updates", action="store_true",
-                            help="Accumulate sparse allele and transmission vectors by carrier pairs")
+        parser.add_argument("--buffer-mib", type=int,
+                            help="Marker batches across bins in MiB (automatic up to 512, zero disables)")
+        parser.add_argument("--sparse-updates", action=argparse.BooleanOptionalAction,
+                            help="Use carrier-pair updates for sparse rows (automatic for large rare-variant runs)")
     parser.add_argument("--reference-weights", action="store_true",
                         help="Use fixed 2p(1-p) weights from --maf-ld or --allele-frequencies")
     parser.add_argument(
