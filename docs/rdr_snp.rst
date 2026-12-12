@@ -54,6 +54,39 @@ exclusions and the K and Q matrices for each SNP bin. Check marker counts and
 the number of one-parent family-loci with supported transmission in
 ``manifest.json``.
 
+.. _rdr_phased_bgen:
+
+Phased BGEN input
+~~~~~~~~~~~~~~~~~
+
+Both ``snp-grm`` and ``snp-rhe`` accept phased BGEN directly. Use
+filenames or prefixes in chromosome order. For example, to prepare
+matrices for two chromosomes from directly typed SNPs::
+
+   snipar-rdr snp-grm --bgen panel/chr1.bgen panel/chr2.bgen \
+       --pedigree pedigree.tsv --origins origin_bp.tsv --out panel.matrices
+
+The pattern ``--bgen 'panel/chr@.bgen'`` selects the matching autosomes
+1–22 in numeric order. Check the files printed by the command. Use all
+intended chromosomes for a genome-wide estimate. Keep sample IDs embedded
+in the file or supply the usual matching ``.sample`` file. Sample order
+may differ across files. All files must contain the same people.
+
+The reader retains biallelic autosomal SNPs, codes the first listed
+allele as 0 and the second as 1, and preserves haplotype order. Both
+haplotype calls must have probability greater than 0.99 or the genotype
+is missing. This is a per-person call rule. Apply variant-level QC,
+including any INFO threshold, before the analysis. This option takes
+phased calls and rejects unphased records. Use ``--bfile`` for unphased
+PLINK hard calls or ``--vcf`` for diploid VCF genotypes.
+
+A phased file identifies two ordered copies. To use a single genotyped
+parent, supply ``--origins`` in that same copy order. If family phasing
+changed the order, pass the corrected scaffold through ``--phase-bgen``
+or ``--phase-vcf`` along with the original marker panel. To use the
+same genotypes for segment IBD, see :ref:`the chromosome workflow
+<rdr_ibd_inputs>`.
+
 Parental origin and missing data
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -69,8 +102,8 @@ typed and its transmitted allele :math:`t_i` can be oriented, use
 
 Thus a singleton duo contributes only where the child's typed-parent copy can
 be oriented. In a larger one-parent sibship the diploid sibling contrast also
-contributes wherever parental origin is unavailable. For VCF GT whose
-haplotypes have already been oriented, pass intervals identifying the child's
+contributes wherever parental origin is unavailable. For phased BGEN or VCF
+with known haplotype origins, pass intervals identifying the child's
 copy from the typed parent. If the phase comes from a separate scaffold,
 supply both sources::
 
@@ -79,6 +112,8 @@ supply both sources::
        --origins typed_parent_origin.tsv --map autosomes.map \
        --out chip.oriented
 
+For a separate phased BGEN scaffold, replace ``--phase-vcf`` and the VCF
+names with ``--phase-bgen phase/chr1.bgen phase/chr2.bgen``.
 List all chromosomes to orient. The origin TSV has ``child_id parent_id chrom
 start_cm end_cm hap`` or ``start_bp end_bp`` in place of the two cM coordinates.
 Intervals are half-open, and ``hap`` is 0 or 1 in the child's phased genotype.

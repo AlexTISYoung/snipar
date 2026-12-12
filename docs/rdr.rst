@@ -22,7 +22,7 @@ Analysis workflow and choosing an estimator
 .. _grdr_workflow_overview:
 
 .. figure:: figures/grdr_pipeline_overview.svg
-   :alt: SNIPar full-sibling states enter snipar-rdr design through --sibling-states. After duoHMM, hap-IBD supplies --segments and --hbd. Use design.sqlite with phenotypes in joint12.
+   :alt: Starting from phased BGEN or VCF, SNIPar full-sibling states enter snipar-rdr design through --sibling-states. After duoHMM, hap-IBD supplies --segments and --hbd. Use design.sqlite with phenotypes in joint12.
    :width: 100%
 
    **GRDR from phased genotypes.** :ref:`Prepare sibling and haplotype IBD calls <rdr_ibd_inputs>`
@@ -309,7 +309,7 @@ it has no weight in the main estimate.
 Preparing IBD calls from phased genotypes
 -----------------------------------------
 
-Start with one filtered, phased VCF per chromosome, a genetic map and
+Start with phased BGEN or VCF genotypes, a genetic map and
 a pedigree identifying the genotyped relatives. Two siblings can share
 one copy of an interval. To measure their relatedness we need the number
 of shared copies. To compare their transmissions with another family we
@@ -317,8 +317,26 @@ also need to know **which haplotypes** share that interval.
 
 The `All of Us v9 walkthrough
 <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
-runs both callers with ``call_chromosome.sh``. The two branches in the
-:ref:`workflow diagram <grdr_workflow_overview>` start from the same VCF.
+uses a phased VCF for each chromosome. For a cohort with phased BGEN,
+put the ``.bgen`` filename in the second column of the same four-column
+manifest (``chrom vcf map scaffold``). The header stays the same.
+``call_chromosome.sh`` streams the selected people and scaffold sites
+to VCF, preserving copy order. The two branches in the :ref:`diagram
+<grdr_workflow_overview>` use the same filtered genotypes. This conversion
+is for the external VCF tools. Standalone ``family.py --ibd`` and
+:ref:`marker GRDR <rdr_phased_bgen>` read phased BGEN directly.
+
+For one autosome, from the repository root with the external tools in
+the walkthrough installed and ``HAP_IBD_JAR`` set, run::
+
+   bash examples/rdr_aou/call_chromosome.sh manifest.tsv chr1 \
+       genotyped.tsv pedigree.tsv shards
+
+The manifest chromosome, map and scaffold must use the same label.
+The script accepts BGEN labels such as ``1`` or ``01`` for ``chr1``.
+Use the same genome build throughout. The example assumes the first
+BGEN allele is the reference allele. Check this against the reference
+panel before using the files with a separate scaffold.
 
 1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs the phased
    ``ibd.py`` caller once. This is the same caller used by
@@ -947,7 +965,7 @@ a different calculation. Recruitment also mattered. In a relative-enriched
 subset restricted to one pair per family (2,653 pairs), the mean estimate for
 common additive traits was 0.367 at a target of 0.40.
 
-The :ref:`phased VCF workflow <rdr_ibd_inputs>` includes a synthetic
+The :ref:`phased genotype workflow <rdr_ibd_inputs>` includes a synthetic
 example, a comparison with the original release phase and a calibration
 that masks genotyped parents. The example checks program behavior.
 It has too little information to support a biological estimate.

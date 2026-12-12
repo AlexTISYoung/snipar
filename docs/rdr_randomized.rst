@@ -19,6 +19,8 @@ response calculation and its additional adjustment options.
 Start with a common array
 -------------------------
 
+The command accepts PLINK BED, VCF or :ref:`phased BGEN <rdr_phased_bgen>`.
+For BGEN, replace ``--bfile array`` with ``--bgen 'panel/chr@.bgen'``.
 Here ``array`` is a PLINK BED prefix. Keep all the genotyped siblings in the
 pedigree, including those with missing phenotypes. Use the measured
 offspring's ID, trait and covariates in the phenotype file. A single observed
@@ -50,7 +52,7 @@ map for exactly those chromosomes. Restrict every input together for a pilot.
 Use the full autosomal panel for genome-wide estimates. A reduced panel changes
 which variants or segments can explain the trait. The existing genotype quality
 filters and ``--maf-ld``, ``--maf-breaks``, ``--reference-weights`` and
-``--phase-vcf`` options have the same meaning as in ``snp-grm``. Name the
+``--phase-vcf`` or ``--phase-bgen`` options have the same meaning as in ``snp-grm``. Name the
 disjoint groups to sum with ``--rare-bins`` and ``--common-bins``. For a
 heterogeneous cohort in which residual variance could track marker distances,
 use ``--between-only`` for the marker equations. The joint analysis retains

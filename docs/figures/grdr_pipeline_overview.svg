@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="950" viewBox="0 0 720 950" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1012" viewBox="0 0 720 1012" role="img" aria-labelledby="title description">
   <title id="title">From phased genotypes to a GRDR analysis</title>
   <desc id="description">SNIPar reports overall pair sharing weighted by cM and Mb. Its local full-sibling states enter GRDR after automatic conversion to cM. On a parallel branch, duoHMM corrects phase before hap-IBD calls IBD and HBD. Convert the calls to cM and join chromosomes. Pass sibling states with --sibling-states and haplotype sharing with --segments and --hbd to snipar-rdr design. Use the resulting design with measured traits in joint12. A separate, optional analysis combines IBD with genotyped markers.</desc>
   <defs>
@@ -26,7 +26,7 @@
       .rule { stroke: #c1d0d9; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="720" height="950" fill="#fff"/>
+  <rect width="720" height="1012" fill="#fff"/>
 
   <g id="cohort">
     <rect x="10" y="10" width="26" height="26" rx="5" fill="#245879"/>
@@ -34,8 +34,8 @@
     <text class="title" x="47" y="30">Select traits and keep genotyped relatives</text>
     <text x="10" y="57">Use <tspan class="flag">snipar-rdr screen</tspan> and <tspan class="flag">plan</tspan> to check family counts, trait overlap and memory.</text>
     <rect class="box input" x="10" y="74" width="700" height="62" rx="8"/>
-    <text class="strong" x="360" y="99" text-anchor="middle">Filtered phased VCF and genetic map for each chromosome</text>
-    <text x="360" y="121" text-anchor="middle">Use the same pedigree and genotyped IDs for both callers.</text>
+    <text class="strong" x="360" y="99" text-anchor="middle">Phased BGEN or VCF and genetic map for each chromosome</text>
+    <text x="360" y="121" text-anchor="middle">The chromosome script streams the BGEN scaffold to VCF for both callers.</text>
     <path class="edge" d="M179 136 V166"/>
     <path class="edge" d="M541 136 V166"/>
   </g>
@@ -102,7 +102,10 @@
     <text class="strong teal" x="372" y="818">Markers and residual IBD jointly</text>
     <text x="372" y="844">Use <tspan class="flag teal">reml-grm --sibling-design</tspan></text>
     <text x="372" y="867">with <tspan class="file">design.sqlite</tspan> to make <tspan class="file">diploid.npz</tspan>.</text>
-    <text x="372" y="890">Add both files to the marker fit.</text>
-    <text x="10" y="931">For large panels, <tspan class="flag">snp-rhe</tspan> can estimate heritability without storing dense SNP matrices.</text>
+    <text x="372" y="890">Add both to <tspan class="flag teal">snp-fit</tspan> or <tspan class="flag teal">snp-rg</tspan>.</text>
+    <text x="10" y="924">For large panels, <tspan class="flag">snp-rhe</tspan> can estimate heritability without storing dense SNP matrices.</text>
+    <line class="rule" x1="10" y1="940" x2="710" y2="940"/>
+    <text x="10" y="966" class="strong blue">Robust FGWAS summary statistics and matched within-family LD scores</text>
+    <text x="10" y="992">Use <tspan class="flag blue">family_ld.py h2</tspan> for SNP heritability or <tspan class="flag blue">family_ld.py rg</tspan> for genetic correlation.</text>
   </g>
 </svg>

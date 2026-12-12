@@ -6,11 +6,14 @@ examples for generalized relatedness disequilibrium regression (GRDR).
 If you already have robust family GWAS results and genotypes to estimate
 within-family LD, see :ref:`the summary-statistic examples <summary_examples>`.
 
+See :ref:`panel B of the workflow <family_workflow_figure>` for the
+IBD, marker, joint and summary-statistic analyses.
+
 .. rubric:: Segment IBD and measured variants
 
 :ref:`Prepare IBD calls from phased genotypes <rdr_ibd_inputs>`
-   Combine SNIPar full-sibling states with hap-IBD segments on a common
-   map. Build a single ``design.sqlite`` for all traits.
+   Start from phased BGEN or VCF. Combine SNIPar full-sibling states
+   with hap-IBD segments on a common map. Build a single ``design.sqlite`` for all traits.
 
 :doc:`Estimate heritability from segment IBD <rdr_ibd_tutorial>`
    Use a simulated pedigree with siblings, duos and trios. Count the

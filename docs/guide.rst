@@ -73,18 +73,37 @@ Workflow
 .. _family_workflow_figure:
 
 .. figure:: snipar_flowchart.*
-   :alt: FGWAS and FPGS use trios and siblings with unphased data. Phasing adds duos. Imputed parents enable offspring and parental regressions. For GRDR, SNIPar sibling intervals and hap-IBD segments enter snipar-rdr design.
+   :alt: A compares FGWAS and FPGS estimators. B shows phased BGEN or VCF for IBD, marker GRDR, joint SNP–IBD estimation and the family LD analysis of robust FGWAS summary statistics.
    :align: center
    :width: 100%
 
    **A** Read across the row for your genotype inputs to see the
    :ref:`default FGWAS and FPGS estimators <family_estimator_choice>`.
-   **B** SNIPar reports :ref:`overall sibling relatedness <family_posterior_output>`
-   and local sharing in one run. GRDR uses the local states together
-   with hap-IBD segments. The :ref:`phased VCF workflow <rdr_ibd_inputs>`
-   prepares both inputs automatically.
-   **C** :ref:`SNP heritability and genetic correlation <rdr_snp>` can be
-   estimated from measured genotypes alone.
+   **B** Follow either genotype input for an individual-level analysis
+   or use the FGWAS results from A with a within-family LD reference.
+   The central box combines measured SNPs and residual IBD.
+
+.. _family_variance_routes:
+
+**Which inputs do I need for heritability and genetic correlation?**
+
+* **IBD alone.** :ref:`Start with phased BGEN or VCF <rdr_ibd_inputs>`.
+  SNIPar supplies local sibling sharing. The chromosome script prepares
+  VCF for duoHMM and hap-IBD. Both inputs enter ``snipar-rdr design``.
+  Use ``joint12`` for total heritability.
+* **SNPs alone.** Use ``snp-grm`` with BED, :ref:`phased BGEN
+  <rdr_phased_bgen>` or VCF. Reuse the matrices for :doc:`SNP
+  heritability <rdr_snp>` or :doc:`genetic correlation <rdr_correlations>`.
+* **SNPs and IBD jointly.** In the :doc:`worked example <rdr_joint_tutorial>`
+  add ``--design design.sqlite --grm diploid.npz`` to ``snp-fit``.
+  For trait pairs, ``snp-rg`` accepts the same inputs and a target such
+  as ``snp_sum`` or ``total``. For single-trait analyses ``snp-rhe``
+  can :doc:`stream the marker genotypes <rdr_randomized>`.
+* **FGWAS summary statistics.** Use direct-effect estimates and SEs
+  from robust observed-family FGWAS. Build a matched reference with
+  ``family_ld.py score`` from genotyped relatives or reuse its cache.
+  The :doc:`two-trait tutorial <family_ld_tutorial>` shows how to run
+  ``family_ld.py h2`` and ``family_ld.py rg``.
 
 Start with :ref:`observed genotypes <observed genotypes>` and a
 :ref:`pedigree <pedigree>`. In this one-chromosome VCF example,
@@ -231,7 +250,7 @@ ordered haplotypes for reuse with ``pgs.py --parent-origin``.
 
 For a single measure of sibling sharing, use ``PropIBD_cM`` or
 ``PropIBD_Mb`` in the :ref:`pair summary <family_posterior_output>`.
-For GRDR, the :ref:`phased VCF workflow <rdr_ibd_inputs>` automatically
+For GRDR, the :ref:`phased genotype workflow <rdr_ibd_inputs>` automatically
 maps the segment calls to cM for ``snipar-rdr design --sibling-states``.
 
 For two genotyped siblings, ordinary imputation averages compatible

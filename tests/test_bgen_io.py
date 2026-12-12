@@ -478,3 +478,13 @@ def test_observed_robust_dosages_validate_phase_without_duos(tmp_path, backend):
     with reader:
         with pytest.raises(ValueError, match='consistently phased'):
             _first_allele_dosage(reader, np.arange(2), np.arange(4), phased_only=True)
+
+
+def test_grdr_requires_phase_at_each_retained_bgen_snp(tmp_path):
+    from snipar.rdr_bgen import phased_bgen
+    f = tmp_path / 'mixed.bgen'
+    calls = [(True, [2, 2], [255, 0, 0, 255]),
+             (False, [2, 2], [0, 255, 0, 0])]
+    _write_bgen(f, ['a', 'b'], calls)
+    with pytest.raises(ValueError, match='phased|phase|mixed|probability|unphased'):
+        list(phased_bgen([f], 2)[1])

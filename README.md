@@ -35,11 +35,13 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
 
 The first analysis detects phase, uses duoHMM when a parent is genotyped, and infers IBD when a sibling pair is available. It writes parental dosages to `family_1.hdf5` and sibling segments and probabilities beside it. The GWAS reads those dosages through the `--imp` prefix. Here `@` expands to the chromosome number. The tutorial also uses these files to calculate and analyze family polygenic scores. [Worked tutorial](docs/tutorial.rst)
 
-[![FGWAS and FPGS defaults by input type. SNIPar sibling intervals and hap-IBD segments feed the IBD workflow.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+[![FGWAS and FPGS defaults, IBD and marker heritability, joint SNP–IBD analysis and genetic correlation from markers or robust FGWAS summaries.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
 
 For FGWAS, add a phenotype to `gwas.py`. For FPGS, supply SNP weights to `pgs.py` and add a quantitative phenotype with `--phenofile`. [Choose an estimator for the available genotypes](docs/guide.rst#choosing-an-fgwas-or-fpgs-estimator).
 
-For IBD heritability, follow panel B. A single SNIPar run writes both overall sibling relatedness (weighted by cM and by Mb) and the local intervals used by GRDR. [Prepare the two sets of calls](docs/rdr.rst#preparing-ibd-calls-from-phased-genotypes) on a common map. Pass SNIPar full-sibling states to `snipar-rdr design --sibling-states` and hap-IBD tracts to `--segments` and `--hbd`. Use the resulting `design.sqlite` with each trait in `snipar-rdr joint12`. [Phased VCF walkthrough](examples/rdr_aou/README.md)
+Panel B shows four routes. Use [individual-level SNP matrices](docs/rdr_snp.rst), [joint SNP and IBD analysis](docs/rdr_joint_tutorial.rst), or [robust FGWAS results and family LD scores](docs/family_ld_tutorial.rst) for marker analyses. `snipar-rdr snp-grm` and `snp-rhe` read BED, phased BGEN (`--bgen`) and VCF. Pass a separate phased scaffold with `--phase-bgen` or `--phase-vcf` when needed.
+
+For IBD heritability, start with phased BGEN or VCF. A single SNIPar run writes both overall sibling relatedness (weighted by cM and by Mb) and the local intervals used by GRDR. [Prepare the two sets of calls](docs/rdr.rst#preparing-ibd-calls-from-phased-genotypes) on a common map. Pass SNIPar full-sibling states to `snipar-rdr design --sibling-states` and hap-IBD tracts to `--segments` and `--hbd`. Use the resulting `design.sqlite` with each trait in `snipar-rdr joint12`. [Phased genotype walkthrough](examples/rdr_aou/README.md)
 
 For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. When all selected chromosomes have phased VCF or BGEN genotypes and you omit `--imp`, `gwas.py` defaults to the robust direct-effect estimator. It uses trios, siblings and parent–offspring duos. In one-parent sibships it jointly fits transmission from the typed parent and differences between siblings in the alleles inherited from the untyped parent.
 
@@ -77,7 +79,7 @@ The simulation exercise uses families with three or four siblings and known pare
 | BGEN | `--bgen` | Phased or unphased BGEN prefix, with a `.sample` file when sample IDs are external |
 | VCF | `--vcf` | Phased or unphased diploid, biallelic autosomal `GT` calls in plain, gzip, or BGZF files |
 
-VCFs with a recognized variant imputation-quality field use a default cutoff of **0.99**. For BGEN, supply an external quality table with `--bgen-quality` to apply the filter. For repeated analyses, `vcf_to_genotypes.py` can prepare a reusable BED or BGEN input. [Genotype input and filter reference](docs/input%20files.rst)
+For the family GWAS and PGS commands, VCFs with a recognized variant imputation-quality field use a default cutoff of **0.99**. For BGEN, supply an external quality table with `--bgen-quality` to apply the filter. For repeated analyses, `vcf_to_genotypes.py` can prepare a reusable BED or BGEN input. [Genotype input and filter reference](docs/input%20files.rst)
 
 For smaller parental imputation files, add `--imputation-encoding allele-count` to `family.py --impute`. It packs common dosages into four-bit codes and preserves other estimates at their original precision. GWAS and PGS read either layout with the same `--imp` prefix. The default writes gzip-compressed floating-point matrices that can also be sliced directly in R or Python. [Parental genotype storage](docs/output%20files.rst#parental-genotype-storage)
 

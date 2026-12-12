@@ -123,6 +123,23 @@ Inspect held-out residual variance and predicted SDs across the PC range. The me
 
 In a matched simulation with common direct heritability and a twofold variance gradient, child-PC standardization gained about 3% information. With an elevenfold gradient it gained 51%. The size of the gradient and the effect of scaling should be checked in the AoU data.
 
+### Starting from phased BGEN in another cohort
+
+The All of Us release loader discovers VCFs. To start from local phased BGEN, use the same chromosome script with a tab-separated manifest. Keep the column names below. The second column accepts a `.bgen` file or an indexed phased VCF.
+
+```text
+chrom	vcf	map	scaffold
+chr1	panel/chr1.bgen	maps/chr1.map	markers/chr1.tsv
+```
+
+Use a four-column PLINK map and a two-column chromosome and bp scaffold on the same genome build. Use a matching `.sample` file if the BGEN lacks sample IDs. Check the first listed allele is the intended REF and supply diploid phased calls. Both haplotype probabilities must exceed 0.99. The workflow removes scaffold sites with missing calls. Inspect the retained counts and gaps.
+
+```bash
+bash examples/rdr_aou/call_chromosome.sh manifest.tsv chr1 genotyped.tsv families.tsv shards
+```
+
+The script streams the selected BGEN samples and markers to VCF before the existing sibling and haplotype workflows. It does not convert the whole input cohort. Run this once per chromosome and join the shards as above. For marker analyses, `snipar-rdr snp-grm --bgen` and `snp-rhe --bgen` read the original genotypes. If using origin labels from the corrected VCF, supply the corrected files with `--phase-vcf` and the labels with `--origins`. Raw BGEN copy indices can change during family phasing.
+
 ## 4. Check the measurements and uncertainty
 
 Standalone duoHMM models transmission along the two typed parental homologs and the phase of the child. The transmitted parental homolog may change at a crossover. A change of which stored child copy is maternal within a chromosome is a phase switch. The program uses the pedigree to correct phase, with paternal-first and maternal-second child copies when an edge is observed. The origin file records the **child copy** inherited from the typed parent. Signed IBD uses the sharing of that copy relative to the typed parent’s two copies. The analysis does not require a chromosome-wide label for a grandparent or an inferred genome for an absent parent. [duoHMM methods and software](https://mathgen.stats.ox.ac.uk/genetics_software/duohmm/duohmm.html) · [hap-IBD input and haplotype convention](https://github.com/browning-lab/hap-ibd)

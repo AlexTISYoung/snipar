@@ -23,7 +23,7 @@ new subdirectory.
 The script runs every step below. To repeat it, give the script a new
 directory name. The example supplies perfect founder sharing on a single
 simulated chromosome. It tests the analysis after segment calling.
-For a cohort starting with phased VCFs, first
+For a cohort starting with phased BGEN or VCF, first
 :ref:`prepare SNIPar sibling states and hap-IBD segments <rdr_ibd_inputs>`.
 
 1. Count informative relatives

@@ -1112,6 +1112,10 @@ def main(argv=None, *, randomized=False):
     fmt = parser.add_mutually_exclusive_group(required=True)
     fmt.add_argument("--bfile", help="PLINK BED/BIM/FAM prefix with directly measured hard calls")
     fmt.add_argument(
+        "--bgen", nargs="+",
+        help="Phased diploid BGEN files or prefixes (@ for autosomes). Both haplotype calls must exceed 0.99.",
+    )
+    fmt.add_argument(
         "--vcf",
         nargs="+",
         help="Direct GT VCFs (.vcf or .vcf.gz); PASS/dot autosomal biallelic SNPs, unique IDs, same sample roster",
@@ -1124,7 +1128,12 @@ def main(argv=None, *, randomized=False):
     parser.add_argument(
         "--genotyped", help="Optional native one-column id TSV limiting family availability"
     )
-    parser.add_argument(
+    phase_fmt = parser.add_mutually_exclusive_group()
+    phase_fmt.add_argument(
+        "--phase-bgen", nargs="+",
+        help="Separate phased BGEN scaffold in the order used to call parental origins. Requires --origins.",
+    )
+    phase_fmt.add_argument(
         "--phase-vcf",
         nargs="+",
         help="Optional separate family-phased scaffold in the same reference orientation; genomically sorted",
@@ -1194,17 +1203,25 @@ def main(argv=None, *, randomized=False):
     if args.block_size < 1:
         parser.error("--block-size must be positive")
     typed = [r["id"] for r in records(args.genotyped, ["id"])] if args.genotyped else None
+
+    def phased_source(bgen, vcf):
+        if bgen:
+            from .rdr_bgen import phased_bgen
+            return phased_bgen(bgen, args.block_size)
+        return _vcfs(vcf, args.block_size)
+
     def inputs():
-        sample, source = (
-            _bfile(args.bfile, args.block_size) if args.bfile else _vcfs(args.vcf, args.block_size)
-        )
-        if args.phase_vcf:
+        if args.bfile:
+            sample, source = _bfile(args.bfile, args.block_size)
+        else:
+            sample, source = phased_source(args.bgen, args.vcf)
+        if args.phase_vcf or args.phase_bgen:
             if not args.origins:
-                parser.error("--phase-vcf requires --origins")
-            phase_ids, phase = _vcfs(args.phase_vcf, args.block_size)
+                parser.error(("--phase-bgen" if args.phase_bgen else "--phase-vcf") + " requires --origins")
+            phase_ids, phase = phased_source(args.phase_bgen, args.phase_vcf)
             source = _attach_phase(source, FamilyRoster(sample, args.pedigree, typed), phase_ids, phase)
         elif args.bfile and args.origins:
-            parser.error("origins on unphased BED require a separate --phase-vcf")
+            parser.error("origins on unphased BED require a separate --phase-vcf or --phase-bgen")
         return sample, source
 
     sample, blocks = inputs()

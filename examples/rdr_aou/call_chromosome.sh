@@ -25,7 +25,19 @@ fi
 # Restrict to the observed map support. A tab-delimited, 1-based two-column
 # SNP scaffold can be supplied for a sparse interpolation map.
 region=$(awk -v c="$chr" '$1==c {if(!n++)a=$4; b=$4} END {if(n<2)exit 1; print c":"a"-"b}' "$map")
-"$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf" |
+# The second manifest column accepts indexed VCF or phased BGEN. In the
+# latter case stream the requested scaffold only, preserving both copy slots.
+extract_scaffold() {
+  if [[ "$vcf" == *.bgen ]]; then
+    local span="${region#*:}"
+    "$py" -m snipar.rdr_bgen --bgen "$vcf" --chrom "$chrom" --ids "$tmp/ids" \
+      --scaffold "$scaffold" --lo "${span%-*}" --hi "${span#*-}" |
+      "$bcf" view -Ou -
+  else
+    "$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf"
+  fi
+}
+extract_scaffold |
   "$bcf" view -q "${MIN_MAF:-0.01}:minor" -e 'F_MISSING>0' -Ou |
   "$bcf" norm -d all -Oz -o "$tmp/$chrom.vcf.gz"
 # Sibling states use the filtered release phase. Native snipar uses the typed
