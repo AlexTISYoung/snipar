@@ -58,7 +58,8 @@ Genome-wide IBD matrices can contain many nonzero entries. On these inputs,
 ``--dense-ibd-budget-mib M`` allows dense matrix multiplication for eligible
 score traces and a single fitted sibling-contrast operator. Set ``M`` to the
 MiB available for these additional arrays. Refit threads in the same process
-share this allowance. The default is zero. If the allowance or available
+share this allowance. The default is a quarter of the available numerical
+workspace, capped at 2,048 MiB. Zero disables it. If the allowance or available
 memory is insufficient, the analysis uses the original calculation. Both paths
 use the requested trace probes, seed and pedigree deletions.
 
@@ -224,7 +225,10 @@ Holding the converged score kernels fixed, switching from sibship weights to fit
 Fixed-effect projection of the pooled score covariance
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-For a large pedigree, ``joint12 --compressed-working-gram`` computes the
+The streaming fit uses low-rank projection. Explicit score matrices use
+it automatically for at least 512 measured offspring or for origin-specific
+scores. ``--compressed-working-gram`` or ``--no-compressed-working-gram``
+pins this choice for explicit matrices. The low-rank method computes the
 three pooled working covariance matrices using the thin fixed-effect basis.
 The calculation applies each raw score to that basis and to its sibship
 sums, then accounts for the fitted fixed effects in the small resulting
@@ -243,6 +247,8 @@ bound on the measured offspring's observed IBD matrix. A positive bound
 also covers each principal submatrix when pedigrees are deleted. The IBD,
 sibship and residual covariance coefficients must all be nonnegative
 for the certificate to cover their sum. QC records the successful bound
-and roster size or the use of the original spectral check. The default
-budget of zero retains the existing validation. Sparse matrix storage and
+and roster size or the use of the original spectral check. With fitted weights and
+requested deletions, the program automatically considers certification
+for dense IBD inputs, allowing up to 512 MiB. A budget of zero retains
+the per-fit spectral check. Sparse matrix storage and
 the rest of the statistical fit require additional memory.

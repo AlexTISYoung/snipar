@@ -20,16 +20,8 @@ one fixed equation and accounts for their sampling covariance.
 
    **Joint marker and residual IBD decomposition.** Typed array or MAF×LD-binned WGS scores combine with the phenotype-specific ``joint12-native`` IBD operator through the cross-kernel response matrix :math:`D_{jk} = \operatorname{tr}(\tilde{A}_j K_k)`, using either exact tiled slabs (``snp-fit``) or matrix-free streaming (``snp-rhe``).
 
-Quickstart: self-contained joint SNP + IBD tutorial
----------------------------------------------------
-
-Download :download:`grdr_snp_ibd_tutorial.sh <examples/grdr_snp_ibd_tutorial.sh>` and run it locally. The default directory ``grdr_snp_ibd_demo`` must be new. An alternative path may be passed as the first argument.
-
-.. code-block:: bash
-
-   bash grdr_snp_ibd_tutorial.sh
-
-The simulated effects give equal **expected** contributions from measured and withheld markers. The script runs ``design``, ``reml-grm``, ``snp-grm``, ``snp-fit`` and ``snp-rhe``. It compares ``snp_only``, ``common_snp``, ``residual_ibd`` and ``total``. The realized fractions vary. The residual IBD coefficient measures covariance remaining on the IBD matrix after accounting for the marker matrices. It need not equal the causal contribution of withheld sites.
+Follow the :doc:`worked array and IBD example <rdr_joint_tutorial>` to
+run both estimators and check the sampling error of their sum and difference.
 
 Prepare the SNP kernels
 -----------------------
@@ -257,6 +249,8 @@ a single row. The original ``.estimates.tsv`` includes each individual
   smallest response singular values, combine weak bins on genetic grounds
   and rerun if the design cannot distinguish the requested kernels.
 
+.. _rdr_wgs_bins:
+
 Frequency and LD bins for WGS
 -----------------------------
 
@@ -417,13 +411,16 @@ Memory and run time
   Two float32 matrices per bin require :math:`8n_g^2` bytes on disk for
   :math:`n_g` eligible genotyped offspring. For eight bins at 10,000
   offspring this is 6.4 GB. The measured subset can be smaller.
-* ``--buffer-mib`` on ``snp-grm`` batches rank updates across bins and
-  ``--sparse-updates`` uses sparse carrier pairs for sufficiently sparse
-  variants with an explicit centering correction. These options still
-  produce reusable dense matrices. The buffer is additional workspace.
-* ``snp-fit`` reads family-aligned rows by default. ``--tile-mib`` controls
-  the row workspace (512 MiB). ``--probe-buffer-mib`` separately controls
-  the trace batches (2,048 MiB). Smaller probe buffers trade extra matrix
+* ``snp-grm`` sizes the marker buffer automatically across bins, up to
+  512 MiB. When there are at least 1,024 eligible offspring and the
+  requested minimum MAF is below 1%, the program checks whether each
+  row can be updated efficiently from carriers, with a centering
+  correction. The result is still a reusable dense matrix. Use
+  ``--buffer-mib 0`` or ``--no-sparse-updates`` to disable these options.
+* ``snp-fit`` reads family-aligned rows. It sizes the row and trace
+  workspaces from the available memory and the largest sibship.
+  ``--tile-mib`` and ``--probe-buffer-mib`` override the two budgets
+  (normally up to 512 and 2,048 MiB, respectively). Smaller probe buffers trade extra matrix
   passes for lower memory. Neither limit covers the native IBD fit,
   genotype reader, BLAS workspace or operating system caches. Integrated
   IBD uses one full measured score and the contrast and trio systems.

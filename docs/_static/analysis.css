@@ -1,0 +1,21 @@
+/* Keep topic navigation keyboard accessible on both supported themes. */
+body .rst-content p.rubric, .body .rubric { font-weight: 700; font-size: 1.24em; margin: 1.6em 0 .6em; }
+.analysis-paths {
+  list-style: none;
+  margin: 1.4rem 0 2rem !important;
+  padding: 0;
+}
+.analysis-paths > li {
+  list-style: none !important;
+  margin: 1rem 0 !important;
+  padding: .9rem 1.1rem;
+  border-left: .25rem solid #176775;
+  background: #eff7f7;
+  color: #213b44;
+}
+.analysis-paths > li:first-child { border-left-color: #254e78; background: #f0f5fb; }
+.analysis-paths > li > p:first-child a { font-size: 1.12em; font-weight: 700; color: #184865; }
+.analysis-paths > li > p { margin: 0 0 .4rem !important; }
+.analysis-paths > li > p:last-child { margin: 0 !important; }
+.wy-menu-vertical a, .sphinxsidebar a { overflow-wrap: anywhere; }
+.wy-menu-vertical a:focus-visible, .analysis-paths a:focus-visible { outline: 2px solid currentColor; }

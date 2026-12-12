@@ -77,8 +77,8 @@
   <rect class="blk4" x="334" y="426" width="414" height="108" rx="8"/>
   <text x="348" y="449" class="ttl" style="fill:#433270">D. Genomic sibling contrasts</text>
   <text x="348" y="470" class="txt">12. Compare within-sibship contrasts across families.</text>
-  <text x="348" y="489" class="txt">Fit the contrast likelihood to convergence with the exact</text>
-  <text x="348" y="507" class="txt">solver or use the controlled Lanczos approximation.</text>
+  <text x="348" y="489" class="txt">Choose the exact or controlled Lanczos solver</text>
+  <text x="348" y="507" class="txt">automatically and fit REML to convergence.</text>
 
   <!-- Joint GLS Combiner -->
   <rect class="gls" x="772" y="40" width="192" height="494" rx="8"/>

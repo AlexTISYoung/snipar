@@ -39,12 +39,13 @@ done < "$manifest"
 hbd="$out/joined/hbd.tsv.gz"
 [[ -f "$hbd" ]] || { echo "The joint12 common-mask analysis requires HBD output on every chromosome" >&2; exit 2; }
 pair_flags=()
-case "${PACK_PAIRS:-1}" in
+case "${PACK_PAIRS:-auto}" in
   1) pair_flags+=(--pack-pairs) ;;
-  0) ;;
-  *) echo "PACK_PAIRS must be 0 or 1" >&2; exit 2 ;;
+  0) pair_flags+=(--no-pack-pairs) ;;
+  auto) ;;
+  *) echo "PACK_PAIRS must be auto, 0 or 1" >&2; exit 2 ;;
 esac
-"$rdr" design "${pair_flags[@]}" --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
+"$rdr" design ${pair_flags[@]+"${pair_flags[@]}"} --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
   --segments "$out/joined/segments.tsv.gz" --mask "$out/joined/mask.tsv" \
   --sibling-states "$out/joined/sibling_states.tsv.gz" --origins "$out/joined/origins.tsv" --out "$out/design.sqlite"
 if [[ "${RUN_LEGACY_FIT:-0}" == 1 ]]; then
@@ -54,6 +55,6 @@ fi
 if [[ "${BUILD_MARKER_GRM:-0}" == 1 ]]; then bash "$aou/marker_grm.sh" "$out" "$out"; fi
 uncertainty=(--interval-se "${INTERVAL_SE:-working}")
 uncertainty+=(--jackknife-groups "${JACKKNIFE_GROUPS:-0}")
-"$rdr" joint12 --design "$out/design.sqlite" \
+"$rdr" joint12 --contrast-solver "${CONTRAST_SOLVER:-auto}" --design "$out/design.sqlite" \
   --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
   --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" "${uncertainty[@]}" --out "$out/height_joint12"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Self-contained end-to-end IBD GRDR tutorial (zero external binary tools required).
-# Run in any empty working directory: bash grdr_ibd_tutorial.sh
+# Run the IBD example from an environment with SNIPar installed.
+# Run with bash grdr_ibd_tutorial.sh
 set -euo pipefail
 umask 077
 
@@ -12,9 +12,11 @@ if ! mkdir -m 700 -- "$WORKDIR"; then
 fi
 cd -- "$WORKDIR"
 
+command -v snipar-rdr >/dev/null || { echo "Install SNIPar first" >&2; exit 1; }
+
 # 1. Simulate a mixed-family pedigree (0-, 1-, and 2-parent nuclear homes,
 #    including an unphenotyped sibling in selected families) with exact phased
-#    founder IBD tracts, HBD tracts, and partial parental-origin support.
+#    founder IBD tracts, no within-person HBD, and partial origin support.
 python - <<'PY'
 import csv, itertools
 from pathlib import Path
@@ -30,7 +32,7 @@ for clan in range(n_clans):
     genos = {}
     # Mix of 0-parent sibships, 1-parent duos, 2-parent trios, 1-parent sibships, and 2-parent sibships
     designs = ((2, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 0))
-    clan_env = rng.normal(0.0, 0.45)  # shared pedigree/regional confounding
+    clan_env = rng.normal(0.0, 0.45)  # shared environment within a pedigree
     for f, (n_kids, n_typed_par) in enumerate(designs):
         fam = f"c{clan}f{f}"
         parents = [fam + "m", fam + "p"]
@@ -89,22 +91,22 @@ snipar-rdr screen --pedigree pedigree.tsv --genotyped genotyped.tsv \
   --phenotypes phenotypes.tsv --covariates age --min-n 100 --out screen_out
 
 snipar-rdr plan --pedigree pedigree.tsv --genotyped genotyped.tsv \
-  --phenotypes phenotypes.tsv --traits trait_y --covariates age --out plan.json
+  --phenotypes phenotypes.tsv --traits trait_y --covariates age --mask mask.tsv --origins origins.tsv --out plan.json
 
-# 3. Build a packed schema-2 IBD segregation design with HBD and partial origins
+# 3. Build the IBD design with HBD and partial origins
 snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
   --segments segments.tsv --hbd hbd.tsv --origins origins.tsv \
-  --origin-policy partial --mask mask.tsv --pack-pairs --out design.sqlite
+  --origin-policy partial --mask mask.tsv --out design.sqlite
 
 # 4. Run phenotype-free Mendelian balance check on complete trios
 snipar-rdr balance --design design.sqlite --out balance.tsv
 
-# 5. Fit primary 12-component GRDR (joint12) with working and 6-group pedigree-jackknife SEs
+# 5. Fit the pooled estimate and its working standard error
 snipar-rdr joint12 --design design.sqlite --phenotypes phenotypes.tsv \
-  --trait trait_y --covariates age --jackknife-groups 6 --out ibd_fit
+  --trait trait_y --covariates age --out ibd_fit
 
 # 6. Prepare a summary for review under local disclosure rules
-snipar-rdr report --scope genome --cohort DEMO --analysis ibd-v1 \
+snipar-rdr report --scope pilot --cohort DEMO --analysis ibd-v1 \
   --trait trait_y --plan plan.json --ibd ibd_fit --out review_summary.json
 
 python - <<'PY'
@@ -116,7 +118,8 @@ with Path("ibd_fit.estimates.tsv").open() as fh:
 qc = json.loads(Path("ibd_fit.qc.json").read_text())
 j12 = rows["joint12"]
 print(f"Primary IBD GRDR (joint12): h2 = {float(j12['h2']):.3f} "
-      f"(working SE = {float(j12['working_se']):.3f}, "
-      f"jackknife SE = {float(j12['jackknife_se']):.3f})")
+      f"(working SE = {float(j12['working_se']):.3f})")
+decision = qc["working_component_diagnostics"]["pair_evaluation"]["contrast_solver"]
+print("Sibling contrast solver:", decision["used"], decision["reason"])
 print("Active component weights:", {k: round(v, 3) for k, v in qc["weights"]["joint12"].items()})
 PY

@@ -12,6 +12,8 @@ analysis directly from observed genotypes, see :ref:`tutorial_observed_gwas`
 or :ref:`tutorial_observed_pgs`. Install SNIPar and activate its environment
 before starting.
 
+.. _example_genotypes:
+
 Test data
 ---------
 
@@ -206,6 +208,8 @@ a particular VCF tag use, for example, ``--min-quality R2=0.99`` when
 ``--bgen-quality FILE``. The 0.99 cutoff then applies to the selected quality
 column. See :ref:`family.py <family.py>` and :doc:`input files` for additional
 filters and the quality-table format.
+
+.. _tutorial_imputed_gwas:
 
 Family-based GWAS with imputed parental genotypes
 -------------------------------------------------
@@ -452,6 +456,8 @@ If you skipped the LD-score output in the IBD step, replace ``--ldscores chr_@``
 with ``--bed chr_@`` to calculate LD scores from the tutorial genotypes.
 See :doc:`correlate` for alternative input formats and :ref:`correlation_outputs`
 for the full output definitions.
+
+.. _tutorial_imputed_pgs:
 
 Polygenic score analyses
 ------------------------

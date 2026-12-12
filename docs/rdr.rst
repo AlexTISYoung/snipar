@@ -29,7 +29,7 @@ Analysis workflow and choosing an estimator
    :alt: Decision guide mapping family structures and genetic targets to snipar-rdr subcommands
    :width: 100%
 
-   **Selecting the primary estimator and solver.** Choose the subcommand and scalability flags according to the available family relationships, genetic target and sample size.
+   **Choosing an analysis.** Choose the genetic quantity and family design. The software selects a numerical method for the measured sample.
 
 .. list-table:: Preferred GRDR estimator by observation design
    :header-rows: 1
@@ -40,33 +40,25 @@ Analysis workflow and choosing an estimator
      - Notes & paired evidence
    * - Mixed 0-, 1-, and 2-parent nuclear families (unknown trait architecture)
      - ``snipar-rdr joint12`` (default ``--trio-score adjusted``)
-     - Combines up to 12 estimates. Consider ``--contrast-lanczos`` for many sibling contrasts. Run ``--ibd-working-weights`` separately, with ``--grm`` and without Lanczos.
+     - Combines up to 12 estimates. The sibling solver is automatic. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
      - ``snipar-rdr joint12`` with sibling means
      - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
    * - Singleton parent–offspring duos + complete trios (one child per family)
      - ``snipar-rdr joint12`` (add ``--converged-components`` when trios predominate)
-     - Automatically selects the reduced 3-component design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to prevent collinearity amplification.
-   * - Complete 2-parent trios only
+     - Automatically selects the reduced 3-component design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to avoid near cancellation of correlated estimates.
+   * - Complete trios with one child per family
      - ``snipar-rdr reml --no-household`` with the pedigree and diploid GRM
      - Use the four-component RDR likelihood. In the single-child simulation with parental effects, convergence improved information by 9.8% over one step.
    * - Typed SNP array or WGS bins + segment IBD
      - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or matrix-free ``snp-rhe``)
      - Fit measured variant and residual IBD coefficients. Request fitted SEs with ``--fitted-component-se``. The residual coefficient can reflect imperfect tagging or model mismatch.
-   * - Bivariate trait pairs & multi-cohort consortium pooling
+   * - Trait pairs in independent cohorts
      - ``snipar-rdr snp-rg`` → ``snp-rg-report`` → ``snp-rg-meta``
      - Pools signed ``(h2_1, c_12, h2_2)`` vectors via 3×3 GLS across cohorts prior to taking the correlation ratio.
 
-Try an IBD analysis on simulated families
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Download :download:`grdr_ibd_tutorial.sh <examples/grdr_ibd_tutorial.sh>` and run it with ``snipar`` installed. The script creates a new directory named ``grdr_ibd_demo``. A different new path can be supplied as its first argument. It supplies its own phased tracts.
-
-.. code-block:: bash
-
-   bash grdr_ibd_tutorial.sh
-
-The simulation includes 36 blocks of families, some with an unmeasured sibling or partial information on parental origin. The script runs ``screen``, ``plan``, ``design``, ``balance``, ``joint12`` and ``report``. It prints the component weights and working SE. The six deletion groups illustrate an optional diagnostic. Keep the default of zero groups for the primary working interval.
+For the full set of commands and output checks, see the
+:doc:`simulated IBD tutorial <rdr_ibd_tutorial>`.
 
 .. figure:: figures/grdr_segregation_and_joint12.svg
    :alt: Construction of segregation genotypes Z_i across 0, 1, and 2 parents and combination of all 12 components in joint12
@@ -77,7 +69,8 @@ The simulation includes 36 blocks of families, some with an unmeasured sibling o
 Summary of ``snipar-rdr`` subcommands
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Pay attention to the ``--out`` convention of each subcommand (exact output file, output filename prefix, or new output directory):
+Each command takes an output file, prefix or new directory. Check the
+second column before reusing a path.
 
 .. list-table:: Master ``snipar-rdr`` subcommand reference
    :header-rows: 1
@@ -98,7 +91,7 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
    * - ``design``
      - Single file (``.sqlite``)
      - No
-     - Build reusable phenotype-independent SQLite cache of observed IBD moments (pass ``--pack-pairs`` and ``--hbd``).
+     - Build reusable phenotype-independent SQLite cache of observed IBD moments with ``--hbd``.
    * - ``pack``
      - Single file (``.sqlite``)
      - No
@@ -122,7 +115,7 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
    * - ``joint12``
      - File prefix
      - Optional
-     - **Primary IBD GRDR estimator.** For a schema-2 design with HBD, the default fit reads the design directly. Fitted IBD weighting or SEs require ``--grm``.
+     - **Primary IBD GRDR estimator.** For a current design with HBD, the default fit reads the design directly. Fitted IBD weighting or SEs require ``--grm``.
    * - ``reml-prepare``
      - New directory
      - Yes
@@ -167,15 +160,30 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
 Memory for complete trios
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The two trio regressions retain sparse pair entries. Pairs with no measured
-sharing still contribute to the intercept. The Fisher score also uses the
-three **dense** matrices of the measured trios. For :math:`m` such offspring,
-these matrices alone require :math:`24m^2` bytes. An identity matrix,
-factorizations and other work arrays add to this amount. At 50,000 measured
-trios the first three matrices alone need about 56 GiB. The Lanczos option
-applies to the sibling contrasts. The marker tile size controls a separate
-workspace. Check the number of measured trios and sibling contrasts for
-each outcome with ``snipar-rdr plan``.
+The two trio regressions store sparse sharing while including zero-sharing
+pairs in the intercept. The covariance calculation has a separate memory
+cost. Suppose, for example, that none of the offspring or parental genomes
+in one group of trios shares a segment with any in another group. The
+program can factor the two blocks separately while estimating one set of
+variance components and fixed effects across the two groups.
+
+The default ``--trio-solver auto`` checks the union of all three
+covariance matrices. When splitting saves substantial space, the matrix
+storage scales with :math:`\sum_b m_b^2` for blocks of size :math:`m_b`.
+Otherwise the program uses a dense matrix and reuses factorizations in
+the converged fit. ``--trio-solver reference`` requests the original
+single-block calculation. Inspect ``working_component_diagnostics.trio_solver``
+in the QC file for the method used and, for the automatic sparse check,
+the largest connected block.
+
+If all :math:`m` measured trios are connected, the three input matrices
+alone can take :math:`24m^2` bytes, about 56 GiB at 50,000 offspring.
+Factorization and score products take additional space. The program
+checks the estimated workspace before making these arrays. In ``plan``
+inspect ``storage_bytes`` for the dense contrast and connected-trio
+scenarios. The numbers are working estimates. They exclude loaded
+inputs and other process memory. Changing the sibling solver cannot
+reduce the cost of the trio covariance.
 
 What the estimate measures
 --------------------------
@@ -461,9 +469,10 @@ depends on how many pairs have segments above the chosen threshold.
 Reusing the same design
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-For a cohort with millions of informative pairs or many phenotypes, add
-``--pack-pairs`` to ``design``. It writes one standalone SQLite file with
-the two roster indices, score class, signed sharing and child relatedness
+The design builder automatically packs pairs once the intermediate
+pair table contains at least 65,536 rows. Use ``--pack-pairs`` to pack
+smaller inputs or ``--no-pack-pairs`` for ordinary SQL rows. The packed
+design stores the two roster indices, score class, signed sharing and child relatedness
 in lossless binary blocks. The two sharing values keep double precision.
 The program checks the block size, index ranges, checksum and pair count.
 This avoids decoding a separate SQL row for each observation on every fit.
@@ -486,51 +495,74 @@ and custom scripts reading ``cross_pairs`` need the ordinary format.
 Updated Python scripts can use ``snipar.rdr.load_design(path).chunks()``
 to read either format. Both contain sensitive relationship data.
 
-When many siblings have phenotypes
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+How the sibling calculation is chosen
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The exact fit diagonalizes the IBD matrix for the measured sibling
-contrasts. A pair supplies one contrast and a sibship of four supplies
-three. To avoid the full eigendecomposition in a large pooled analysis,
-try the following on the same design and roster.
+A measured sibling pair supplies one contrast, for example the
+difference between their traits divided by :math:`\sqrt{2}`. Four
+measured siblings supply three. The relevant dimension for choosing
+the computation is the number of contrasts remaining after adjustment
+for covariates that vary within sibships.
+
+Run ``joint12`` without a solver flag. It streams the family pairs,
+estimates the cost of the two calculations and uses the available
+memory, including detected job limits. The choices below are numerical
+rules of thumb. The optimum can depend on the machine.
+
+* Small systems use exact eigendecomposition. If the contrast matrix
+  is already diagonal in the sparse calculation and no fixed-effect
+  direction remains, the program fits the diagonal likelihood directly.
+* For larger systems, controlled Lanczos quadrature avoids computing
+  every eigenvector. With the defaults of 16 steps and 64 probes, the
+  usual switch is 1,024 residual contrasts for sparse sharing or 2,048
+  for dense sharing. If memory is limited, the program can switch sooner.
+  It uses an upper bound on pair counts for the sparse storage decision.
+  A dense contrast matrix still requires quadratic storage.
+* The likelihood uses all observed IBD, its first two centered spectral
+  moments and the observed phenotype. The random vectors approximate
+  higher-order log determinant terms and overlaps with other scores.
+  The program recalculates the joint weights and SE.
+
+In ``*.qc.json`` open ``working_component_diagnostics``. Under
+``pair_evaluation.contrast_solver``, ``requested``, ``selected``,
+``used`` and ``reason`` explain the choice. Under ``contrast_reml``,
+a Lanczos fit records depth, probe count, seed and the two numerical
+checks below.
+
+* ``half_depth_change`` compares the estimate using half the steps with
+  the full calculation. Its tolerance is 0.05 times the component's
+  ``curvature_se``.
+* ``split_probe_difference`` compares two sets of random vectors. Its
+  tolerance is 0.2 times the same SE.
+
+Automatic mode can double the depth, the number of probes or both once
+if the corresponding check fails. If needed, it falls back to the exact
+fit when the estimated workspace fits. A failed calculation stops with
+an explanation if recovery would require too much memory. The checks
+apply to the sibling component. They do not bound numerical error in
+the pooled result.
+
+For replication, pin ``--contrast-solver exact`` or use a fixed set
+of Lanczos controls. For example, to check another seed use
 
 .. code-block:: bash
 
    snipar-rdr joint12 --design design.sqlite \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
-     --contrast-lanczos --contrast-depth 16 --contrast-probes 64 \
-     --contrast-seed 781 --out height_fast
+     --contrast-solver lanczos --contrast-depth 24 --contrast-probes 128 \
+     --contrast-seed 782 --out height_check
 
-This option fits the genomic sibling-contrast REML equation iteratively.
-It retains every eligible IBD entry, the fitted fixed effects, the
-first two spectral moments of centered IBD and the other component
-estimates. Random vectors approximate higher-order terms of the log
-determinant and the overlaps of the fitted score with the other scores.
-The weights and SE are recalculated. The vectors do not sample pedigrees.
+``--contrast-lanczos`` remains an alias for ``--contrast-solver lanczos``.
+An explicitly requested Lanczos fit remains exact at or below 256
+residual contrasts or the number of probes or steps, whichever is
+largest. Above this threshold it stops on a failed numerical check.
 
-In the QC file check ``working_component_diagnostics.contrast_reml``.
-A system with at most 256 contrasts, or no more contrasts than steps
-or probes, uses ``exact_small_contrast``. Otherwise
-``controlled_lanczos`` records the seed, depth, probes and whether the
-contrast matrix was sparse. The choice between sparse and dense arrays
-uses an upper bound on pair counts. Denser sharing can still require
-quadratic memory. A large trio subset also retains its own matrix.
-
-* ``half_depth_change`` compares the contrast estimate at half and full
-  depth. Increase ``--contrast-depth`` if this changes the result.
-* ``split_probe_difference`` compares two disjoint sets of vectors.
-  Increase ``--contrast-probes`` if they disagree.
-* The fit stops if the absolute differences exceed 0.05 or 0.2 times
-  the contrast's ``curvature_se``, respectively, or the likelihood
-  optimum is unreliable. These checks concern one component. Compare
-  the pooled estimate, weights and working SE across seeds and against
-  the exact fit on a feasible roster. For example, rerun with depth 24,
-  128 probes and seed 782.
-
-Use this option only for streamed ``joint12`` with the sibship working
-covariance. Leave it off for the exact reference, explicit matrices,
-origin-specific equations, IBD covariance weighting or SNP analyses.
-For a distinct way to accelerate marker fits see :doc:`rdr_randomized`.
+Explicit score matrices, parental-origin equations, fitted IBD weighting
+and the IBD operator used with measured markers need the full contrast
+operator and use the exact method. When matching a separate ``joint12``
+fit to ``snp-fit`` in ``report --markers``, use
+``--contrast-solver exact`` for the standalone fit. The site script makes
+this choice automatically when ``MARKER_PREFIX`` is set.
 
 When to build a diploid IBD matrix
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -644,8 +676,9 @@ paired uncertainty calculations for independently specified combinations
 without repeating the likelihood fits. Weights learned from the phenotype
 must themselves be refitted when estimating their sampling uncertainty.
 
-Use ``--jackknife-workers N`` to request up to N concurrent delete-group fits
-(default 1). Each fit shares the loaded design and uses its own phenotype
+Deletion fits are off by default in ``joint12``. If requested, groups of
+six or more can run concurrently with an automatic limit of eight
+workers. Use ``--jackknife-workers N`` to set an explicit maximum. Each fit shares the loaded design and uses its own phenotype
 roster and likelihood workspace. The worker count is capped by available
 CPUs, native numerical-library thread counts, available memory and the peak
 memory observed through the full fit. Set ``--jackknife-memory-gib G`` to
@@ -664,7 +697,7 @@ reuse. Keep the directory alongside the study results under the same access
 restrictions. The files include the fitted component results and QC.
 
 The exact sibling eigendecomposition requires quadratic storage and generally cubic
-time in the number of measured sibling contrasts. Repeated deletions incur
+time in the number of measured sibling contrasts. Repeated deletions can require
 additional eigendecompositions. Pilot the design and a complete fit on a
 representative subset before allocating memory for a biobank-sized analysis.
 

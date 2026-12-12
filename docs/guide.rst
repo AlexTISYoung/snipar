@@ -20,9 +20,11 @@ The imputation method and the family-based GWAS and polygenic score models are d
 A method for adjusting family-PGS analyses for assortative mating is described in `Young et al. 2023 <https://www.biorxiv.org/content/10.1101/2023.07.10.548458v1>`_.
 
 Additional family-GWAS estimators that maximize power by inclusion of samples without genotyped first-degree relatives 
-and for samples with strong structure and/or admixutre (the robust estimator) are described in `Guan et al. 2025 <https://www.nature.com/articles/s41588-025-02118-0>`_.
+and for samples with strong structure and/or admixture (the robust estimator) are described in `Guan et al. 2025 <https://www.nature.com/articles/s41588-025-02118-0>`_.
 This paper also describes the linear mixed model implemented in *snipar* for family-GWAS and PGS analyses: this 
 models correlations between siblings and between other relatives using a sparse genetic relationship matrix, :ref:`GRM <GRM>`.
+
+.. _installation:
 
 Installation
 ------------

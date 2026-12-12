@@ -1,0 +1,74 @@
+Heritability and genetic correlation analyses
+=============================================
+
+If you have genotypes or phased segments for relatives, start with the
+examples for generalized relatedness disequilibrium regression (GRDR).
+If you already have robust family GWAS results and genotypes to estimate
+within-family LD, see :ref:`the summary-statistic examples <summary_examples>`.
+
+.. rubric:: Segment IBD and measured variants
+
+:doc:`Estimate heritability from segment IBD <rdr_ibd_tutorial>`
+   Use a simulated pedigree with siblings, duos and trios. Count the
+   informative relatives, fit GRDR and check how the family comparisons
+   contribute to the estimate. The script supplies the phased segments.
+
+:doc:`Combine SNPs and segment IBD <rdr_joint_tutorial>`
+   Fit the same simulated phenotype with an array alone and jointly with
+   IBD. Work through the total, the residual IBD coefficient and their
+   standard errors. The script supplies a VCF and matched segments.
+
+:ref:`Group WGS variants by allele frequency and LD <rdr_wgs_bins>`
+   Construct disjoint bins for sequenced markers. Report common and rare
+   sums and their covariance with the residual IBD estimate.
+
+:doc:`Analyze SNPs without saving dense matrices <rdr_randomized>`
+   Read the genotypes in batches. Check the error from randomized traces
+   and learn when the fitted covariance requires a second pass.
+
+:doc:`Estimate correlations for one or many trait pairs <rdr_correlations>`
+   Reuse the marker matrices across traits, report genetic covariance even
+   when a correlation is poorly determined, and pool summaries from two
+   independent samples.
+
+.. _summary_examples:
+
+.. rubric:: Family GWAS summary statistics
+
+:doc:`Analyze robust GWAS results <family_ld_tutorial>`
+   Build transmission LD scores in 720 simulated sibling pairs. Estimate
+   heritability and genetic correlation and combine two independent samples.
+
+:doc:`Analyze height and BMI across 22 autosomes <family_ld_biobank>`
+   Check the map, weights and sample labels on one chromosome before
+   analyzing an all-ancestry cohort.
+
+.. note::
+
+   Check the scale before comparing estimates. The family LD output
+   ``seg_h2_1`` uses the transmission variance in one offspring.
+   GRDR uses the diploid variance coefficient, which is twice that
+   variance under the outbred additive model with matching genetic
+   targets. The common factor cancels in a genetic correlation.
+
+.. rubric:: Method guides
+
+* :doc:`IBD inputs, design checks and estimates <rdr>`
+* :doc:`Marker matrices and joint estimation <rdr_snp>`
+* :doc:`Alternative covariance weights and standard errors <rdr_working_covariance>`
+* :doc:`Family LD equations and outputs <family_ld>`
+
+.. toctree::
+   :hidden:
+   :maxdepth: 2
+
+   First IBD analysis <rdr_ibd_tutorial>
+   Array plus IBD example <rdr_joint_tutorial>
+   WGS and marker matrices <rdr_snp>
+   Without SNP matrices <rdr_randomized>
+   Genetic correlations <rdr_correlations>
+   Robust GWAS example <family_ld_tutorial>
+   Height and BMI <family_ld_biobank>
+   IBD method and workflow <rdr>
+   Covariance and uncertainty <rdr_working_covariance>
+   Family LD method <family_ld>

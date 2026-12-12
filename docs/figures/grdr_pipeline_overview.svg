@@ -93,7 +93,7 @@
   <text x="580" y="83" class="body">Primary total IBD h²</text>
   <text x="580" y="102" class="body">• Up to 12 components</text>
   <text x="580" y="119" class="body">  with adjusted trio score</text>
-  <text x="580" y="138" class="body">• Optional Lanczos solver</text>
+  <text x="580" y="138" class="body">• Automatic sibling solver</text>
   <text x="580" y="157" class="file">&lt;out&gt;.estimates.tsv</text>
   <text x="580" y="174" class="file">&lt;out&gt;.qc.json</text>
 

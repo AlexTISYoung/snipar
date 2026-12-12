@@ -267,13 +267,16 @@ Read the output
   roster calculations. It contains no individual-level rows.
   Check for nearly dependent kernels and examine omissions.
 
-With ``--trace-probes 256`` the estimates are exact for the specified
-equations. Trace approximation affects the SEs. Compare ``half_se_c12``
+The point estimates solve the specified equations. The trace calculation
+affects their SEs. By default, rosters with up to 256 participants use
+exact traces. Larger rosters use 256 shared probes. A fixed
+``--trace-probes`` value overrides this choice. Compare ``half_se_c12``
 and ``half_se_rg`` with the SEs using all probes. Increase the probe count
 and repeat with an independent ``--seed`` if they differ materially.
 ``--trace-probes 0`` evaluates the traces using a tiled identity basis.
 This can take substantially longer. ``--tile-mib`` and ``--probe-buffer-mib``
-are separate workspace targets, each defaulting to 512 MiB. They exclude
+override separate workspaces sized automatically from memory and family size,
+usually up to 512 MiB each. They exclude
 the stored arrays, the optional IBD fit, fixed effects and operating system
 overheads.
 

@@ -40,7 +40,7 @@ if [[ "$stage" != inventory ]]; then
   design=${DESIGN:-$out/design.sqlite}
   if [[ -z "${DESIGN:-}" ]]; then
     build=(design "${shared[@]}" --hbd "$mapdir/hbd.tsv.gz" \
-      --segments "$mapdir/segments.tsv.gz" --pack-pairs --out "$design")
+      --segments "$mapdir/segments.tsv.gz" --out "$design")
     if [[ -s "$mapdir/sibling_states.tsv.gz" ]]; then
       build+=(--sibling-states "$mapdir/sibling_states.tsv.gz")
     fi
@@ -48,9 +48,16 @@ if [[ "$stage" != inventory ]]; then
   else
     [[ -s "$design" ]] || { echo "Missing DESIGN" >&2; exit 2; }
   fi
-  contrast=()
-  if [[ "${LANCZOS:-0}" == 1 ]]; then contrast+=(--contrast-lanczos); fi
-  "$command_path" joint12 ${contrast[@]+"${contrast[@]}"} --design "$design" --phenotypes "$phe" --trait "$trait" \
+  solver=${CONTRAST_SOLVER:-auto}
+  if [[ "${LANCZOS:-0}" == 1 ]]; then solver=lanczos; fi
+  if [[ -n "${MARKER_PREFIX:-}" ]]; then
+    if [[ "$solver" == lanczos ]]; then
+      echo "A matched marker report requires the exact IBD operator. Unset LANCZOS and CONTRAST_SOLVER." >&2
+      exit 2
+    fi
+    solver=exact
+  fi
+  "$command_path" joint12 --contrast-solver "$solver" --design "$design" --phenotypes "$phe" --trait "$trait" \
     --covariates "$@" --interval-se working --jackknife-groups 0 --out "$out/ibd"
   report+=(--ibd "$out/ibd")
   if [[ -n "${MARKER_PREFIX:-}" ]]; then

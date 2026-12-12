@@ -13,9 +13,11 @@ if ! mkdir -m 700 -- "$WORKDIR"; then
 fi
 cd -- "$WORKDIR"
 
+command -v snipar-rdr >/dev/null || { echo "Install SNIPar first" >&2; exit 1; }
+
 # 1. Generate a mixed-family pedigree, phased IBD tracts, and a phased VCF where
-#    half the direct genetic variance comes from typed common SNPs and half comes
-#    from untyped rare/structural variants shared along family IBD segments.
+#    measured and withheld variants have the same expected sum of squared
+#    standardized effects. Withheld frequencies are 2% to 10%.
 python - <<'PY'
 import csv, itertools
 from pathlib import Path
@@ -120,7 +122,7 @@ PY
 # 2. Build IBD segregation cache and diploid IBD GRM
 snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
   --segments segments.tsv --hbd hbd.tsv --origins origins_cm.tsv \
-  --mask mask.tsv --pack-pairs --out design.sqlite
+  --mask mask.tsv --out design.sqlite
 
 snipar-rdr reml-grm --genotyped genotyped.tsv --segments segments.tsv \
   --mask mask.tsv --hbd hbd.tsv --out diploid.npz

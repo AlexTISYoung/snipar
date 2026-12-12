@@ -42,8 +42,10 @@ if [[ "$stage" == inventory ]]; then
   report+=(--plan "$out/plan.json")
 else
   fit=(snp-rg --matrices "${MATRICES:?Set MATRICES to a local snp-grm bundle}" --phenotypes "$phe"
-       --between-only --target "${TARGET:-snp_sum}" --trace-probes "${TRACE_PROBES:-256}" --seed "${TRACE_SEED:-1729}"
-       --tile-mib "${TILE_MIB:-512}" --probe-buffer-mib "${PROBE_MIB:-512}" --out "$out/fit")
+       --between-only --target "${TARGET:-snp_sum}" --seed "${TRACE_SEED:-1729}" --out "$out/fit")
+  if [[ -n "${TRACE_PROBES:-}" ]]; then fit+=(--trace-probes "$TRACE_PROBES"); fi
+  if [[ -n "${TILE_MIB:-}" ]]; then fit+=(--tile-mib "$TILE_MIB"); fi
+  if [[ -n "${PROBE_MIB:-}" ]]; then fit+=(--probe-buffer-mib "$PROBE_MIB"); fi
   if [[ -n "${PAIRS:-}" ]]; then fit+=(--pairs "$PAIRS"); else fit+=(--traits "${traits[@]}"); fi
   if (( $# )); then fit+=(--covariates "$@"); fi
   if [[ -n "${DESIGN:-}" || -n "${GRM:-}" ]]; then

@@ -19,33 +19,35 @@ def arguments(argv):
     p.add_argument("--screen", required=True, type=Path, help="Directory from snipar-rdr screen")
     p.add_argument("--phenotypes", required=True, type=Path, help="Same table as for screen")
     p.add_argument("--out", required=True, type=Path, help="New local results directory")
-    p.add_argument("--design", type=Path, help="Packed IBD design from snipar-rdr design")
+    p.add_argument("--design", type=Path, help="IBD design from snipar-rdr design")
     p.add_argument("--matrices", type=Path, help="One common SNP set from snipar-rdr snp-grm")
     p.add_argument("--traits", type=Path, help="Reviewed subset, one eligible trait per line")
     pairs = p.add_mutually_exclusive_group()
     pairs.add_argument("--pairs", type=Path, help="Reviewed subset of screened pairs, same header")
     pairs.add_argument("--no-pairs", action="store_true", help="Fit only single traits")
-    p.add_argument(
-        "--contrast-lanczos", action="store_true", help="Checked iterative sibling solver"
-    )
+    solver = p.add_mutually_exclusive_group()
+    solver.add_argument("--contrast-solver", choices=["auto", "exact", "lanczos"], default="auto")
+    solver.add_argument("--contrast-lanczos", action="store_const", dest="contrast_solver", const="lanczos")
     p.add_argument(
         "--converged-components",
         action="store_true",
         help="Fit available whole-sibship and complete-trio REML components to convergence",
     )
-    p.add_argument("--probes", type=int, default=256)
-    p.add_argument("--tile-mib", type=int, default=512)
-    p.add_argument("--probe-buffer-mib", type=int, default=512)
+    p.add_argument("--probes", type=int)
+    p.add_argument("--tile-mib", type=int)
+    p.add_argument("--probe-buffer-mib", type=int)
     p.add_argument("--preview", action="store_true", help="Print commands and create no output")
     p.add_argument("--cli", default=os.getenv("SNIPAR_RDR", "snipar-rdr"))
     a = p.parse_args(argv)
     if a.design is None and a.matrices is None:
         p.error("Provide --design for total heritability, --matrices for SNPs or both")
-    if (a.contrast_lanczos or a.converged_components) and a.design is None:
+    if (a.contrast_solver != "auto" or a.converged_components) and a.design is None:
         p.error("IBD solver options require --design")
     if a.pairs and not a.matrices:
         p.error("A SNP correlation panel needs --matrices")
-    if a.probes < 16 or min(a.tile_mib, a.probe_buffer_mib) <= 0:
+    if (a.probes is not None and a.probes < 16) or any(
+        v is not None and v <= 0 for v in (a.tile_mib, a.probe_buffer_mib)
+    ):
         p.error("Supply at least 16 probes and positive memory budgets in MiB")
     return a
 
@@ -107,11 +109,11 @@ def panel(a):
         "--matrices",
         a.matrices,
         "--between-only",
-        "--tile-mib",
-        a.tile_mib,
-        "--probe-buffer-mib",
-        a.probe_buffer_mib,
     ]
+    if a.tile_mib is not None:
+        markers += ["--tile-mib", a.tile_mib]
+    if a.probe_buffer_mib is not None:
+        markers += ["--probe-buffer-mib", a.probe_buffer_mib]
     print(f"Local panel with {len(traits)} selected trait(s) and {len(pairs)} pair(s)", flush=True)
     plan = []
     if not a.preview:
@@ -124,7 +126,7 @@ def panel(a):
     for i, trait in enumerate(traits, 1):
         prefix = a.out / f"trait-{i:04d}"
         if a.design:
-            solver = ["--contrast-lanczos"] if a.contrast_lanczos else []
+            solver = ["--contrast-solver", a.contrast_solver]
             if a.converged_components:
                 solver.append("--converged-components")
             plan.append(
@@ -155,8 +157,7 @@ def panel(a):
                     "--fitted-component-se",
                     "--component-covariance",
                     "phenotype",
-                    "--component-se-probes",
-                    a.probes,
+                    *(["--component-se-probes", a.probes] if a.probes else []),
                     "--jackknife-groups",
                     0,
                     "--out",
@@ -179,8 +180,7 @@ def panel(a):
                 dest,
                 "--target",
                 "snp_sum",
-                "--trace-probes",
-                a.probes,
+                *(["--trace-probes", a.probes] if a.probes else []),
                 "--checkpoint-dir",
                 a.out / "checkpoints",
                 "--out",

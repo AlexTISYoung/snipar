@@ -116,6 +116,8 @@ Junming Guan, T Tan, SM Nehzati, M Bennett, P Turley, DJ Benjamin, [Alexander St
 
 ## Documentation
 
+Start with the [family-GWAS and polygenic score examples](docs/family_analyses.rst) or the [heritability and genetic correlation examples](docs/heritability_analyses.rst). The latter include runnable [IBD](docs/examples/grdr_ibd_tutorial.sh) and [array plus IBD](docs/examples/grdr_snp_ibd_tutorial.sh) analyses on simulated families. The pooled fit automatically chooses the sibling solver and records its numerical checks.
+
 The [family segregation guide](docs/rdr.rst) describes the 12-component IBD heritability estimator for observed siblings, duos and trios. The [All of Us v9 example](examples/rdr_aou/README.md) runs the estimator from phased VCFs and includes a synthetic release for testing.
 
 The [guide](docs/guide.rst) explains how to choose a family model. The [command reference](docs/scripts.rst) and [output file reference](docs/output%20files.rst) describe flags and file contents for this checkout.

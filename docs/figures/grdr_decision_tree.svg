@@ -32,7 +32,7 @@
   <text x="30" y="150" class="ttl">• Mixed 0-, 1-, 2-parent cohort:</text>
   <text x="30" y="169" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
   <text x="30" y="186" class="txt">  Default trio score is adjusted.</text>
-  <text x="30" y="202" class="txt">  Consider Lanczos for many contrasts.</text>
+  <text x="30" y="202" class="txt">  The sibling solver is automatic.</text>
 
   <text x="30" y="229" class="ttl">• Siblings without typed parents</text>
   <text x="30" y="248" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
@@ -44,7 +44,7 @@
   <text x="30" y="344" class="txt">  Use --converged-components</text>
   <text x="30" y="360" class="txt">  if nearly all have both parents.</text>
 
-  <text x="30" y="387" class="ttl">• Complete 2-parent trios only:</text>
+  <text x="30" y="387" class="ttl">• Only single-child trios</text>
   <text x="30" y="406" class="cmd" style="fill:#1e446b">snipar-rdr reml --no-household</text>
   <text x="30" y="423" class="txt">  Four RDR variance components.</text>
   <text x="30" y="439" class="txt">  Supply pedigree and diploid GRM.</text>
@@ -57,8 +57,8 @@
   <text x="338" y="150" class="ttl">• Reusable array matrices</text>
   <text x="338" y="169" class="cmd" style="fill:#095959">snipar-rdr snp-grm</text>
   <text x="338" y="187" class="cmd" style="fill:#095959">snipar-rdr snp-fit --design ...</text>
-  <text x="338" y="205" class="txt">  Builds reusable K.npy &amp; Q.npy once;</text>
-  <text x="338" y="221" class="txt">  --tile-mib controls row workspace.</text>
+  <text x="338" y="205" class="txt">  Builds reusable K and Q matrices.</text>
+  <text x="338" y="221" class="txt">  Row workspace is automatic.</text>
 
   <text x="338" y="249" class="ttl">• Biobank WGS / many MAF×LD bins:</text>
   <text x="338" y="268" class="cmd" style="fill:#095959">snipar-rdr snp-rhe --design ...</text>
@@ -87,8 +87,8 @@
   <text x="646" y="249" class="ttl">• Weakly heritable outcomes:</text>
   <text x="646" y="267" class="txt">  Retain signed <tspan class="cmd">(h²_1, c_12, h²_2)</tspan> and</text>
   <text x="646" y="283" class="txt">  3×3 sampling covariance even when</text>
-  <text x="646" y="299" class="txt">  single-site r_g is undefined; inspect</text>
-  <text x="646" y="315" class="txt">  simultaneous 3D box bounds.</text>
+  <text x="646" y="299" class="txt">  a site has no defined correlation.</text>
+  <text x="646" y="315" class="txt">  Check the joint confidence set.</text>
 
   <text x="646" y="343" class="ttl">• Multi-cohort consortium synthesis:</text>
   <text x="646" y="362" class="cmd" style="fill:#9a5011">snipar-rdr snp-rg-report</text>

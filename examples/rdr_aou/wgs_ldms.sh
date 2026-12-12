@@ -59,7 +59,13 @@ if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
   echo "Randomized pilot only. Check numerical_se and any fitted component trace errors. Confirm against an exact fit." >&2
   exit 0
 fi
-opts=(--buffer-mib "${SNP_BUFFER_MIB:-512}")
-if [[ "${SPARSE_UPDATES:-1}" == 1 ]]; then opts+=(--sparse-updates); fi
-"$rdr" snp-grm "${inputs[@]}" "${opts[@]}" --out "$out/kernels"
+opts=()
+if [[ -n "${SNP_BUFFER_MIB:-}" ]]; then opts+=(--buffer-mib "$SNP_BUFFER_MIB"); fi
+case "${SPARSE_UPDATES:-auto}" in
+  auto) ;;
+  1) opts+=(--sparse-updates) ;;
+  0) opts+=(--no-sparse-updates) ;;
+  *) echo "SPARSE_UPDATES must be auto, 0 or 1" >&2; exit 2 ;;
+esac
+"$rdr" snp-grm "${inputs[@]}" ${opts[@]+"${opts[@]}"} --out "$out/kernels"
 bash "$(dirname "$0")/wgs_fit.sh" "$fit" "$out/kernels" "$out/joint" "$phen" "$trait" "$@"
