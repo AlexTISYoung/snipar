@@ -5,6 +5,10 @@ The :ref:`bundled example <example_genotypes>` follows the same 3,000
 simulated families from their genotypes to association estimates. The
 observed-only analyses can start directly from the unpacked genotypes.
 
+:ref:`Choose an estimator for your genotypes <family_estimator_choice>`
+   Compare the defaults for unphased genotypes, phased transmissions
+   and imputed parents. Check which options use each type of family.
+
 .. rubric:: Family GWAS
 
 :ref:`Infer sibling IBD and impute parents <tutorial_family_workflow>`

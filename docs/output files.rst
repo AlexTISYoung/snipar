@@ -32,8 +32,8 @@ the standalone commands.
      - Transmitted haplotype labels and phase evidence when duoHMM is run
        on genotyped parent–child pairs.
    * - ``family_genome.ibd.relatedness.tsv.gz``
-     - One row per sibling pair summarizing its sharing over the chromosomes
-       analyzed in this run.
+     - One row per sibling pair. ``PropIBD_cM`` and ``PropIBD_Mb`` give
+       posterior mean sharing weighted by genetic and physical distance.
    * - ``family_1.hdf5``
      - Imputed parental dosages when eligible families are analyzed with
        ``--impute``. Pass ``--imp family_@`` to GWAS or PGS.
@@ -41,11 +41,12 @@ the standalone commands.
      - Offspring genotypes with haplotypes ordered paternal then maternal.
        Available for phased VCF or phased BGEN with an observed parent.
 
-For IBD heritability, :ref:`convert the sibling segments to cM intervals
-<rdr_ibd_inputs>`. The native ``family_1.ibd.segments.gz`` file records
-inclusive marker positions in base pairs. The ``--sibling-states`` input to
-``snipar-rdr design`` needs one continuous sequence of IBD0, IBD1 and IBD2
-intervals per pair on the common analysis mask.
+**Which sibling file should I use?** ``ibd.py`` and ``family.py --ibd``
+each write both the :ref:`pair summary <family_posterior_output>` and
+:ref:`local segments <ibd_segments_file>` in one run. Use the summary to
+look up overall sharing. For GRDR, the :ref:`phased VCF workflow <rdr_ibd_inputs>`
+automatically converts the local segments to the intervals needed by
+``snipar-rdr design --sibling-states``.
 
 IBD segments file
 ------------------
@@ -73,8 +74,9 @@ file header.
     'stopSNP'
         The ID of the variant at the end of the segment
     'length'
-        The length of the segment in centi Morgans (cM)
-    
+        Distance in centimorgans (cM) from the first to the last retained
+        marker of this run of identical states. This omits the gap between
+        the last marker of one state and the first marker of the next.
 
 
 .. _family_posterior_output:
@@ -92,7 +94,8 @@ calls for a mutually consistent hard assignment to multiple pairs.
 
 The relatedness file has columns ``ID1``, ``ID2``, ``N_CHR``, ``Span_cM``,
 ``IBD0_cM``, ``IBD1_cM``, ``IBD2_cM``, ``PropIBD_cM`` and the analogous
-five columns ending in ``_Mb``. Each state's length is its posterior
+five columns ending in ``_Mb``. Physical distances use megabases
+(1 Mb = 1,000,000 bp). Each state's length is its posterior
 probability integrated between successive retained markers and summed over
 the analyzed chromosomes. The span runs from the first to last retained
 marker on each chromosome. In each unit, the proportion shared equals

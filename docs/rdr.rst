@@ -320,11 +320,12 @@ The `All of Us v9 walkthrough
 runs both callers with ``call_chromosome.sh``. The two branches in the
 :ref:`workflow diagram <grdr_workflow_overview>` start from the same VCF.
 
-1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs the phased caller
-   used by ``family.py --ibd --phased-ibd`` and converts its output. SNIPar
-   uses genotyped parents in its own phase correction. Its
-   :ref:`native segment file <ibd_segments_file>` gives inclusive positions
-   in base pairs. The script uses the retained markers from ``--ld_out``,
+1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs the phased
+   ``ibd.py`` caller once. This is the same caller used by
+   ``family.py --ibd --phased-ibd``. The script converts its output
+   automatically. SNIPar uses genotyped parents in its own phase
+   correction. Its :ref:`segment file <ibd_segments_file>` gives inclusive
+   positions in base pairs. The script uses the markers from ``--ld_out``,
    places each change in state halfway between adjacent markers and maps
    the boundary to cM. Keep all three states, including IBD0. The joined
    file is ``sibling_states.tsv.gz``.
@@ -340,6 +341,16 @@ Use ``join_chromosomes.py`` to combine chromosomes. Keep the same map and
 callable intervals (``mask.tsv``) for both branches. Then
 :ref:`pass both sets of calls to snipar-rdr design <rdr_design_fit>`.
 This step does not require imputed parental genotypes.
+
+**Why keep intervals as well as overall sharing?** SNIPar already
+reports :ref:`posterior mean sharing <family_posterior_output>` for each
+pair, weighted by cM and by Mb. Consider two 10 cM intervals, one IBD2
+and the other IBD0. The pair shares half its copies over the full 20 cM.
+If only the first interval passes the common mask, sharing on that mask
+is 1. If only the second passes, it is 0. The pair average alone cannot
+distinguish those cases. GRDR also needs the locations of HBD. Even
+with identical coverage and no HBD, an average of hard state calls can
+differ from the posterior mean.
 
 **How the calls are combined.** On intervals without HBD, a full-sibling
 state of 0, 1 or 2 contributes 0, 0.5 or 1 to the sibling relationship,

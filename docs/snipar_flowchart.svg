@@ -1,12 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="828" viewBox="0 0 720 828" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="1038" viewBox="0 0 720 1038" role="img" aria-labelledby="title description">
   <title id="title">SNIPar workflows for family GWAS, polygenic scores and GRDR</title>
-  <desc id="description">Family GWAS and polygenic scores can use observed genotypes alone or add imputed parental dosages. For IBD heritability, phased SNIPar full-sibling calls converted to sibling_states.tsv.gz enter snipar-rdr design through --sibling-states. In parallel, hap-IBD supplies segments and HBD after duoHMM phasing. Both feed the same design.sqlite, used with phenotypes by snipar-rdr joint12. The marker workflow starts from array or sequence genotypes.</desc>
+  <desc id="description">Supply a phenotype for FGWAS, or SNP weights and a phenotype for FPGS. Observed unphased genotypes support sibling and trio analyses. Phase adds parent–offspring transmissions. With imputed parents the defaults are the Young et al. estimator for FGWAS and one- and two-generation models for FPGS. For IBD heritability, phased SNIPar full-sibling calls converted to sibling_states.tsv.gz enter snipar-rdr design through --sibling-states. In parallel, hap-IBD supplies segments and HBD after duoHMM phasing. Both feed the same design.sqlite, used with phenotypes by snipar-rdr joint12. The marker workflow starts from array or sequence genotypes.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
       <path d="M0 0 L10 5 L0 10 Z" fill="#415e70"/>
     </marker>
     <style>
       text { font-family: Arial, Helvetica, sans-serif; fill: #203746; font-size: 15.5px; }
+      .brief { font-size: 14.2px; }
       .title { font-size: 20px; font-weight: 700; }
       .letter { font-size: 16px; font-weight: 700; fill: #fff; text-anchor: middle; }
       .strong { font-weight: 700; }
@@ -26,7 +27,7 @@
       .rule { stroke: #c1d0d9; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="720" height="828" fill="#fff"/>
+  <rect width="720" height="1038" fill="#fff"/>
 
   <!-- Either observed genotypes alone or observed genotypes plus parental dosages. -->
   <g id="family-association">
@@ -39,27 +40,48 @@
     <text x="28" y="98">PLINK BED, BGEN or VCF</text>
     <text class="strong" x="366" y="75">Family relationships</text>
     <text x="366" y="98">Pedigree or KING with age and sex</text>
-    <path class="edge" d="M156 116 V151"/>
-    <text x="169" y="138">Impute parents</text>
-    <path class="edge" stroke-dasharray="5 4" d="M436 116 V151"/>
-    <text x="449" y="138">Use observed genotypes directly</text>
-    <rect class="box family" x="10" y="153" width="290" height="114" rx="8"/>
-    <text class="cmd" x="27" y="180">family.py --impute</text>
-    <text x="27" y="205">Use a sibling or a typed parent.</text>
-    <line class="rule" x1="27" y1="220" x2="282" y2="220"/>
-    <text class="strong blue" x="27" y="247">Parental dosages (HDF5)</text>
-    <path class="edge" d="M300 219 H380"/>
-    <text class="flag blue" x="341" y="208" text-anchor="middle">--imp</text>
-    <rect class="box family" x="382" y="153" width="328" height="114" rx="8"/>
-    <text class="cmd" x="399" y="177">gwas.py</text>
-    <text x="399" y="198">Add a phenotype to test associations.</text>
-    <line class="rule" x1="399" y1="210" x2="693" y2="210"/>
-    <text class="cmd" x="399" y="233">pgs.py</text>
-    <text x="399" y="254">Add SNP weights to calculate scores.</text>
+    <path class="edge" d="M34 116 V157"/>
+    <text x="49" y="143">Use observed genotypes alone or add parental dosages from <tspan class="flag blue">family.py --impute</tspan>.</text>
+    <g id="estimator-defaults">
+      <rect class="box family" x="10" y="159" width="700" height="267" rx="8"/>
+      <rect fill="#fff" x="11" y="240" width="698" height="62"/>
+      <rect fill="#fff" x="11" y="364" width="698" height="61" rx="7"/>
+      <path class="rule" fill="none" d="M158 159 V426 M432 159 V426 M10 240 H710 M10 302 H710 M10 364 H710"/>
+      <text class="strong blue" x="23" y="192">Default models</text>
+      <text x="23" y="215">by input</text>
+      <text class="cmd" x="171" y="184">gwas.py</text>
+      <text class="brief" x="171" y="207">Add a phenotype for FGWAS analysis.</text>
+      <text class="cmd" x="445" y="184">pgs.py</text>
+      <text class="brief" x="445" y="207">Add SNP weights to calculate scores</text>
+      <text class="brief" x="445" y="226">and a phenotype for FPGS analysis.</text>
+
+      <text class="strong" x="23" y="266">Unphased</text>
+      <text class="brief" x="23" y="287">Observed only</text>
+      <text class="strong blue" x="171" y="266">Trios and sibling differences</text>
+      <text class="brief" x="171" y="287">Pool estimates of the direct effect.</text>
+      <text class="strong blue" x="445" y="266">Robust FPGS</text>
+      <text class="brief" x="445" y="287">Trio and sibling designs.</text>
+
+      <text class="strong" x="23" y="328">Phased</text>
+      <text class="brief" x="23" y="349">Observed only</text>
+      <text class="strong blue" x="171" y="328">Robust FGWAS</text>
+      <text class="brief" x="171" y="349">Trios, siblings and duo transmissions.</text>
+      <text class="strong blue" x="445" y="328">Robust FPGS</text>
+      <text class="brief" x="445" y="349">Also uses paternal and maternal duos.</text>
+
+      <text class="strong" x="23" y="390">With <tspan class="flag">--imp</tspan></text>
+      <text class="brief" x="23" y="411">Parental dosages</text>
+      <text class="strong blue" x="171" y="390">Young et al. estimator</text>
+      <text class="brief" x="171" y="411">Offspring and parental genotypes.</text>
+      <text class="strong blue" x="445" y="390">One- and two-generation models</text>
+      <text class="brief" x="445" y="411">Population and direct PGS effects.</text>
+    </g>
+    <text x="11" y="452">FGWAS also offers <tspan class="flag blue">--robust</tspan> with <tspan class="flag blue">--imp</tspan>, unified (<tspan class="flag blue">--impute_unrel</tspan>) and phased <tspan class="flag blue">--hybrid</tspan>.</text>
+    <text x="11" y="476">For FPGS, use <tspan class="flag blue">--gen_models 1-2</tspan> to compare effects when parental scores are available.</text>
   </g>
 
   <!-- Independent calls on one set of phased genotypes, joined in cM. -->
-  <g id="segment-grdr">
+  <g id="segment-grdr" transform="translate(0 210)">
     <rect x="10" y="296" width="26" height="26" rx="5" fill="#116c65"/>
     <text class="letter" x="23" y="315">B</text>
     <text class="title" x="47" y="316">Heritability from identity by descent (IBD)</text>
@@ -71,8 +93,8 @@
       <rect class="box family" x="10" y="404" width="338" height="141" rx="8"/>
       <text class="strong blue" x="27" y="430">SNIPar sibling IBD</text>
       <text class="cmd" x="27" y="456">family.py --ibd --phased-ibd</text>
-      <text x="27" y="480">Call IBD0, IBD1 and IBD2 in full siblings.</text>
-      <text x="27" y="501">Convert the calls to intervals in cM.</text>
+      <text x="27" y="480">Pair sharing weighted by cM and Mb.</text>
+      <text x="27" y="501">GRDR uses IBD0/1/2 intervals in cM.</text>
       <line class="rule" x1="27" y1="512" x2="331" y2="512"/>
       <text class="file blue" x="27" y="534">sibling_states.tsv.gz</text>
     </g>
@@ -99,7 +121,7 @@
     <text class="cmd" x="27" y="725" style="fill:#fff">snipar-rdr joint12</text>
     <text class="strong" x="244" y="725" style="fill:#fff">Total heritability from siblings, duos and trios</text>
   </g>
-  <g id="marker-grdr">
+  <g id="marker-grdr" transform="translate(0 210)">
     <rect x="10" y="771" width="26" height="26" rx="5" fill="#116c65"/>
     <text class="letter" x="23" y="790">C</text>
     <text class="title" x="47" y="791">SNP heritability and genetic correlation</text>

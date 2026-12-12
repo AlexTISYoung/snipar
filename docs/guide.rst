@@ -73,16 +73,16 @@ Workflow
 .. _family_workflow_figure:
 
 .. figure:: snipar_flowchart.*
-   :alt: Family GWAS and PGS can use imputed parents or observed genotypes. For IBD heritability, SNIPar sibling states and hap-IBD segments both enter snipar-rdr design. SNP analyses start from measured genotypes.
+   :alt: FGWAS and FPGS use trios and siblings with unphased data. Phasing adds duos. Imputed parents enable offspring and parental regressions. For GRDR, SNIPar sibling intervals and hap-IBD segments enter snipar-rdr design.
    :align: center
    :width: 100%
 
-   **A** For family GWAS and PGS, follow the dashed arrow to use observed
-   genotypes directly, or add imputed parental dosages with ``--imp``.
-   **B** For IBD heritability, :ref:`prepare both sets of calls <rdr_ibd_inputs>`.
-   SNIPar measures how many copies full siblings share. hap-IBD identifies
-   which haplotypes are shared across families and calls HBD within each
-   person. Both arrows lead to ``snipar-rdr design``.
+   **A** Read across the row for your genotype inputs to see the
+   :ref:`default FGWAS and FPGS estimators <family_estimator_choice>`.
+   **B** SNIPar reports :ref:`overall sibling relatedness <family_posterior_output>`
+   and local sharing in one run. GRDR uses the local states together
+   with hap-IBD segments. The :ref:`phased VCF workflow <rdr_ibd_inputs>`
+   prepares both inputs automatically.
    **C** :ref:`SNP heritability and genetic correlation <rdr_snp>` can be
    estimated from measured genotypes alone.
 
@@ -107,6 +107,66 @@ genotypes, give GWAS or PGS either the pedigree or the
 <tutorial>` walks through the family workflow with bundled data. The
 :ref:`simulation exercise <simulation>` compares family designs using known
 simulated genotypes and effects.
+
+.. _family_estimator_choice:
+
+Choosing an FGWAS or FPGS estimator
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For family GWAS (FGWAS), give :ref:`gwas.py <gwas.py>` a phenotype.
+For family polygenic score analysis (FPGS), give :ref:`pgs.py <pgs.py>`
+SNP weights to calculate scores and ``--phenofile`` to fit a quantitative
+outcome. Omit the phenotype to save scores for later. For a binary
+outcome see :doc:`pgs_binary`.
+
+**Observed genotypes only.** With PLINK BED, unphased BGEN or VCF, or a
+mixture of phased and unphased chromosomes, the default FGWAS combines
+trio and sibling-difference estimates. Robust FPGS uses the corresponding
+trio and sibling score designs. A child with one genotyped parent can
+contribute through a genotyped full sibling.
+
+With all selected chromosomes phased, both commands can also use a
+parent–offspring duo with no genotyped sibling. In a one-parent sibship,
+**FGWAS** can combine the typed parent's transmission with the sibling
+difference on the untyped side at the same SNP. **FPGS** assigns the
+child to the father–offspring or mother–offspring design and uses that
+parent's transmitted score. See the :ref:`FGWAS example <tutorial_observed_gwas>`
+and :ref:`FPGS designs <robust_pgs_designs>`.
+
+**With imputed parents.** Adding ``--imp`` changes both defaults.
+FGWAS fits the Young et al. regression on offspring and parental
+genotypes. FPGS fits one- and two-generation models on the same people
+to estimate population and direct PGS effects and their ratio.
+
+.. list-table:: FGWAS and FPGS options by family design
+   :class: estimator-options
+   :header-rows: 1
+   :widths: 16 30 54
+
+   * - Command
+     - Option
+     - When to use it
+   * - ``gwas.py``
+     - ``--trios-sibs``
+     - Use the trio and sibling-difference estimator on phased observed data.
+   * - ``gwas.py``
+     - ``--sib_diff``
+     - Use only differences between genotyped full siblings.
+   * - ``gwas.py``
+     - ``--impute_unrel``
+     - Include people with no genotyped first-degree relative using the unified estimator.
+   * - ``gwas.py``
+     - ``--robust`` with ``--imp``
+     - Use within-family contrasts, including transmissions and parental genotypes that can be recovered from the family.
+   * - ``gwas.py``
+     - ``--hybrid``
+     - Combine phased contrasts with :ref:`selective imputation in sibships of three or more <hybrid_gwas>`. Supply the full pedigree and selective ``--imp`` files.
+   * - ``pgs.py``
+     - ``--gen_models 1-2``
+     - Compare population and direct effects using observed scores when parental scores are available.
+   * - ``pgs.py``
+     - ``--robust`` with ``--imp``
+     - Use observed family scores. The imputation file supplies pedigree information. Duos require resolved haplotype scores.
 
 Inputting multiple chromosomes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -169,10 +229,10 @@ One offspring with a genotyped parent can be imputed without sibling IBD.
 On phased data with a genotyped parent, ``--parent-origin-out`` exports
 ordered haplotypes for reuse with ``pgs.py --parent-origin``.
 
-For GRDR, convert the sibling segments to intervals in cM before using
-``snipar-rdr design --sibling-states``. See
-:ref:`the phased VCF workflow <rdr_ibd_inputs>` for the conversion and the
-additional hap-IBD inputs.
+For a single measure of sibling sharing, use ``PropIBD_cM`` or
+``PropIBD_Mb`` in the :ref:`pair summary <family_posterior_output>`.
+For GRDR, the :ref:`phased VCF workflow <rdr_ibd_inputs>` automatically
+maps the segment calls to cM for ``snipar-rdr design --sibling-states``.
 
 For two genotyped siblings, ordinary imputation averages compatible
 parental estimates over the IBD probabilities where available. With
@@ -209,10 +269,10 @@ the genotypes and pedigree.
 Family-based genome-wide association analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Family-based GWAS is performed by the :ref:`gwas.py <gwas.py>` script. 
-This script estimates direct genetic effects and (when using designs with observed/imputed parental genotypes) and non-transmitted coefficients of the input variants — the population effects, as estimated by standard GWAS.
-The phenotype specified in the :ref:`phenotype file <phenotype>`. (If multiple phenotypes are present in the :ref:`phenotype file <phenotype>`,
-the phenotype to analyse can be specified by its column name using the '--phen' argument and by its column index using the '--phen_index' argument, where '--phen_index 1' corresponds to the first phenotype.)
+Use :ref:`gwas.py <gwas.py>` to estimate direct genetic effects. The
+regression with parental genotypes also estimates non-transmitted
+coefficients. Select a trait in the :ref:`phenotype file <phenotype>`
+by column name (``--phen``) or index (``--phen_index``, starting at 1).
 
 Without an imputation file, the genotype phase determines the default GWAS.
 When all selected inputs are consistently phased VCF or BGEN, GWAS estimates

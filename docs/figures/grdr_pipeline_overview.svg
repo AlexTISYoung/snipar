@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="950" viewBox="0 0 720 950" role="img" aria-labelledby="title description">
   <title id="title">From phased genotypes to a GRDR analysis</title>
-  <desc id="description">SNIPar supplies full-sibling states. On a parallel branch, duoHMM corrects phase before hap-IBD calls IBD and HBD. Convert the calls to cM and join chromosomes. Pass sibling states with --sibling-states and haplotype sharing with --segments and --hbd to snipar-rdr design. Use the resulting design with measured traits in joint12. A separate, optional analysis combines IBD with genotyped markers.</desc>
+  <desc id="description">SNIPar reports overall pair sharing weighted by cM and Mb. Its local full-sibling states enter GRDR after automatic conversion to cM. On a parallel branch, duoHMM corrects phase before hap-IBD calls IBD and HBD. Convert the calls to cM and join chromosomes. Pass sibling states with --sibling-states and haplotype sharing with --segments and --hbd to snipar-rdr design. Use the resulting design with measured traits in joint12. A separate, optional analysis combines IBD with genotyped markers.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
       <path d="M0 0 L10 5 L0 10 Z" fill="#415e70"/>
@@ -42,13 +42,13 @@
 
   <g id="sibling-calls">
     <rect class="box family" x="10" y="168" width="338" height="219" rx="8"/>
-    <text class="title blue" x="27" y="198">SNIPar</text>
-    <text class="strong blue" x="27" y="223">IBD states for full siblings</text>
-    <text x="27" y="250">Call 0, 1 or 2 shared copies at each</text>
-    <text x="27" y="271">retained marker with phased SNIPar.</text>
-    <text class="file blue" x="27" y="298">*.ibd.segments.gz</text>
-    <line class="rule" x1="27" y1="311" x2="331" y2="311"/>
-    <text x="27" y="335">Map the state boundaries to cM.</text>
+    <text class="title blue" x="27" y="198">SNIPar <tspan class="cmd">ibd.py</tspan></text>
+    <text class="strong blue" x="27" y="224">Pair summary in cM and Mb</text>
+    <text class="file blue" x="27" y="246">*.ibd.relatedness.tsv.gz</text>
+    <line class="rule" x1="27" y1="259" x2="331" y2="259"/>
+    <text class="strong blue" x="27" y="283">Sibling intervals for GRDR</text>
+    <text class="file blue" x="27" y="305">*.ibd.segments.gz</text>
+    <text x="27" y="334"><tspan class="file blue">sibling_ibd.py</tspan> maps states to cM.</text>
     <text class="file blue" x="27" y="366">sibling_states.tsv.gz</text>
   </g>
   <g id="haplotype-calls">
