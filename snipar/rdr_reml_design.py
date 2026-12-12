@@ -40,6 +40,18 @@ def families(pedigree, typed_ids):
     }
 
 
+_OUTCOME_MISSING = frozenset({"", ".", "NA", "N/A", "nan", "NaN", "NAN"})
+
+
+def _parse_outcome_value(raw):
+    if raw in _OUTCOME_MISSING:
+        return np.nan
+    val = float(raw)
+    if not np.isfinite(val):
+        raise ValueError(f"Expected a finite phenotype or covariate value, got {raw!r}")
+    return val
+
+
 def read_outcome(path, trait, covariates):
     data = {}
     for r in ibd.records(path, ["id", trait, *covariates]):
@@ -47,10 +59,7 @@ def read_outcome(path, trait, covariates):
         if who in data:
             raise ValueError(f"Duplicate outcome ID {who}")
         data[who] = np.array(
-            [
-                np.nan if r[k] in ("", ".", "NA", "N/A", "nan") else float(r[k])
-                for k in (trait, *covariates)
-            ],
+            [_parse_outcome_value(r[k]) for k in (trait, *covariates)],
             dtype=float,
         )
     return data

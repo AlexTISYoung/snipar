@@ -13,6 +13,8 @@
 # documentation root, use os.path.abspath to make it absolute, like shown here.
 #
 from pathlib import Path
+import importlib.util
+import re
 import sys
 
 # Resolve the checkout independently of the directory used to invoke Sphinx.
@@ -24,9 +26,11 @@ copyright = u'2021, Alexander Young'
 author = u'Alexander Young'
 
 # The short X.Y version
-version = u''
+_setup_p = Path(__file__).resolve().parents[1] / "setup.py"
+_ver_m = re.search(r"version\s*=\s*['\"]([^'\"]+)['\"]", _setup_p.read_text(encoding="utf-8")) if _setup_p.is_file() else None
+release = _ver_m.group(1) if _ver_m else u'0.0.24'
+version = ".".join(release.split(".")[:2])
 # The full version, including alpha/beta/rc tags
-release = u''
 
 
 # -- General configuration ---------------------------------------------------
@@ -40,12 +44,14 @@ master_doc = 'index'
 # Add any Sphinx extension module names here, as strings. They can be
 # extensions coming with Sphinx (named 'sphinx.ext.*') or your custom
 # ones.
+_HAS_RTD_THEME = importlib.util.find_spec("sphinx_rtd_theme") is not None
 extensions = [
     'sphinx.ext.autodoc',
     'sphinx.ext.doctest',
     'sphinx.ext.viewcode',
-    'sphinx_rtd_theme',
 ]
+if _HAS_RTD_THEME:
+    extensions.append('sphinx_rtd_theme')
 # Render equations to bundled SVGs for a self-contained local manual.
 # Use "sphinx-build -t offline -b html docs html" with LaTeX and dvisvgm.
 if tags.has('offline'):
@@ -90,7 +96,7 @@ autodoc_mock_imports = [
 # The theme to use for HTML and HTML Help pages.  See the documentation for
 # a list of builtin themes.
 #
-html_theme = 'sphinx_rtd_theme'
+html_theme = 'sphinx_rtd_theme' if _HAS_RTD_THEME else 'alabaster'
 
 # Theme options are theme-specific and customize the look and feel of a theme
 # further.  For a list of options available for each theme, see the

@@ -68,3 +68,27 @@ def test_omit_when_two_supports_duplicate_or_design_degenerate():
     trio["between_excluded"]=None
     score,report=adjusted_score(trio,ids,home,9)
     assert score is None and "legacy" in report["reason"]
+
+
+def test_sparse_csr_trio_regression_matches_dense_and_rejects_inf_outcome(tmp_path):
+    from scipy import sparse
+    from snipar.rdr_reml_design import read_outcome
+
+    trio_dense, ids, fam = sample()
+    trio_sparse = {
+        **trio_dense,
+        "R": sparse.csr_matrix(trio_dense["R"]),
+        "B": sparse.csr_matrix(trio_dense["B"]),
+        "C": sparse.csr_matrix(trio_dense["C"]),
+    }
+    q_dense, rep_dense = adjusted_score(trio_dense, ids, fam, 9)
+    q_sparse, rep_sparse = adjusted_score(trio_sparse, ids, fam, 9)
+    assert rep_dense["pairs"] == rep_sparse["pairs"]
+    np.testing.assert_allclose(rep_dense["coefficients"], rep_sparse["coefficients"], rtol=1e-12, atol=1e-13)
+    y = np.random.default_rng(77).normal(size=len(ids))
+    np.testing.assert_allclose(q_dense.values(y), q_sparse.values(y), rtol=1e-12, atol=1e-13)
+
+    bad_pheno = tmp_path / "bad.tsv"
+    bad_pheno.write_text("id\ty\tx\nid_0\tInf\t1.0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="finite"):
+        read_outcome(bad_pheno, "y", ["x"])

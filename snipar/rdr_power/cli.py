@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy import sparse
 from scipy.linalg import LinAlgError
 from scipy.stats import norm, t as tdist
 
@@ -91,7 +92,7 @@ def read_trios(path,design):
     disjoint = getattr(g, "between_excluded", None)
     if disjoint is not None:
         disjoint = np.asarray([(locate[i], locate[j]) for i, j in disjoint], dtype=int).reshape(-1, 2)
-    return dict(ids=np.asarray(design.ids)[g.people],between_excluded=disjoint,R=g.r.toarray(),B=g.b.toarray(),C=g.c.toarray(),
+    return dict(ids=np.asarray(design.ids)[g.people],between_excluded=disjoint,R=g.r.tocsr(),B=g.b.tocsr(),C=g.c.tocsr(),
                 excluded=np.asarray(pairs,dtype=int).reshape(-1,2))
 
 
@@ -148,7 +149,10 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if trios is not None:
         select=np.flatnonzero(np.isin(trios['ids'],ids))
         if len(select)>=4:
-            sk=[trios[s][np.ix_(select,select)].astype(float) for s in ("R","B","C")]
+            sk=[
+                (trios[s][select][:,select].toarray() if sparse.issparse(trios[s]) else trios[s][np.ix_(select,select)]).astype(float)
+                for s in ("R","B","C")
+            ]
             try:
                 a,_,_=quadratic_system([*sk,np.eye(len(select))],trio_params,direct_kernel=True)
                 rdr=embedded_kernel(trios['ids'][select],ids,a)

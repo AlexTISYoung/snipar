@@ -6,6 +6,7 @@ import os
 import sys
 
 import numpy as np
+from scipy import sparse
 
 GIB = 1024**3
 
@@ -56,6 +57,9 @@ def protect_inputs(edges, trios, grm):
         for value in bank.values():
             if isinstance(value, np.ndarray):
                 value.setflags(write=False)
+            elif sparse.issparse(value):
+                for array in (value.data, value.indices, value.indptr):
+                    array.setflags(write=False)
     if grm is not None:
         kin = grm[0]
         for array in (kin.data, kin.indices, kin.indptr):

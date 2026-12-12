@@ -53,24 +53,27 @@ def bank(data, trio, ids, strict=True, *, duo_trio_denominator="qr", duo_trio_su
         if strict: raise ValueError("Too few genotyped trios")
         kernels[8]=None
         return kernels,den,counts,(si,sj)
-    ok=np.flatnonzero(ti>=0); ii,jj=np.triu_indices(len(ok),1)
-    a,b=ok[ii],ok[jj]
+    ok=np.flatnonzero(ti>=0)
+    m_ok=len(ok)
+    remap=np.full(len(ti),-1,dtype=np.int64)
+    remap[ok]=np.arange(m_ok)
+    blocked_codes=np.empty(0,dtype=np.int64)
     if "excluded" in trio and len(trio["excluded"]):
         # Regression RDR omits observed direct-lineage comparisons.
-        forbidden=np.asarray(trio["excluded"],dtype=int)
-        codes=np.minimum(a,b)*len(ti)+np.maximum(a,b)
-        good=~np.isin(codes,forbidden[:,0]*len(ti)+forbidden[:,1])
-        a,b=a[good],b[good]
-    target=trio["R"][a,b].astype(float)
-    nuisance=np.column_stack((np.ones(len(a)),trio["B"][a,b],trio["C"][a,b]))
-    rem=target-nuisance@np.linalg.lstsq(nuisance,target,rcond=None)[0]
-    d=rem@target
-    if abs(d)<1e-14:
+        forbidden=np.asarray(trio["excluded"],dtype=np.int64).reshape(-1,2)
+        l=remap[forbidden[:,0]]
+        r=remap[forbidden[:,1]]
+        keep=(l>=0)&(r>=0)&(l!=r)
+        if np.any(keep):
+            blocked_codes=np.unique(np.minimum(l[keep],r[keep])*m_ok+np.maximum(l[keep],r[keep]))
+    from .trio_score import sparse_trio_regression
+    quad,meta=sparse_trio_regression(trio,ok,ti[ok],n,blocked_codes)
+    if quad is None:
         if strict: raise ValueError("No trio RDR variation conditional on parental covariates")
         kernels[8]=None
         return kernels,den,counts,(si,sj)
-    kernels[8]=Quadratic(sym(ti[a],ti[b],rem/(2*d)))
-    den[8]=d; counts[8]=len(rem)
+    kernels[8]=quad
+    den[8]=meta["sum_squares"]; counts[8]=meta["pairs"]
     return kernels,den,counts,(si,sj)
 
 

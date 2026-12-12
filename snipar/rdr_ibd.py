@@ -134,6 +134,16 @@ class Family:
         self.members = frozenset(kids) | frozenset(parents)
         self.origins = origins
         self.copy_reference = {}
+        n_kids = len(self.kids)
+        self._kid_index = {kid: k for k, kid in enumerate(self.kids)}
+        self._known_set = frozenset(self.known)
+        self._zeros = np.zeros(n_kids, dtype=float)
+        self._neg_half = np.full(n_kids, -0.5, dtype=float)
+        self._kid_raw = [np.eye(1, n_kids, k, dtype=float).ravel() for k in range(n_kids)]
+        default_w = 1.0 / n_kids if n_kids else 0.0
+        self._kid_centered = [r - default_w for r in self._kid_raw]
+        for vec in (self._zeros, self._neg_half, *self._kid_raw, *self._kid_centered):
+            vec.flags.writeable = False
 
     def coverage_parts(self,chrom,lo,hi):
         prev=lo
@@ -145,16 +155,16 @@ class Family:
 
     def untyped_parts(self, k, raw, chrom, lo, hi):
         """The same reference is subtracted for every child on this side."""
-        default = 1. / len(self.kids)
+        centered = self._kid_centered[k]
         track = self.copy_reference.get(chrom)
         if track is not None:
             for a, b, weights in track.clips(lo, hi):
                 if a > lo:
-                    yield lo, a, raw-default, raw
+                    yield lo, a, centered, raw
                 yield a, b, raw-weights[k], raw
                 lo = b
         if lo < hi:
-            yield lo, hi, raw-default, raw
+            yield lo, hi, centered, raw
 
     def coeff(self, person, side, chrom, lo, hi):
         """Weights of a single observed haplotype in each focal child's Z and G.
@@ -164,20 +174,19 @@ class Family:
         is local to each child's phased copies. All k genotyped full siblings
         enter the mean, irrespective of phenotype availability.
         """
-        n=len(self.kids)
-        if person not in self.kids and person not in self.known:
+        k = self._kid_index.get(person)
+        if k is None and person not in self._known_set:
             # Masked genotyped parent retained only for validation kernels.
-            yield lo,hi,np.zeros(n),np.zeros(n)
+            yield lo, hi, self._zeros, self._zeros
             return
-        if person in self.known:
+        if person in self._known_set:
             if len(self.known)==2:
-                yield lo,hi,np.full(n,-.5),np.zeros(n)
+                yield lo, hi, self._neg_half, self._zeros
             else:
                 for l,u,ok in self.coverage_parts(chrom,lo,hi):
-                    yield l,u,np.full(n,-.5 if ok else 0.),np.zeros(n)
+                    yield l, u, self._neg_half if ok else self._zeros, self._zeros
             return
-        k=self.kids.index(person)
-        raw=np.eye(1,n,k,dtype=float).ravel()
+        raw = self._kid_raw[k]
         if len(self.known)==2:
             yield lo,hi,raw,raw
         elif not self.known:

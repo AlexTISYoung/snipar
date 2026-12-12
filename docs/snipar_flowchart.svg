@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720" role="img" aria-labelledby="title description">
-  <title id="title">From observed genotypes to family GWAS and polygenic scores</title>
-  <desc id="description">Family genotypes and relationships enter family.py. Unphased data use a dosage HMM and phased data use a haplotype HMM. GWAS and PGS can use imputed parental dosages or analyze observed genotypes directly with a pedigree or KING relationships and age and sex. GWAS requires a phenotype. With phased observed genotypes, its default uses trios, siblings and parent–offspring duos. PGS uses variant weights to compute scores. With a phenotype, observed-only PGS defaults to robust family designs and imputed PGS defaults to generation models.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="835" viewBox="0 0 720 835" role="img" aria-labelledby="title description">
+  <title id="title">From observed genotypes to family GWAS, polygenic scores and GRDR heritability</title>
+  <desc id="description">Family genotypes and relationships enter family.py for unphased dosage or phased haplotype IBD and parental imputation, feeding gwas.py and pgs.py, or enter snipar-rdr directly to estimate direct heritability, SNP-plus-IBD variance components, and direct genetic correlations from observed Mendelian segregation.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L9 5 L0 10 Z" fill="#48647a"/>
@@ -14,14 +14,15 @@
       .command { font-family: Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; fill: #135371; }
       .input { fill: #f2f5f7; stroke: #9caeba; stroke-width: 1.3; }
       .output { fill: white; stroke: #7c99aa; stroke-width: 1.3; }
+      .grdr { fill: #eaf4f3; stroke: #0d6e6e; stroke-width: 1.5; }
       .rule { stroke: #c3d1da; stroke-width: 1; }
       .route { fill: none; stroke: #48647a; stroke-width: 2; stroke-linejoin: round; }
       .end { marker-end: url(#arrow); }
     </style>
   </defs>
-  <rect width="720" height="720" fill="white"/>
+  <rect width="720" height="835" fill="white"/>
 
-  <!-- Genotypes and family records are common inputs to both routes. -->
+  <!-- Genotypes and family records are common inputs to all routes. -->
   <rect class="input" x="14" y="12" width="650" height="75" rx="8"/>
   <line class="rule" x1="341" y1="26" x2="341" y2="73"/>
   <text x="32" y="42" class="heading">Observed genotypes</text>
@@ -30,12 +31,13 @@
   <text x="360" y="66" class="detail">Pedigree, or KING with age and sex</text>
   <path class="route end" d="M339 87 V115"/>
   <path class="route end" stroke-dasharray="6 5" d="M665 50 H699 V533 H667"/>
+  <path class="route end" stroke-dasharray="6 5" d="M699 533 V775 H667"/>
   <g transform="translate(699 292) rotate(-90)">
     <rect x="-84" y="-11" width="168" height="22" fill="white"/>
     <text text-anchor="middle" dominant-baseline="central" class="small">Observed-only analysis</text>
   </g>
 
-  <!-- The two output requests share the phase-dependent family model. -->
+  <!-- The output requests share the phase-dependent family model. -->
   <rect x="14" y="119" width="650" height="151" rx="8" fill="#eef6fa" stroke="#5c8ba1" stroke-width="1.4"/>
   <text x="32" y="153" class="command">family.py</text>
   <line class="rule" x1="32" y1="167" x2="646" y2="167"/>
@@ -54,8 +56,8 @@
   <text x="32" y="363" class="detail">Infer sibling sharing.</text>
   <line class="rule" x1="32" y1="378" x2="311" y2="378"/>
   <text x="32" y="402" class="detail" font-weight="bold">IBD segments and relatedness</text>
-  <text x="32" y="425" class="small">Sharing in cM and Mb. Add</text>
-  <text x="32" y="447" class="small"><tspan class="code">--posterior</tspan> for IBD probabilities.</text>
+  <text x="32" y="425" class="small">Sharing in cM and Mb. Supplies</text>
+  <text x="32" y="447" class="small">phased sibling states to <tspan class="code">snipar-rdr</tspan>.</text>
 
   <rect class="output" x="350" y="306" width="314" height="161" rx="8"/>
   <text x="368" y="338" class="command">--impute</text>
@@ -67,7 +69,7 @@
   <path class="route end" d="M507 467 V494"/>
 
   <rect class="input" x="14" y="498" width="650" height="70" rx="8"/>
-  <text x="32" y="526" class="heading">Observed genotypes for analysis</text>
+  <text x="32" y="526" class="heading">Observed genotypes for variant-level analysis</text>
   <text x="32" y="550" class="detail">Use <tspan class="code">--imp</tspan>, <tspan class="code">--pedigree</tspan>, or the pair <tspan class="code">--king</tspan> and <tspan class="code">--agesex</tspan>.</text>
   <path class="route" d="M339 568 V584"/>
   <path class="route end" d="M339 584 H171 V600"/>
@@ -83,4 +85,11 @@
   <text x="368" y="652" class="small">Add weights for scores. With a phenotype,</text>
   <text x="368" y="674" class="small">the default fits robust family designs or,</text>
   <text x="368" y="696" class="small">with <tspan class="code">--imp</tspan>, generation models.</text>
+
+  <!-- GRDR variance & correlation block -->
+  <rect class="grdr" x="14" y="726" width="650" height="96" rx="8"/>
+  <text x="32" y="754" class="command" fill="#095959">snipar-rdr</text>
+  <text x="172" y="754" class="detail" font-weight="bold">Direct heritability &amp; genetic correlations (GRDR)</text>
+  <text x="32" y="779" class="small">Combines sibling, 1-parent duo and 2-parent trio segregation across IBD segments (<tspan class="code">design</tspan>,</text>
+  <text x="32" y="801" class="small"><tspan class="code">joint12</tspan>) and typed array / WGS variants (<tspan class="code">snp-grm</tspan>, <tspan class="code">snp-fit</tspan>, <tspan class="code">snp-rhe</tspan>, <tspan class="code">snp-rg</tspan>, <tspan class="code">snp-rg-meta</tspan>).</text>
 </svg>

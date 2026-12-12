@@ -65,7 +65,7 @@ def main(argv=None):
     for k in ("design","hbd","segments","mask","out"):
         h.add_argument("--"+k,required=True)
     h.add_argument("--tmpdir")
-    f=commands.add_parser("fit",help="fit the joint sibling and across-family segregation estimator")
+    f=commands.add_parser("fit",help="[legacy diagnostic] fit the 7-score sibling and across-family segregation estimator (use joint12 for primary GRDR)")
     for k in ("design","phenotypes","out"):
         f.add_argument("--"+k,required=True)
     f.add_argument("--trait",default="y")
@@ -92,8 +92,8 @@ def main(argv=None):
     commands.add_parser("snp-rg-meta", help="pool signed covariance estimates from independent cohorts before forming ratios")
     commands.add_parser("snp-rg", help="estimate segregation covariance and correlation for all or selected trait pairs")
     commands.add_parser("snp-fit", help="estimate direct variance from SNPs, optionally jointly with segment IBD")
-    commands.add_parser("joint12",help="combine all observed segregation scores with fitted across-home sibling-contrast REML")
-    commands.add_parser("joint",help="combine original sibling/RDR likelihood scores with mixed-family segregation")
+    commands.add_parser("joint12",help="[primary IBD GRDR] combine all observed segregation scores with fitted across-home sibling-contrast REML")
+    commands.add_parser("joint",help="[legacy diagnostic] combine original sibling/RDR likelihood scores with mixed-family segregation")
     commands.add_parser("reml",help="fit one observed family restricted likelihood with variance-component SEs")
     commands.add_parser("reml-grm",help="construct observed diploid IBD and autozygosity for family REML")
     commands.add_parser("reml-prepare",help="cache a joint REML design on a common phenotype mask")

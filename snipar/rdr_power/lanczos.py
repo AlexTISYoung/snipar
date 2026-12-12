@@ -5,11 +5,14 @@ likelihood and cross-traces of its fitted derivative. These functions do
 not operate on a sample of families or a truncated IBD graph.
 """
 from dataclasses import dataclass
+import math
 
 import numpy as np
 from scipy import linalg, sparse
 from scipy.optimize import brentq
-from scipy.sparse.linalg import LinearOperator, eigsh
+from scipy.sparse.linalg import ArpackNoConvergence, LinearOperator, eigsh
+
+from .working_ibd import _arpack_lock
 
 
 @dataclass(frozen=True)
@@ -260,9 +263,31 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
         return None
     op = LinearOperator(reduced.shape, matvec=apply, matmat=apply, dtype=float)
     v0 = np.random.default_rng(8173).standard_normal(n)
-    lo, hi = [
-        eigsh(op, k=1, which=side, v0=v0, tol=1.0e-9, return_eigenvectors=False)[0] for side in ("SA", "LA")
-    ]
+    frob = math.sqrt(second)
+    extremes = []
+    for side in ("SA", "LA"):
+        try:
+            with _arpack_lock:
+                val = float(eigsh(op, k=1, which=side, v0=v0, tol=1.0e-9, return_eigenvectors=False)[0])
+        except ArpackNoConvergence:
+            try:
+                with _arpack_lock:
+                    val = float(
+                        eigsh(
+                            op,
+                            k=1,
+                            which=side,
+                            v0=v0,
+                            ncv=min(n, 48),
+                            maxiter=max(1000, 20 * n),
+                            tol=1.0e-7,
+                            return_eigenvectors=False,
+                        )[0]
+                    )
+            except ArpackNoConvergence:
+                val = -frob if side == "SA" else frob
+        extremes.append(val)
+    lo, hi = extremes
     if not (lo < 0 < hi):
         raise ArithmeticError("Invalid contrast spectral limits. Use the exact fit")
     bounds = -1.0 / hi, -1.0 / lo

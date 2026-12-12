@@ -14,6 +14,21 @@ For genetic correlations across several traits on the same marker panel, see
 :doc:`rdr_correlations`. That command forms all three coefficients with
 one fixed equation and accounts for their sampling covariance.
 
+.. figure:: figures/grdr_snp_ibd_decomposition.svg
+   :alt: Joint array or WGS marker and residual IBD variance decomposition architecture
+   :width: 100%
+
+   **Joint marker and residual IBD decomposition.** Typed array or MAF×LD-binned WGS scores combine with the phenotype-specific ``joint12-native`` IBD operator through the cross-kernel response matrix :math:`D_{jk} = \operatorname{tr}(\tilde{A}_j K_k)`, using either exact tiled slabs (``snp-fit``) or matrix-free streaming (``snp-rhe``).
+
+Quickstart: self-contained joint SNP + IBD tutorial
+---------------------------------------------------
+
+Download :download:`grdr_snp_ibd_tutorial.sh <examples/grdr_snp_ibd_tutorial.sh>` and run it locally::
+
+   bash grdr_snp_ibd_tutorial.sh
+
+The script simulates phased genotypes on a mixed 0-, 1-, and 2-parent pedigree in which half of the direct genetic variance arises from typed common SNPs and half arises from untyped rare variants shared along IBD tracts. It runs ``design``, ``reml-grm``, ``snp-grm``, exact ``snp-fit`` and matrix-free ``snp-rhe``, comparing ``snp_only``, ``common_snp``, ``residual_ibd`` and ``total`` side by side.
+
 Prepare the SNP kernels
 -----------------------
 
