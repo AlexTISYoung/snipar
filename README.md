@@ -35,7 +35,9 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --imp family_@ --chr_range 1 \
 
 The first analysis detects phase, uses duoHMM when a parent is genotyped, and infers IBD when a sibling pair is available. It writes parental dosages to `family_1.hdf5` and sibling segments and probabilities beside it. The GWAS reads those dosages through the `--imp` prefix. Here `@` expands to the chromosome number. The tutorial also uses these files to calculate and analyze family polygenic scores. [Worked tutorial](docs/tutorial.rst)
 
-[![SNIPar workflow through sibling IBD, parental imputation, family GWAS and PGS. Observed-only analyses accept a pedigree or KING relationships with age and sex.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+[![SNIPar workflows for GWAS, PGS and GRDR. SNIPar sibling states and hap-IBD segments both feed snipar-rdr design.](docs/snipar_flowchart.png)](docs/guide.rst#workflow)
+
+For IBD heritability, follow panel B. [Prepare the two sets of calls](docs/rdr.rst#preparing-ibd-calls-from-phased-genotypes) on a common map. Pass SNIPar full-sibling states to `snipar-rdr design --sibling-states` and hap-IBD tracts to `--segments` and `--hbd`. Use the resulting `design.sqlite` with each trait in `snipar-rdr joint12`. [Phased VCF walkthrough](examples/rdr_aou/README.md)
 
 For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king king.kin0 --agesex agesex.txt`. When all selected chromosomes have phased VCF or BGEN genotypes and you omit `--imp`, `gwas.py` defaults to the robust direct-effect estimator. It uses trios, siblings and parent–offspring duos. In one-parent sibships it jointly fits transmission from the typed parent and differences between siblings in the alleles inherited from the untyped parent.
 

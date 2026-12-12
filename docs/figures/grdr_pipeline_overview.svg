@@ -1,156 +1,108 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="580" viewBox="0 0 960 580" role="img" aria-labelledby="t1 d1">
-  <title id="t1">End-to-end GRDR analysis workflow in snipar-rdr</title>
-  <desc id="d1">Four-stage workflow from input genotypes, pedigree, map and phenotypes through cohort screening (screen, plan), reusable IBD and SNP genotype caches (design, reml-grm, snp-grm), univariate and bivariate GRDR estimation (joint12, snp-fit, snp-rhe, snp-rg), and federated reporting and meta-analysis (report, snp-rg-report, snp-rg-meta).</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="950" viewBox="0 0 720 950" role="img" aria-labelledby="title description">
+  <title id="title">From phased genotypes to a GRDR analysis</title>
+  <desc id="description">SNIPar supplies full-sibling states. On a parallel branch, duoHMM corrects phase before hap-IBD calls IBD and HBD. Convert the calls to cM and join chromosomes. Pass sibling states with --sibling-states and haplotype sharing with --segments and --hbd to snipar-rdr design. Use the resulting design with measured traits in joint12. A separate, optional analysis combines IBD with genotyped markers.</desc>
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 L9 5 L0 10 Z" fill="#3a5266"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#415e70"/>
     </marker>
     <style>
-      text { font-family: Arial, Helvetica, sans-serif; fill: #162834; }
-      .stage { font-size: 12px; font-weight: 700; letter-spacing: 0.6px; fill: #4a6375; }
-      .title { font-size: 14.5px; font-weight: 700; }
-      .cmd { font-family: Menlo, Consolas, monospace; font-size: 13px; font-weight: 700; }
-      .body { font-size: 12px; fill: #253b4a; }
-      .file { font-family: Menlo, Consolas, monospace; font-size: 11px; fill: #0a585a; }
-      .box-in { fill: #f4f7f9; stroke: #9fb3c2; stroke-width: 1.4; }
-      .box-ibd { fill: #eaf1f8; stroke: #315b85; stroke-width: 1.5; }
-      .box-snp { fill: #e6f4f2; stroke: #0d6e6e; stroke-width: 1.5; }
-      .box-qc { fill: #fdf4eb; stroke: #b8661d; stroke-width: 1.4; }
-      .box-out { fill: #162f42; stroke: #162f42; }
-      .edge { fill: none; stroke: #3a5266; stroke-width: 1.8; marker-end: url(#arr); }
-      .dash { stroke-dasharray: 5 4; }
+      text { font-family: Arial, Helvetica, sans-serif; fill: #203746; font-size: 15.5px; }
+      .title { font-size: 20px; font-weight: 700; }
+      .letter { font-size: 16px; font-weight: 700; fill: #fff; text-anchor: middle; }
+      .strong { font-weight: 700; }
+      .cmd, .file, .flag { font-family: Menlo, Consolas, monospace; }
+      .cmd { font-size: 17px; font-weight: 700; fill: #164e72; }
+      .file { font-size: 14px; }
+      .flag { font-size: 14.5px; font-weight: 700; }
+      .blue { fill: #164e72; }
+      .amber { fill: #884306; }
+      .teal { fill: #075e59; }
+      .input { fill: #f3f6f8; stroke: #a5b8c3; }
+      .family { fill: #eff5fb; stroke: #628cac; }
+      .hap { fill: #fff5e9; stroke: #be8140; }
+      .grdr { fill: #eaf6f3; stroke: #378880; }
+      .box { stroke-width: 1.4; }
+      .edge { fill: none; stroke: #415e70; stroke-width: 2; marker-end: url(#arrow); }
+      .rule { stroke: #c1d0d9; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="960" height="580" fill="#ffffff"/>
+  <rect width="720" height="950" fill="#fff"/>
 
-  <!-- Stage headers -->
-  <text x="16" y="24" class="stage">STAGE 0 · INPUTS &amp; SCREENING</text>
-  <text x="272" y="24" class="stage">STAGE 1 · REUSABLE GENETIC CACHES</text>
-  <text x="568" y="24" class="stage">STAGE 2 · ESTIMATION</text>
-  <text x="795" y="24" class="stage">STAGE 3 · OUTPUT</text>
+  <g id="cohort">
+    <rect x="10" y="10" width="26" height="26" rx="5" fill="#245879"/>
+    <text class="letter" x="23" y="29">1</text>
+    <text class="title" x="47" y="30">Select traits and keep genotyped relatives</text>
+    <text x="10" y="57">Use <tspan class="flag">snipar-rdr screen</tspan> and <tspan class="flag">plan</tspan> to check family counts, trait overlap and memory.</text>
+    <rect class="box input" x="10" y="74" width="700" height="62" rx="8"/>
+    <text class="strong" x="360" y="99" text-anchor="middle">Filtered phased VCF and genetic map for each chromosome</text>
+    <text x="360" y="121" text-anchor="middle">Use the same pedigree and genotyped IDs for both callers.</text>
+    <path class="edge" d="M179 136 V166"/>
+    <path class="edge" d="M541 136 V166"/>
+  </g>
 
-  <!-- Stage 0 boxes -->
-  <rect class="box-in" x="14" y="38" width="228" height="150" rx="8"/>
-  <text x="28" y="61" class="title">Cohort inputs</text>
-  <text x="28" y="82" class="file">pedigree.tsv</text>
-  <text x="28" y="99" class="body">Nuclear homes &amp; block IDs</text>
-  <text x="28" y="119" class="file">genotyped.tsv + VCF / BED</text>
-  <text x="28" y="136" class="body">Includes unphenotyped relatives</text>
-  <text x="28" y="156" class="file">phenotypes.tsv + map</text>
-  <text x="28" y="173" class="body">Traits &amp; pre-meiotic covariates</text>
+  <g id="sibling-calls">
+    <rect class="box family" x="10" y="168" width="338" height="219" rx="8"/>
+    <text class="title blue" x="27" y="198">SNIPar</text>
+    <text class="strong blue" x="27" y="223">IBD states for full siblings</text>
+    <text x="27" y="250">Call 0, 1 or 2 shared copies at each</text>
+    <text x="27" y="271">retained marker with phased SNIPar.</text>
+    <text class="file blue" x="27" y="298">*.ibd.segments.gz</text>
+    <line class="rule" x1="27" y1="311" x2="331" y2="311"/>
+    <text x="27" y="335">Map the state boundaries to cM.</text>
+    <text class="file blue" x="27" y="366">sibling_states.tsv.gz</text>
+  </g>
+  <g id="haplotype-calls">
+    <rect class="box hap" x="372" y="168" width="338" height="219" rx="8"/>
+    <text class="title amber" x="389" y="198">duoHMM → hap-IBD</text>
+    <text class="strong amber" x="389" y="223">Haplotype segments and HBD</text>
+    <text x="389" y="250">Refine phase with observed parents.</text>
+    <text x="389" y="271">Call IBD between and within people.</text>
+    <text class="file amber" x="389" y="298">*.ibd.gz · *.hbd.gz</text>
+    <line x1="389" y1="311" x2="693" y2="311" stroke="#dfc9ae"/>
+    <text x="389" y="335">Map to cM and label copies 0 and 1.</text>
+    <text class="file amber" x="389" y="366">segments.tsv.gz · hbd.tsv.gz</text>
+  </g>
+  <path id="states-to-design" class="edge" d="M55 387 V434"/>
+  <text class="flag blue" x="68" y="416">--sibling-states</text>
+  <path id="tracts-to-design" class="edge" d="M417 387 V434"/>
+  <text class="flag amber" x="430" y="416">--segments  --hbd</text>
 
-  <rect class="box-qc" x="14" y="212" width="228" height="154" rx="8"/>
-  <text x="28" y="236" class="cmd" style="fill:#9a5011">snipar-rdr screen</text>
-  <text x="28" y="255" class="cmd" style="fill:#9a5011">snipar-rdr plan</text>
-  <text x="28" y="277" class="body">• Counts 0-, 1-, 2-parent homes</text>
-  <text x="28" y="295" class="body">• Trait &amp; pair N ≥ threshold</text>
-  <text x="28" y="313" class="body">• Null precision &amp; RAM budget</text>
-  <text x="28" y="335" class="file">traits.tsv · pairs.tsv</text>
-  <text x="28" y="351" class="file">plan.json</text>
+  <g id="build-design">
+    <rect class="box grdr" x="10" y="436" width="700" height="121" rx="8"/>
+    <rect x="27" y="452" width="26" height="26" rx="5" fill="#116c65"/>
+    <text class="letter" x="40" y="471">2</text>
+    <text class="cmd teal" x="65" y="472">snipar-rdr design</text>
+    <text class="strong teal" x="267" y="472">Build once after joining chromosomes</text>
+    <text x="27" y="501">Supply the pedigree and genotyped IDs, the common mask and parent-of-origin calls.</text>
+    <text class="file teal" x="27" y="535">pedigree.tsv · genotyped.tsv · mask.tsv · origins.tsv</text>
+    <path class="edge" d="M55 557 V615"/>
+    <text class="flag teal" x="68" y="583">design.sqlite</text>
+    <text x="211" y="583">+ measured offspring phenotypes and covariates</text>
+    <text x="68" y="604">Check segregation with <tspan class="flag teal">snipar-rdr balance</tspan> before fitting traits.</text>
+  </g>
+  <g id="trait-fit">
+    <rect x="10" y="617" width="700" height="118" rx="8" fill="#0d5c59"/>
+    <rect x="27" y="633" width="26" height="26" rx="5" fill="#fff"/>
+    <text class="letter teal" x="40" y="652">3</text>
+    <text class="cmd" x="65" y="653" style="fill:#fff">snipar-rdr joint12</text>
+    <text class="strong" x="267" y="653" style="fill:#fff">Estimate total heritability for each trait</text>
+    <text x="27" y="682" style="fill:#fff">Combine sibling, duo and trio information. The software chooses the sibling solver.</text>
+    <text class="file" x="27" y="713" style="fill:#fff">&lt;out&gt;.estimates.tsv · &lt;out&gt;.qc.json</text>
+    <text x="401" y="713" style="fill:#fff">Review with <tspan class="flag" style="fill:#fff">snipar-rdr report</tspan>.</text>
+  </g>
 
-  <rect class="box-in" x="14" y="390" width="228" height="164" rx="8"/>
-  <text x="28" y="413" class="title">Upstream IBD &amp; origins</text>
-  <text x="28" y="434" class="body">• Phased sibling HMM states</text>
-  <text x="28" y="451" class="file">sibling_states.tsv.gz</text>
-  <text x="28" y="471" class="body">• duoHMM + hap-IBD tracts</text>
-  <text x="28" y="488" class="file">segments.tsv.gz · hbd.tsv.gz</text>
-  <text x="28" y="508" class="body">• Typed-parent copy labels</text>
-  <text x="28" y="525" class="file">origins.tsv · mask.tsv</text>
-
-  <!-- Stage 1A: IBD cache -->
-  <rect class="box-ibd" x="270" y="38" width="268" height="236" rx="8"/>
-  <text x="284" y="62" class="title" style="fill:#1e446b">IBD segregation design (once)</text>
-  <text x="284" y="84" class="cmd" style="fill:#1e446b">snipar-rdr design --pack-pairs</text>
-  <text x="284" y="105" class="body">• Builds observed Z_i across 0, 1, 2</text>
-  <text x="284" y="122" class="body">  parents + partial origin intervals</text>
-  <text x="284" y="140" class="body">• Attaches HBD f_i &amp; sibling states</text>
-  <text x="284" y="158" class="body">• Packs 25-byte CRC32 pair blocks</text>
-  <text x="284" y="179" class="file">design.sqlite (schema 2)</text>
-  <line x1="284" y1="193" x2="522" y2="193" stroke="#b6cadf" stroke-width="1"/>
-  <text x="284" y="213" class="cmd" style="fill:#9a5011">snipar-rdr balance</text>
-  <text x="284" y="231" class="body">Phenotype-free check of Q vs (B, C)</text>
-  <text x="284" y="253" class="cmd" style="fill:#1e446b">snipar-rdr reml-grm</text>
-  <text x="424" y="253" class="file">→ diploid.npz</text>
-
-  <!-- Stage 1B: Marker cache -->
-  <rect class="box-snp" x="270" y="302" width="268" height="252" rx="8"/>
-  <text x="284" y="326" class="title" style="fill:#095959">Typed array / WGS markers</text>
-  <text x="284" y="348" class="cmd" style="fill:#095959">snipar-rdr snp-grm</text>
-  <text x="284" y="370" class="body">• Standardizes genotypes &amp; forms</text>
-  <text x="284" y="387" class="body">  family-centered carriers Z_SNP</text>
-  <text x="284" y="405" class="body">• 1-bin array or multi-bin MAF×LD</text>
-  <text x="284" y="424" class="file">K.npy · Q.npy · manifest.json</text>
-  <line x1="284" y1="440" x2="522" y2="440" stroke="#aad3cf" stroke-width="1"/>
-  <text x="284" y="462" class="title" style="fill:#095959">Or matrix-free biobank WGS:</text>
-  <text x="284" y="484" class="cmd" style="fill:#095959">snipar-rdr snp-rhe</text>
-  <text x="284" y="505" class="body">Streams genotypes in 1–2 passes</text>
-  <text x="284" y="522" class="body">without O(n²) disk matrices;</text>
-  <text x="284" y="539" class="body">keeps within-family blocks exact.</text>
-
-  <!-- Stage 2: Estimation -->
-  <rect class="box-ibd" x="566" y="38" width="202" height="156" rx="8"/>
-  <text x="580" y="62" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
-  <text x="580" y="83" class="body">Primary total IBD h²</text>
-  <text x="580" y="102" class="body">• Up to 12 components</text>
-  <text x="580" y="119" class="body">  with adjusted trio score</text>
-  <text x="580" y="138" class="body">• Automatic sibling solver</text>
-  <text x="580" y="157" class="file">&lt;out&gt;.estimates.tsv</text>
-  <text x="580" y="174" class="file">&lt;out&gt;.qc.json</text>
-
-  <rect class="box-snp" x="566" y="214" width="202" height="162" rx="8"/>
-  <text x="580" y="238" class="cmd" style="fill:#095959">snipar-rdr snp-fit</text>
-  <text x="580" y="257" class="body">(or <tspan class="cmd" style="fill:#095959">snp-rhe</tspan>)</text>
-  <text x="580" y="278" class="body">• Marker-only direct h², or</text>
-  <text x="580" y="297" class="body">• Joint marker + residual</text>
-  <text x="580" y="314" class="body">  IBD with joint12-native</text>
-  <text x="580" y="333" class="body">• Request fitted SEs</text>
-  <text x="580" y="356" class="file">estimates.tsv</text>
-
-  <rect class="box-snp" x="566" y="396" width="202" height="158" rx="8"/>
-  <text x="580" y="420" class="cmd" style="fill:#095959">snipar-rdr snp-rg</text>
-  <text x="580" y="441" class="body">Direct genetic correlation r_g</text>
-  <text x="580" y="460" class="body">• Batches pairs by roster</text>
-  <text x="580" y="479" class="body">• 3×3 covariance of</text>
-  <text x="580" y="496" class="body">  (h²_1, c_12, h²_2)</text>
-  <text x="580" y="515" class="body">• Delta &amp; 3D box intervals</text>
-  <text x="580" y="538" class="file">correlations.tsv</text>
-
-  <!-- Stage 3: Reporting & Meta -->
-  <rect class="box-out" x="794" y="38" width="152" height="236" rx="8"/>
-  <text x="808" y="64" class="title" style="fill:#ffffff">Single-trait review</text>
-  <text x="808" y="90" class="cmd" style="fill:#8ce0dc">snipar-rdr</text>
-  <text x="808" y="108" class="cmd" style="fill:#8ce0dc">  report</text>
-  <text x="808" y="134" class="body" style="fill:#dce8f0">Verifies roster,</text>
-  <text x="808" y="152" class="body" style="fill:#dce8f0">V_P, covariates &amp;</text>
-  <text x="808" y="170" class="body" style="fill:#dce8f0">joint covariances.</text>
-  <text x="808" y="198" class="body" style="fill:#dce8f0">Review locally</text>
-  <text x="808" y="216" class="body" style="fill:#dce8f0">before release.</text>
-  <text x="808" y="248" class="file" style="fill:#a8efe9">report.json</text>
-
-  <rect class="box-out" x="794" y="302" width="152" height="252" rx="8"/>
-  <text x="808" y="328" class="title" style="fill:#ffffff">Bivariate &amp; meta</text>
-  <text x="808" y="354" class="cmd" style="fill:#8ce0dc">snp-rg-report</text>
-  <text x="808" y="376" class="body" style="fill:#dce8f0">Reviewed site</text>
-  <text x="808" y="394" class="body" style="fill:#dce8f0">signed triples.</text>
-  <line x1="808" y1="412" x2="932" y2="412" stroke="#456680" stroke-width="1"/>
-  <text x="808" y="436" class="cmd" style="fill:#8ce0dc">snp-rg-meta</text>
-  <text x="808" y="458" class="body" style="fill:#dce8f0">Pools 3×3 GLS</text>
-  <text x="808" y="476" class="body" style="fill:#dce8f0">across cohorts</text>
-  <text x="808" y="494" class="body" style="fill:#dce8f0">before forming r_g;</text>
-  <text x="808" y="512" class="body" style="fill:#dce8f0">Cochran Q test.</text>
-  <text x="808" y="538" class="file" style="fill:#a8efe9">pooled.tsv</text>
-
-  <!-- Arrows -->
-  <path class="edge" d="M128 188 V208"/>
-  <path class="edge" d="M242 105 H266"/>
-  <path class="edge" d="M242 465 H256 V160 H266"/>
-  <path class="edge" d="M242 145 H256 V360 H266"/>
-  <path class="edge" d="M538 115 H562"/>
-  <path class="edge dash" d="M538 248 H552 V270 H562"/>
-  <path class="edge" d="M538 375 H552 V315 H562"/>
-  <path class="edge" d="M538 495 H552 V345 H562"/>
-  <path class="edge" d="M538 420 H562"/>
-  <path class="edge" d="M768 115 H790"/>
-  <path class="edge" d="M768 295 H781 V185 H790"/>
-  <path class="edge" d="M768 475 H790"/>
+  <g id="marker-analyses">
+    <text class="title" x="10" y="777">Analyses with measured variants</text>
+    <line class="rule" x1="10" y1="792" x2="710" y2="792"/>
+    <text class="strong blue" x="10" y="818">Array or WGS markers alone</text>
+    <text x="10" y="844">Build matrices with <tspan class="flag blue">snp-grm</tspan>.</text>
+    <text x="10" y="867">Use <tspan class="flag blue">snp-fit</tspan> for SNP heritability</text>
+    <text x="10" y="890">and <tspan class="flag blue">snp-rg</tspan> for genetic correlations.</text>
+    <line class="rule" x1="355" y1="807" x2="355" y2="899"/>
+    <text class="strong teal" x="372" y="818">Markers and residual IBD jointly</text>
+    <text x="372" y="844">Use <tspan class="flag teal">reml-grm --sibling-design</tspan></text>
+    <text x="372" y="867">with <tspan class="file">design.sqlite</tspan> to make <tspan class="file">diploid.npz</tspan>.</text>
+    <text x="372" y="890">Add both files to the marker fit.</text>
+    <text x="10" y="931">For large panels, <tspan class="flag">snp-rhe</tspan> can estimate heritability without storing dense SNP matrices.</text>
+  </g>
 </svg>

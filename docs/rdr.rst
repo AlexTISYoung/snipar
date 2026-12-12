@@ -22,10 +22,13 @@ Analysis workflow and choosing an estimator
 .. _grdr_workflow_overview:
 
 .. figure:: figures/grdr_pipeline_overview.svg
-   :alt: Four-stage GRDR pipeline overview from cohort screening through reusable caches, estimation, and federated meta-analysis
+   :alt: SNIPar full-sibling states enter snipar-rdr design through --sibling-states. After duoHMM, hap-IBD supplies --segments and --hbd. Use design.sqlite with phenotypes in joint12.
    :width: 100%
 
-   **GRDR workflow.** Reuse the family design and genetic matrices for traits measured on subsets of the same genotyped cohort. Fit on the eligible roster for each trait or pair.
+   **GRDR from phased genotypes.** :ref:`Prepare sibling and haplotype IBD calls <rdr_ibd_inputs>`
+   once per cohort. Both enter the same :ref:`design command <rdr_design_fit>`.
+   Reuse the design for each trait, including when different relatives
+   have phenotypes. The lower panel shows the separate marker analyses.
 
 .. figure:: figures/grdr_decision_tree.svg
    :alt: Decision guide mapping family structures and genetic targets to snipar-rdr subcommands
@@ -300,12 +303,55 @@ it has no weight in the main estimate.
   alone. The increase was negligible when the starting covariance matched
   the trait. In a general mixed sample start with pooled ``joint12``.
 
-Preparing two reusable genotype caches
---------------------------------------
+.. _preparing-two-reusable-genotype-caches:
+.. _rdr_ibd_inputs:
 
-Build both caches from the same common mask, allele-copy IBD and within-person
-IBD (HBD). Haplotypes use copy indices 0 and 1. Each table is tab-separated
-with a header and may be gzipped.
+Preparing IBD calls from phased genotypes
+-----------------------------------------
+
+Start with one filtered, phased VCF per chromosome, a genetic map and
+a pedigree identifying the genotyped relatives. Two siblings can share
+one copy of an interval. To measure their relatedness we need the number
+of shared copies. To compare their transmissions with another family we
+also need to know **which haplotypes** share that interval.
+
+The `All of Us v9 walkthrough
+<https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
+runs both callers with ``call_chromosome.sh``. The two branches in the
+:ref:`workflow diagram <grdr_workflow_overview>` start from the same VCF.
+
+1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs the phased caller
+   used by ``family.py --ibd --phased-ibd`` and converts its output. SNIPar
+   uses genotyped parents in its own phase correction. Its
+   :ref:`native segment file <ibd_segments_file>` gives inclusive positions
+   in base pairs. The script uses the retained markers from ``--ld_out``,
+   places each change in state halfway between adjacent markers and maps
+   the boundary to cM. Keep all three states, including IBD0. The joined
+   file is ``sibling_states.tsv.gz``.
+2. **hap-IBD for haplotype sharing.** First run duoHMM on observed
+   parent–offspring pairs. Run hap-IBD on the corrected VCF to call
+   shared segments between individuals and homozygosity by descent
+   (HBD) within individuals. ``workbench_inputs.py chromosome`` converts
+   the two outputs to cM and identifies the child's copy inherited from
+   each observed parent using the same corrected haplotype order.
+   The joined files are ``segments.tsv.gz``, ``hbd.tsv.gz`` and ``origins.tsv``.
+
+Use ``join_chromosomes.py`` to combine chromosomes. Keep the same map and
+callable intervals (``mask.tsv``) for both branches. Then
+:ref:`pass both sets of calls to snipar-rdr design <rdr_design_fit>`.
+This step does not require imputed parental genotypes.
+
+**How the calls are combined.** On intervals without HBD, a full-sibling
+state of 0, 1 or 2 contributes 0, 0.5 or 1 to the sibling relationship,
+weighted by genetic length. Where either sibling has HBD, the design
+counts sharing between individual haplotypes instead. Comparisons between
+families use the haplotype segments, including their copy labels.
+
+Input files for the IBD analysis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use tab-separated tables with a header. Files may be gzipped. Haplotype
+copies are numbered 0 and 1. All interval boundaries below are in cM.
 
 .. list-table::
    :header-rows: 1
@@ -317,6 +363,8 @@ with a header and may be gzipped.
      - family_id, child_id, mother_id, father_id, block_id
    * - genotyped.tsv
      - id, including every typed offspring, parent and sibling in the design
+   * - sibling_states.tsv.gz
+     - id1, id2, chrom, start_cm, end_cm, state
    * - segments.tsv.gz
      - id1, hap1, id2, hap2, chrom, start_cm, end_cm
    * - mask.tsv
@@ -443,22 +491,30 @@ The storage entries in bytes size individual allocations and marker actions. For
 randomized fit set ``--probes`` to the intended width of each probe bank.
 Allow headroom for genotype blocks, input arrays and simultaneous workspaces.
 
+.. _rdr_design_fit:
+
 Fit the primary IBD model
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
 .. code-block:: bash
 
    snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
-     --segments segments.tsv.gz --origins origins.tsv --hbd hbd.tsv.gz \
+     --sibling-states sibling_states.tsv.gz --segments segments.tsv.gz \
+     --hbd hbd.tsv.gz --origins origins.tsv \
      --mask mask.tsv --out design.sqlite
    snipar-rdr joint12 --design design.sqlite \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
      --out height_joint12
 
-If sibling states were inferred separately, add
-``--sibling-states sibling_states.tsv.gz`` to ``design``. The design constructed
-with ``--hbd`` stores everything needed for the default pooled calculation.
-Reuse it for each trait. The fit selects the measured offspring with complete
+With ``--sibling-states``, every genotyped full-sibling pair must have
+states covering the common mask, and ``--hbd`` must be supplied. A gap
+is missing information, whereas IBD0 records observed zero sharing.
+If there is no separate sibling call set, omit ``--sibling-states``.
+The design will then derive sibling sharing from the haplotype segments,
+as in :doc:`the simulated example <rdr_ibd_tutorial>`.
+
+The design built above contains everything needed for the default pooled
+calculation. Reuse it for each trait. The fit selects the measured offspring with complete
 covariates and an eligible family design. The covariates enter both the
 phenotype regression and the sibling-contrast likelihood. Omit
 ``--covariates`` for an intercept-only analysis.
@@ -811,7 +867,8 @@ separate weights on these sources.
 .. code-block:: bash
 
    snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
-     --segments segments.tsv.gz --origins origins.tsv --hbd hbd.tsv.gz \
+     --sibling-states sibling_states.tsv.gz --segments segments.tsv.gz \
+     --hbd hbd.tsv.gz --origins origins.tsv \
      --mask mask.tsv --origin-resolved --out design_origins.sqlite
    snipar-rdr joint12 --design design_origins.sqlite --grm diploid.npz \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
@@ -879,22 +936,7 @@ a different calculation. Recruitment also mattered. In a relative-enriched
 subset restricted to one pair per family (2,653 pairs), the mean estimate for
 common additive traits was 0.367 at a target of 0.40.
 
-The `All of Us v9 walkthrough
-<https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
-contains progressively runnable commands, the release-shaped synthetic
-fixture, marker-level origin checks and a complete example from phased VCFs.
-For verified full siblings, the workflow calls IBD0, IBD1 and IBD2 with
-phased snipar on the filtered v9 phase. A typed parent can inform its internal
-phase correction. For comparisons between families, standalone duoHMM refines
-the VCF on observed parent--child edges before hap-IBD calls haplotype segments
-and within-person HBD. The supported origin labels use that same corrected VCF.
-
-Pass the joined state intervals to ``design --sibling-states``. The design uses
-the common genetic map to average half the snipar state, with haplotype edge
-counts where either sibling has observed HBD. Pass that design to
-``reml-grm --sibling-design`` so the diploid matrix uses the same sibling
-entries. The default run builds the design alone. The marker analysis builds a matching matrix on demand. The walkthrough includes a parent-masked calibration and the
-release-phase baseline. Siblings with no typed parent retain unlabelled
-sibling contrasts.
-The height outcome in the fixture checks program behavior and has too little
-information to support a biological estimate.
+The :ref:`phased VCF workflow <rdr_ibd_inputs>` includes a synthetic
+example, a comparison with the original release phase and a calibration
+that masks genotyped parents. The example checks program behavior.
+It has too little information to support a biological estimate.

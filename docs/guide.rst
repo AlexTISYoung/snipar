@@ -73,16 +73,18 @@ Workflow
 .. _family_workflow_figure:
 
 .. figure:: snipar_flowchart.*
-   :alt: Family genotypes and relationships feed sibling IBD and parental imputation, or go directly to observed-only GWAS and robust family PGS. Supply an explicit pedigree or infer one from KING relationships and age and sex.
+   :alt: Family GWAS and PGS can use imputed parents or observed genotypes. For IBD heritability, SNIPar sibling states and hap-IBD segments both enter snipar-rdr design. SNP analyses start from measured genotypes.
    :align: center
    :width: 100%
 
-   SNIPar family analysis workflow. Follow the dashed arrow to analyze observed
-   families directly. On this route, phased GWAS defaults to robust family
-   contrasts, as does quantitative PGS. The imputation route saves IBD segments and posterior
-   probabilities when siblings are available. On phased data with a genotyped
-   parent, ``--parent-origin-out`` exports the child's ordered haplotypes for
-   reuse with ``pgs.py --parent-origin``.
+   **A** For family GWAS and PGS, follow the dashed arrow to use observed
+   genotypes directly, or add imputed parental dosages with ``--imp``.
+   **B** For IBD heritability, :ref:`prepare both sets of calls <rdr_ibd_inputs>`.
+   SNIPar measures how many copies full siblings share. hap-IBD identifies
+   which haplotypes are shared across families and calls HBD within each
+   person. Both arrows lead to ``snipar-rdr design``.
+   **C** :ref:`SNP heritability and genetic correlation <rdr_snp>` can be
+   estimated from measured genotypes alone.
 
 Start with :ref:`observed genotypes <observed genotypes>` and a
 :ref:`pedigree <pedigree>`. In this one-chromosome VCF example,
@@ -164,6 +166,13 @@ per-marker probabilities in addition to hard segments and genome-wide
 relatedness. Use ``family.py --impute`` to infer IBD for genotyped sibling
 pairs, save their probabilities, and impute missing parents in one run.
 One offspring with a genotyped parent can be imputed without sibling IBD.
+On phased data with a genotyped parent, ``--parent-origin-out`` exports
+ordered haplotypes for reuse with ``pgs.py --parent-origin``.
+
+For GRDR, convert the sibling segments to intervals in cM before using
+``snipar-rdr design --sibling-states``. See
+:ref:`the phased VCF workflow <rdr_ibd_inputs>` for the conversion and the
+additional hap-IBD inputs.
 
 For two genotyped siblings, ordinary imputation averages compatible
 parental estimates over the IBD probabilities where available. With

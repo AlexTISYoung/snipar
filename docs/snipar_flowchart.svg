@@ -1,97 +1,114 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="860" viewBox="0 0 720 860" role="img" aria-labelledby="title description">
-  <title id="title">From observed genotypes to family GWAS, polygenic scores and GRDR heritability</title>
-  <desc id="description">Family genotypes and relationships enter family.py for unphased dosage or phased haplotype IBD and parental imputation, feeding gwas.py and pgs.py, or enter snipar-rdr directly to estimate direct heritability, SNP-plus-IBD variance components, and direct genetic correlations from observed Mendelian segregation.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="828" viewBox="0 0 720 828" role="img" aria-labelledby="title description">
+  <title id="title">SNIPar workflows for family GWAS, polygenic scores and GRDR</title>
+  <desc id="description">Family GWAS and polygenic scores can use observed genotypes alone or add imputed parental dosages. For IBD heritability, phased SNIPar full-sibling calls converted to sibling_states.tsv.gz enter snipar-rdr design through --sibling-states. In parallel, hap-IBD supplies segments and HBD after duoHMM phasing. Both feed the same design.sqlite, used with phenotypes by snipar-rdr joint12. The marker workflow starts from array or sequence genotypes.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
-      <path d="M0 0 L9 5 L0 10 Z" fill="#48647a"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#415e70"/>
     </marker>
     <style>
-      text { font-family: Arial, Helvetica, sans-serif; fill: #203646; }
-      .heading { font-size: 19px; font-weight: 700; }
-      .detail { font-size: 16px; }
-      .small { font-size: 15px; }
-      .code { font-family: Menlo, Consolas, monospace; font-size: 14px; }
-      .command { font-family: Menlo, Consolas, monospace; font-size: 20px; font-weight: 700; fill: #135371; }
-      .input { fill: #f2f5f7; stroke: #9caeba; stroke-width: 1.3; }
-      .output { fill: white; stroke: #7c99aa; stroke-width: 1.3; }
-      .grdr { fill: #eaf4f3; stroke: #0d6e6e; stroke-width: 1.5; }
-      .rule { stroke: #c3d1da; stroke-width: 1; }
-      .route { fill: none; stroke: #48647a; stroke-width: 2; stroke-linejoin: round; }
-      .end { marker-end: url(#arrow); }
+      text { font-family: Arial, Helvetica, sans-serif; fill: #203746; font-size: 15.5px; }
+      .title { font-size: 20px; font-weight: 700; }
+      .letter { font-size: 16px; font-weight: 700; fill: #fff; text-anchor: middle; }
+      .strong { font-weight: 700; }
+      .cmd, .file, .flag { font-family: Menlo, Consolas, monospace; }
+      .cmd { font-size: 17px; font-weight: 700; fill: #164e72; }
+      .file { font-size: 14px; }
+      .flag { font-size: 14.5px; font-weight: 700; }
+      .blue { fill: #164e72; }
+      .amber { fill: #884306; }
+      .teal { fill: #075e59; }
+      .input { fill: #f3f6f8; stroke: #a5b8c3; }
+      .family { fill: #eff5fb; stroke: #628cac; }
+      .hap { fill: #fff5e9; stroke: #be8140; }
+      .grdr { fill: #eaf6f3; stroke: #378880; }
+      .box { stroke-width: 1.4; }
+      .edge { fill: none; stroke: #415e70; stroke-width: 2; marker-end: url(#arrow); }
+      .rule { stroke: #c1d0d9; stroke-width: 1; }
     </style>
   </defs>
-  <rect width="720" height="860" fill="white"/>
+  <rect width="720" height="828" fill="#fff"/>
 
-  <!-- Genotypes and family records are common inputs to all routes. -->
-  <rect class="input" x="14" y="12" width="650" height="75" rx="8"/>
-  <line class="rule" x1="341" y1="26" x2="341" y2="73"/>
-  <text x="32" y="42" class="heading">Observed genotypes</text>
-  <text x="32" y="66" class="detail">PLINK BED, BGEN or VCF</text>
-  <text x="360" y="42" class="heading">Family relationships</text>
-  <text x="360" y="66" class="detail">Pedigree, or KING with age and sex</text>
-  <path class="route end" d="M339 87 V115"/>
-  <path class="route end" stroke-dasharray="6 5" d="M665 50 H699 V533 H667"/>
-  <path class="route end" stroke-dasharray="6 5" d="M699 533 V786 H667"/>
-  <g transform="translate(699 292) rotate(-90)">
-    <rect x="-84" y="-11" width="168" height="22" fill="white"/>
-    <text text-anchor="middle" dominant-baseline="central" class="small">Observed-only analysis</text>
+  <!-- Either observed genotypes alone or observed genotypes plus parental dosages. -->
+  <g id="family-association">
+    <rect x="10" y="10" width="26" height="26" rx="5" fill="#245879"/>
+    <text class="letter" x="23" y="29">A</text>
+    <text class="title" x="47" y="30">Family GWAS and polygenic scores</text>
+    <rect class="box input" x="10" y="48" width="700" height="68" rx="8"/>
+    <line class="rule" x1="346" y1="59" x2="346" y2="105"/>
+    <text class="strong" x="28" y="75">Observed genotypes</text>
+    <text x="28" y="98">PLINK BED, BGEN or VCF</text>
+    <text class="strong" x="366" y="75">Family relationships</text>
+    <text x="366" y="98">Pedigree or KING with age and sex</text>
+    <path class="edge" d="M156 116 V151"/>
+    <text x="169" y="138">Impute parents</text>
+    <path class="edge" stroke-dasharray="5 4" d="M436 116 V151"/>
+    <text x="449" y="138">Use observed genotypes directly</text>
+    <rect class="box family" x="10" y="153" width="290" height="114" rx="8"/>
+    <text class="cmd" x="27" y="180">family.py --impute</text>
+    <text x="27" y="205">Use a sibling or a typed parent.</text>
+    <line class="rule" x1="27" y1="220" x2="282" y2="220"/>
+    <text class="strong blue" x="27" y="247">Parental dosages (HDF5)</text>
+    <path class="edge" d="M300 219 H380"/>
+    <text class="flag blue" x="341" y="208" text-anchor="middle">--imp</text>
+    <rect class="box family" x="382" y="153" width="328" height="114" rx="8"/>
+    <text class="cmd" x="399" y="177">gwas.py</text>
+    <text x="399" y="198">Add a phenotype to test associations.</text>
+    <line class="rule" x1="399" y1="210" x2="693" y2="210"/>
+    <text class="cmd" x="399" y="233">pgs.py</text>
+    <text x="399" y="254">Add SNP weights to calculate scores.</text>
   </g>
 
-  <!-- The output requests share the phase-dependent family model. -->
-  <rect x="14" y="119" width="650" height="151" rx="8" fill="#eef6fa" stroke="#5c8ba1" stroke-width="1.4"/>
-  <text x="32" y="153" class="command">family.py</text>
-  <line class="rule" x1="32" y1="167" x2="646" y2="167"/>
-  <text x="32" y="192" class="detail" font-weight="bold">Unphased → dosage HMM</text>
-  <text x="32" y="215" class="small">BED, unphased BGEN or VCF</text>
-  <text x="360" y="192" class="detail" font-weight="bold">Phased → haplotype HMM</text>
-  <text x="360" y="213" class="small">Phased BGEN or VCF. With a genotyped</text>
-  <text x="360" y="232" class="small">parent, duoHMM labels haplotype origin.</text>
-  <text x="32" y="256" class="detail">Sibling pairs by default. Use <tspan class="code">--joint</tspan> for complete sibships of 3 or 4.</text>
-  <path class="route" d="M339 270 V287"/>
-  <path class="route end" d="M339 287 H171 V302"/>
-  <path class="route end" d="M339 287 H507 V302"/>
-
-  <rect class="output" x="14" y="306" width="315" height="161" rx="8"/>
-  <text x="32" y="338" class="command">--ibd</text>
-  <text x="32" y="363" class="detail">Infer sibling sharing.</text>
-  <line class="rule" x1="32" y1="378" x2="311" y2="378"/>
-  <text x="32" y="402" class="detail" font-weight="bold">IBD segments and relatedness</text>
-  <text x="32" y="425" class="small">Sharing in cM and Mb. Supplies</text>
-  <text x="32" y="447" class="small">sibling states to <tspan class="code">snipar-rdr</tspan>.</text>
-
-  <rect class="output" x="350" y="306" width="314" height="161" rx="8"/>
-  <text x="368" y="338" class="command">--impute</text>
-  <text x="368" y="363" class="detail">Use siblings or a parent–child duo.</text>
-  <line class="rule" x1="368" y1="378" x2="646" y2="378"/>
-  <text x="368" y="402" class="detail" font-weight="bold">Parental dosages (HDF5)</text>
-  <text x="368" y="425" class="small">With siblings, also infer IBD and save</text>
-  <text x="368" y="447" class="small">segments and per-marker probabilities.</text>
-  <path class="route end" d="M507 467 V494"/>
-
-  <rect class="input" x="14" y="498" width="650" height="70" rx="8"/>
-  <text x="32" y="526" class="heading">Observed genotypes for variant-level analysis</text>
-  <text x="32" y="550" class="detail">Use <tspan class="code">--imp</tspan>, <tspan class="code">--pedigree</tspan>, or the pair <tspan class="code">--king</tspan> and <tspan class="code">--agesex</tspan>.</text>
-  <path class="route" d="M339 568 V584"/>
-  <path class="route end" d="M339 584 H171 V600"/>
-  <path class="route end" d="M339 584 H507 V600"/>
-
-  <rect class="output" x="14" y="604" width="315" height="103" rx="8"/>
-  <text x="32" y="630" class="command">gwas.py</text>
-  <text x="32" y="652" class="small">Add a phenotype. With phased genotypes</text>
-  <text x="32" y="674" class="small">and no <tspan class="code">--imp</tspan>, the default uses trios,</text>
-  <text x="32" y="696" class="small">siblings and parent–offspring duos.</text>
-  <rect class="output" x="350" y="604" width="314" height="103" rx="8"/>
-  <text x="368" y="630" class="command">pgs.py</text>
-  <text x="368" y="652" class="small">Add weights for scores. With a phenotype,</text>
-  <text x="368" y="674" class="small">the default fits robust family designs or,</text>
-  <text x="368" y="696" class="small">with <tspan class="code">--imp</tspan>, generation models.</text>
-
-  <!-- GRDR variance & correlation block -->
-  <rect class="grdr" x="14" y="726" width="650" height="118" rx="8"/>
-  <text x="32" y="754" class="command" style="fill:#095959">snipar-rdr</text>
-  <text x="172" y="754" class="detail" font-weight="bold">Direct heritability &amp; genetic correlations (GRDR)</text>
-  <line class="rule" x1="32" y1="767" x2="646" y2="767"/>
-  <text x="32" y="789" class="small">Combines sibling, duo and trio segregation across IBD segments</text>
-  <text x="32" y="810" class="small">(<tspan class="code">design</tspan>, <tspan class="code">joint12</tspan>) and typed array or WGS variants</text>
-  <text x="32" y="831" class="small">(<tspan class="code">snp-grm</tspan>, <tspan class="code">snp-fit</tspan>, <tspan class="code">snp-rhe</tspan>, <tspan class="code">snp-rg</tspan>, <tspan class="code">snp-rg-meta</tspan>).</text>
+  <!-- Independent calls on one set of phased genotypes, joined in cM. -->
+  <g id="segment-grdr">
+    <rect x="10" y="296" width="26" height="26" rx="5" fill="#116c65"/>
+    <text class="letter" x="23" y="315">B</text>
+    <text class="title" x="47" y="316">Heritability from identity by descent (IBD)</text>
+    <rect class="box input" x="10" y="334" width="700" height="43" rx="8"/>
+    <text class="strong" x="360" y="361" text-anchor="middle">Phased VCF, family pedigree, genotyped sample IDs and genetic map</text>
+    <path class="edge" d="M179 377 V402"/>
+    <path class="edge" d="M541 377 V402"/>
+    <g id="snipar-sibling-ibd">
+      <rect class="box family" x="10" y="404" width="338" height="141" rx="8"/>
+      <text class="strong blue" x="27" y="430">SNIPar sibling IBD</text>
+      <text class="cmd" x="27" y="456">family.py --ibd --phased-ibd</text>
+      <text x="27" y="480">Call IBD0, IBD1 and IBD2 in full siblings.</text>
+      <text x="27" y="501">Convert the calls to intervals in cM.</text>
+      <line class="rule" x1="27" y1="512" x2="331" y2="512"/>
+      <text class="file blue" x="27" y="534">sibling_states.tsv.gz</text>
+    </g>
+    <g id="hap-ibd-segments">
+      <rect class="box hap" x="372" y="404" width="338" height="141" rx="8"/>
+      <text class="strong amber" x="389" y="430">Haplotype sharing and HBD</text>
+      <text class="cmd amber" x="389" y="456">duoHMM → hap-IBD</text>
+      <text x="389" y="480">Refine phase, then call shared segments</text>
+      <text x="389" y="501">and homozygosity by descent (HBD).</text>
+      <line x1="389" y1="512" x2="693" y2="512" stroke="#dfc9ae"/>
+      <text class="file amber" x="389" y="534">segments.tsv.gz · hbd.tsv.gz</text>
+    </g>
+    <path id="states-to-design" class="edge" d="M93 545 V585"/>
+    <text class="flag blue" x="106" y="570">--sibling-states</text>
+    <path id="tracts-to-design" class="edge" d="M456 545 V585"/>
+    <text class="flag amber" x="469" y="570">--segments   --hbd</text>
+    <rect class="box grdr" x="10" y="587" width="700" height="68" rx="8"/>
+    <text class="cmd teal" x="27" y="614">snipar-rdr design</text>
+    <text x="27" y="638">Add the pedigree, sample IDs, parent-of-origin calls and common mask.</text>
+    <path class="edge" d="M93 655 V693"/>
+    <text class="file teal" x="106" y="679">design.sqlite</text>
+    <text x="233" y="679">+ phenotypes and covariates</text>
+    <rect x="10" y="695" width="700" height="47" rx="8" fill="#0d5c59"/>
+    <text class="cmd" x="27" y="725" style="fill:#fff">snipar-rdr joint12</text>
+    <text class="strong" x="244" y="725" style="fill:#fff">Total heritability from siblings, duos and trios</text>
+  </g>
+  <g id="marker-grdr">
+    <rect x="10" y="771" width="26" height="26" rx="5" fill="#116c65"/>
+    <text class="letter" x="23" y="790">C</text>
+    <text class="title" x="47" y="791">SNP heritability and genetic correlation</text>
+    <text x="11" y="817">Array or WGS genotypes</text>
+    <path class="edge" d="M195 811 H228"/>
+    <text class="cmd teal" x="238" y="817">snipar-rdr snp-grm</text>
+    <path class="edge" d="M440 811 H473"/>
+    <text class="cmd teal" x="483" y="817">snp-fit</text>
+    <text x="566" y="817">or</text>
+    <text class="cmd teal" x="592" y="817">snp-rg</text>
+  </g>
 </svg>

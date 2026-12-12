@@ -8,6 +8,10 @@ within-family LD, see :ref:`the summary-statistic examples <summary_examples>`.
 
 .. rubric:: Segment IBD and measured variants
 
+:ref:`Prepare IBD calls from phased genotypes <rdr_ibd_inputs>`
+   Combine SNIPar full-sibling states with hap-IBD segments on a common
+   map. Build a single ``design.sqlite`` for all traits.
+
 :doc:`Estimate heritability from segment IBD <rdr_ibd_tutorial>`
    Use a simulated pedigree with siblings, duos and trios. Count the
    informative relatives, fit GRDR and check how the family comparisons

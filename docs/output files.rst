@@ -41,7 +41,13 @@ the standalone commands.
      - Offspring genotypes with haplotypes ordered paternal then maternal.
        Available for phased VCF or phased BGEN with an observed parent.
 
-IBD segments file 
+For IBD heritability, :ref:`convert the sibling segments to cM intervals
+<rdr_ibd_inputs>`. The native ``family_1.ibd.segments.gz`` file records
+inclusive marker positions in base pairs. The ``--sibling-states`` input to
+``snipar-rdr design`` needs one continuous sequence of IBD0, IBD1 and IBD2
+intervals per pair on the common analysis mask.
+
+IBD segments file
 ------------------
 .. _ibd_segments_file:
 
