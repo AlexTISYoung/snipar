@@ -44,7 +44,22 @@ def validate_sibling_source(grm, grm_ids, metadata):
         raise ValueError("GRM and design use different sibling IBD sources; rebuild with --sibling-design")
 
 
-def build(genotyped, segments, mask, hbd, out, tmpdir=None, sibling_design=None):
+def build(genotyped, segments, mask, hbd, out, tmpdir=None, sibling_design=None,
+          *, offspring_only=None, grm_buffer_mib=256):
+    """Write observed IBD in ID order. Parent-only rows are optional for joint12.
+
+    Signatures are always checked against all original inputs. Parents' tracts
+    enter the design before any rows are dropped from the offspring GRM.
+    """
+    if offspring_only is None:
+        offspring_only = sibling_design is not None
+    if grm_buffer_mib < 0:
+        raise ValueError("--grm-buffer-mib must be nonnegative")
+    if offspring_only and sibling_design is None:
+        raise ValueError("--offspring-only needs --sibling-design")
+    out = Path(out)
+    if out.exists():
+        raise FileExistsError(str(out))
     ids = sorted(r["id"] for r in ibd.records(genotyped, ["id"]))
     lookup = {who: j for j, who in enumerate(ids)}
     if not ids or len(ids) != len(lookup) or any(k in ibd.MISSING for k in ids):
@@ -52,74 +67,105 @@ def build(genotyped, segments, mask, hbd, out, tmpdir=None, sibling_design=None)
     masks, length, _ = ibd.mask_and_origins(mask, None)
     mask_signature = rdr_hbd.mask_signature(masks)
     overrides, meta = sibling_values(sibling_design, lookup, mask_signature) if sibling_design else ({}, {})
+    if offspring_only:
+        with sqlite3.connect(Path(sibling_design).resolve().as_uri()+"?mode=ro", uri=True) as db:
+            eligible = {row[0] for row in db.execute("SELECT id FROM people")}
+        if not eligible or not eligible.issubset(lookup):
+            raise ValueError("Sibling design has an invalid offspring roster")
+        ids = sorted(eligible)
+        lookup = {who: j for j, who in enumerate(ids)}
     hbd_digest = hashlib.sha256() if sibling_design else None
     segment_digest = hashlib.sha256() if sibling_design else None
     f = rdr_hbd.load_hbd(hbd, lookup, masks, length, digest=hbd_digest)[1]
     if sibling_design and hbd_digest.hexdigest() != meta["hbd_signature"]:
         raise ValueError("GRM and sibling design require the same HBD tracts")
-    rows, cols, rel = array("i"), array("i"), array("d")
-    for (a,b),value in overrides.items():
-        if value:
-            rows.append(lookup[a])
-            cols.append(lookup[b])
-            rel.append(value)
+    n = len(ids)
+    diagonal = np.array([1 + f.get(i, 0.0) for i in range(n)])
+    metadata = dict(ids=np.array(ids), mask_cm=length, mask_signature=mask_signature,
+                    roster="offspring" if offspring_only else "genotyped")
+    if sibling_design:
+        for key in ("sibling_ibd_source", "sibling_ibd_signature"):
+            metadata[key] = meta[key]
     with tempfile.TemporaryDirectory(dir=tmpdir) as scratch:
-        with sqlite3.connect(str(Path(scratch) / "tracts.sqlite")) as db:
+        if grm_buffer_mib:
+            from .rdr_grm_stream import RowSpool
+            spool = RowSpool(scratch, n, grm_buffer_mib)
+            emit = spool.append
+        else:
+            rows, cols, rel = array("i"), array("i"), array("d")
+
+            def emit(i, j, value):
+                rows.append(i)
+                cols.append(j)
+                rel.append(value)
+
+        for (a, b), value in overrides.items():
+            if value:
+                emit(lookup[a], lookup[b], value)
+        scratch_db = Path(scratch) / "tracts.sqlite"
+        db = sqlite3.connect(str(scratch_db))
+        try:
             ibd.ingest_segments(db, segments, masks, lookup, defaultdict(int), digest=segment_digest)
             if sibling_design and segment_digest.hexdigest() != meta["segments_signature"]:
                 raise ValueError("GRM and sibling design require the same haplotype IBD tracts")
             grouped = groupby(ibd.merged_segments(db, lookup), key=lambda r: (r[0], r[2]))
             for (left, right), records in grouped:
-                if (left,right) in overrides:
+                if (left, right) in overrides:
                     continue
                 value = sum(row[-1] - row[-2] for row in records) / (2 * length)
                 if value > 0:
-                    rows.append(lookup[left])
-                    cols.append(lookup[right])
-                    rel.append(value)
-    n = len(ids)
-    k = sparse.csr_matrix((np.asarray(rel), (np.asarray(rows), np.asarray(cols))), shape=(n, n))
-    k = k + k.T + sparse.diags([1 + f.get(i, 0.0) for i in range(n)])
-    # Publish one archive so the ID map and CSR cannot become mismatched.
-    out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=out.parent, suffix=".npz", delete=False) as handle:
-        tmp = handle.name
-    try:
-        np.savez_compressed(
-            tmp,
-            ids=np.array(ids),
-            data=k.data,
-            indices=k.indices,
-            indptr=k.indptr,
-            shape=k.shape,
-            mask_cm=length,
-            mask_signature=mask_signature,
-            **({key:meta[key] for key in ("sibling_ibd_source","sibling_ibd_signature")} if sibling_design else {}),
-        )
-        os.link(tmp, out)
-    finally:
-        os.unlink(tmp)
+                    emit(lookup[left], lookup[right], value)
+        finally:
+            db.close()
+        scratch_db.unlink()
+        # Keep the ID map and matrix together. Never publish a partial archive.
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=out.parent, suffix=".npz", delete=False) as handle:
+            tmp = handle.name
+        try:
+            if grm_buffer_mib:
+                spool.save(tmp, diagonal, metadata)
+            else:
+                k = sparse.csr_matrix((np.asarray(rel), (np.asarray(rows), np.asarray(cols))),
+                                      shape=(n, n))
+                k = k + k.T + sparse.diags(diagonal)
+                k.sort_indices()
+                np.savez_compressed(tmp, data=k.data, indices=k.indices, indptr=k.indptr,
+                                    shape=k.shape, **metadata)
+            os.link(tmp, out)
+        finally:
+            os.unlink(tmp)
 
 
-def load(path, ids_file=None):
+def load(path, ids_file=None, *, require_parents=False):
     if ids_file:
         k = sparse.load_npz(path).tocsr()
         ids = np.load(ids_file, allow_pickle=False).astype(str)
     else:
         with np.load(path, allow_pickle=False) as z:
+            if require_parents and "roster" in z and str(z["roster"].item()) == "offspring":
+                raise ValueError("This offspring-only GRM cannot establish which parents are typed. "
+                                 "Rebuild it with reml-grm --all-genotyped before reml or reml-prepare.")
             k = sparse.csr_matrix((z["data"], z["indices"], z["indptr"]), shape=tuple(z["shape"]))
             ids = z["ids"].astype(str)
     if ids.ndim != 1 or len(set(ids)) != len(ids) or k.shape != (len(ids), len(ids)):
         raise ValueError("GRM and ID roster disagree")
+    if k.nnz > 1_000_000:
+        # Avoid a transpose and an additional cohort-sized subtraction.
+        from .rdr_grm_stream import symmetric
+        k.check_format(full_check=True)
+        k.sum_duplicates()
+        matched = symmetric(k.indptr, k.indices, k.data, 1e-8)
+    else:
+        matched = np.max(np.abs((k - k.T).data), initial=0) <= 1e-8
     d = k.diagonal()
     if (
-        not np.isfinite(k.data).all()
+        not all(np.isfinite(k.data[j:j+2**20]).all() for j in range(0, k.nnz, 2**20))
         or k.data.min(initial=0) < -1e-10
         or d.min(initial=2) < 1 - 1e-7
         or d.max(initial=1) > 2 + 1e-7
     ):
         raise ValueError("Expected additive IBD with diagonals 1 + autozygosity")
-    if np.max(np.abs((k - k.T).data), initial=0) > 1e-8:
+    if not matched:
         raise ValueError("Asymmetric diploid IBD")
     return k, ids

@@ -4,6 +4,7 @@ set -euo pipefail
 [[ $# -ge 5 && "$2" =~ ^[234]$ ]] || { echo "Expected run, cutoff, new output, phenotype file, trait and optional covariates" >&2; exit 2; }
 run=$1; cm=$2; out=$3; phen=$4; trait=$5; shift 5
 mkdir "$out"
+printf '%s\n' "$cm" > "$out/cutoff_cm"
 joined="$run/joined"
 segments="$joined/segments.tsv.gz"
 if [[ "$cm" != 2 ]]; then
@@ -29,8 +30,14 @@ PY
 fi
 rdr=${SNIPAR_RDR:-snipar-rdr}
 shared=(--segments "$segments" --genotyped "$run/genotyped.tsv" --mask "$joined/mask.tsv" --hbd "$joined/hbd.tsv.gz")
-"$rdr" design "${shared[@]}" --pedigree "$run/families.tsv" --origins "$joined/origins.tsv" \
+pair_flags=()
+case "${PACK_PAIRS:-1}" in
+  1) pair_flags+=(--pack-pairs) ;;
+  0) ;;
+  *) echo "PACK_PAIRS must be 0 or 1" >&2; exit 2 ;;
+esac
+"$rdr" design "${pair_flags[@]}" "${shared[@]}" --pedigree "$run/families.tsv" --origins "$joined/origins.tsv" \
   --sibling-states "$joined/sibling_states.tsv.gz" --out "$out/design.sqlite"
-"$rdr" reml-grm "${shared[@]}" --sibling-design "$out/design.sqlite" --out "$out/diploid.npz"
-"$rdr" joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" --phenotypes "$phen" \
+if [[ "${BUILD_MARKER_GRM:-0}" == 1 ]]; then bash "$(dirname "$0")/marker_grm.sh" "$run" "$out"; fi
+"$rdr" joint12 --design "$out/design.sqlite" --phenotypes "$phen" \
   --trait "$trait" --covariates "$@" --interval-se working --jackknife-groups 0 --out "$out/height"

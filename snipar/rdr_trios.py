@@ -6,7 +6,64 @@ from scipy import sparse
 from . import rdr_hbd
 
 
-def store(dest, families, index, kin, masks, genome, hbd):
+class PairStore:
+    """Persist diploid sharing among members of complete families.
+
+    A highly connected sample can have many millions of nonzero pairs.
+    Accumulate in the same disk-backed scratch database as the cross scores.
+    The member ordering matches trio_members in the published design.
+    """
+    def __init__(self, con, families):
+        self.db = con
+        members = sorted({s for f in families if len(f.known) == 2 for s in (*f.kids, *f.known)})
+        self.index = {s: i for i, s in enumerate(members)}
+        self.buffer = {}
+        con.execute("CREATE TABLE trio_raw(i INTEGER,j INTEGER,r REAL,PRIMARY KEY(i,j)) WITHOUT ROWID")
+
+    def add(self, a, b, value):
+        key = self.index[a], self.index[b]
+        self.buffer[key] = self.buffer.get(key, 0.) + value
+        if len(self.buffer) >= 32768:
+            self.flush()
+
+    def flush(self):
+        self.db.executemany("INSERT INTO trio_raw VALUES(?,?,?) ON CONFLICT(i,j) "
+                            "DO UPDATE SET r=r+excluded.r",
+                            ((a, b, r) for (a,b),r in self.buffer.items()))
+        self.buffer.clear()
+
+    def replace(self, dest, pair, value):
+        """The chromosome-sorted scratch database is now attached as raw."""
+        a, b = (self.index[p] for p in pair)
+        prev = dest.execute("SELECT r FROM raw.trio_raw WHERE i=? AND j=?", (a,b)).fetchone()
+        dest.execute("INSERT OR REPLACE INTO raw.trio_raw VALUES(?,?,?)", (a,b,value))
+        return 0. if prev is None else prev[0]
+
+
+def _kinship(con, f):
+    """Avoid a Python tuple and Python integers for every stored pair."""
+    n = len(f)
+    count = con.execute("SELECT count(*) FROM trio_kin").fetchone()[0]
+    if not count:
+        return sparse.diags(1+f, shape=(n,n), format="csr") if n else sparse.csr_matrix((0,0))
+    dtype = np.int64 if max(n,2*count+n) > np.iinfo(np.int32).max else np.int32
+    i = np.empty(count, dtype)
+    j = np.empty(count, dtype)
+    r = np.empty(count, float)
+    cur = con.execute("SELECT i,j,r FROM trio_kin")
+    lo = 0
+    while rows := cur.fetchmany(32768):
+        stop = lo+len(rows)
+        i[lo:stop],j[lo:stop],r[lo:stop] = np.asarray(rows).T
+        lo = stop
+    if lo != count:
+        raise ValueError("Incomplete trio kinship records")
+    cross = sparse.coo_matrix((r,(i,j)),shape=(n,n)).tocsr()
+    del i,j,r
+    return cross+cross.T+sparse.diags(1+f)
+
+
+def store(dest, families, index, kin, masks, genome, hbd, *, segment_overrides=None):
     trios = [f for f in families if len(f.known) == 2]
     members = sorted({j for f in trios for j in (*f.kids, *f.known)})
     loc = {s: i for i, s in enumerate(members)}
@@ -14,6 +71,12 @@ def store(dest, families, index, kin, masks, genome, hbd):
     dest.execute("CREATE TABLE trio_members(k INTEGER PRIMARY KEY,id TEXT,f REAL)")
     dest.executemany("INSERT INTO trio_members VALUES(?,?,?)",
                      ((j, s, fractions.get(j, 0.)) for s,j in loc.items()))
+    # The likelihood uses sibling-state IBD for siblings. Preserve the raw
+    # segment values needed to audit the independent between-family score.
+    if segment_overrides is not None:
+        dest.execute("CREATE TABLE trio_segment_overrides(i INTEGER,j INTEGER,r REAL)")
+        dest.executemany("INSERT INTO trio_segment_overrides VALUES(?,?,?)",
+                         ((loc[a], loc[b], r) for (a,b),r in segment_overrides.items()))
     dest.execute("CREATE TABLE trio_offspring(person INTEGER PRIMARY KEY,k INTEGER,p INTEGER,m INTEGER)")
     dest.executemany("INSERT INTO trio_offspring VALUES(?,?,?,?)",
                      ((index[s], loc[s], loc[f.known[0]], loc[f.known[1]]) for f in trios for s in f.kids))
@@ -22,7 +85,12 @@ def store(dest, families, index, kin, masks, genome, hbd):
                      (tuple(sorted((index[s], index[t]))) for f in trios for s in f.kids
                       for t in f.ancestor_ids if t in loc and t in index))
     dest.execute("CREATE TABLE trio_kin(i INTEGER,j INTEGER,r REAL)")
-    dest.executemany("INSERT INTO trio_kin VALUES(?,?,?)", ((loc[a],loc[b],r) for (a,b),r in kin.items()))
+    if isinstance(kin, PairStore):
+        if loc != kin.index or kin.buffer:
+            raise ValueError("Trio scratch roster changed or writes are pending")
+        dest.execute("INSERT INTO trio_kin SELECT i,j,r FROM raw.trio_raw")
+    else:
+        dest.executemany("INSERT INTO trio_kin VALUES(?,?,?)", ((loc[a],loc[b],r) for (a,b),r in kin.items()))
 
 
 class Kernels:
@@ -30,16 +98,14 @@ class Kernels:
         rows = con.execute("SELECT person,k,p,m FROM trio_offspring ORDER BY person").fetchall()
         self.people = np.array([r[0] for r in rows], dtype=int)
         f = np.array([r[0] for r in con.execute("SELECT f FROM trio_members ORDER BY k")])
-        rel = con.execute("SELECT i,j,r FROM trio_kin").fetchall()
-        if rel:
-            i,j,r = map(np.asarray,zip(*rel))
-            cross = sparse.coo_matrix((r, (i.astype(int),j.astype(int))),shape=(len(f),len(f))).tocsr()
-            k = cross + cross.T + sparse.diags(1+f)
-        else:
-            k = sparse.eye(len(f),format="csr") if not len(f) else sparse.diags(1+f, format="csr")
+        k = _kinship(con, f)
         self.excluded = defaultdict(set)
         for i,j in con.execute("SELECT i,j FROM trio_lineage"):
             self.excluded[i].add(j)
+        # Expand kinship and common-member exclusions before dropping
+        # unphenotyped children. RDR itself still uses its own lineage mask.
+        from .rdr_power.trio_score import blocked_pairs
+        self.between_excluded = blocked_pairs(rows, self.excluded)
         if len(rows):
             _, child, mother, father = np.array(rows).T
             self.r = k[child,:][:,child].tocsr()
@@ -119,6 +185,7 @@ def from_npz(path,design):
             setattr(out,name,sparse.csr_matrix(a[np.ix_(order,order)]))
         if design.trios is not None:
             out.excluded=design.trios.excluded
+            out.between_excluded=getattr(design.trios,'between_excluded',None)
         elif "excluded_pairs" in fields:
             out.excluded=defaultdict(set)
             for a,b in z["excluded_pairs"].astype(str):

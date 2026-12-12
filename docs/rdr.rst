@@ -20,7 +20,7 @@ What the estimate measures
 The same two full siblings can share slightly more or less than half their
 genomes because of random transmission. A regression of the siblings'
 phenotype similarity on this variation identifies additive genetic variance.
-On a pair of distinct homes, we ask whether the two offspring that received
+For a pair of distinct families, we ask whether the two offspring that received
 the more similar genetic material have more similar phenotypes. A typed
 parent supplies a comparison with their other homolog. Genotyped siblings
 supply a comparison with their sibship average. With both parents typed,
@@ -34,7 +34,7 @@ haplotype minus the average of the typed parent's two haplotypes. The other
 child copy can be assigned to the untyped side. Subtract the mean of those
 copies over all genotyped full siblings, including the focal child and any
 sibling without a phenotype. Add the two deviations before computing signed
-IBD across homes. For a pair, the untyped-side contribution for the first child
+IBD across families. For a pair, the untyped-side contribution for the first child
 is half the difference between the two untyped-side transmissions. It is zero
 for a singleton. Both parental roles follow the same calculation.
 
@@ -46,8 +46,8 @@ record the number of these one-parent sibships, their genotyped children and
 the child-weighted fraction of the callable map using the split under
 ``one_parent_sibship_split`` in SQLite ``metadata``.
 
-The twelve components are two sibling IBD regressions (phenotype sum and
-difference), six across-home transmission regressions (sib–sib, sib–duo,
+The twelve possible components are two sibling IBD regressions (phenotype sum and
+difference), six between-family transmission regressions (sib–sib, sib–duo,
 sib–trio, duo–duo, duo–trio and trio–trio), a partial RDR slope, two
 working-likelihood scores (whole sibship and complete trio), and REML on
 all observed sibling differences. The last likelihood includes the covariance
@@ -77,23 +77,55 @@ Sibships with a typed sibling whose phenotype is missing still count as
 sibships. On an all-singleton, parent-informative roster containing trios the
 SQLite cache suffices and ``--grm`` may be omitted.
 
-In 768 traits per architecture at a target of 0.40, the three-score estimate
-averaged 0.374 under aligned nurture, compared with 0.916 for the raw five
-scores. With regional environment the respective means were 0.573 and 6.509.
-The remaining regional bias of 0.173 on this one pedigree matters when
-choosing geographic covariates. Monte Carlo coverage and variance gains from
-the mixed-family experiment below apply to that recruitment design.
+A single realization of inheritance can be misleading. With regional
+environment and true heritability 0.40 the reduced estimate averaged 0.573
+over 768 outcomes on one set of genomes. On redrawing meioses 16 times with
+pedigree and districts fixed, the paired regional-minus-additive difference
+averaged 0.027 (95% simulation interval −0.040 to 0.093). The larger shift
+of 0.106 for the isolated duo–trio equation fell to 0.0037 (−0.028 to 0.036)
+in 128 independent gene drops.
 
-In a mixed roster, the complete-trio stratum can still consist predominantly
-of singletons. When a raw trio–trio score and other scores are informative,
-``joint12_no_raw_tt`` provides a sensitivity analysis. It removes just the raw
-trio–trio transmission score, keeps the same pilot, and recomputes the weights,
-working SE and whole-block interval from all remaining terms, including the
-sibling-difference REML component when estimable. On the 9,518-offspring
-mixed roster, this sensitivity estimate retained 98.6–99.5% of the primary
-estimate's information across five architectures. The change in the mean was
-less than 0.0002 in every case. Compare these rows and their weights if the
-complete-trio families contain few measured siblings.
+Choosing the complete-trio scores
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use the default ``--trio-score adjusted`` for mixed rosters. Fair
+segregation gives zero association with parental sharing **in expectation**.
+In one sample, almost identical scores can get large weights of opposite
+sign. Their difference then amplifies chance imbalance in parental sharing.
+
+The additional ``trio_trio_adjusted`` equation is available when there are
+measured sibling pairs both with and without two genotyped parents. On
+eligible pairs in different complete families, the program regresses child
+sharing on a constant, midparent sharing and the sum of both directed
+child–midparent relationships. It includes pairs with zero child sharing.
+The slope of the phenotype product on the residual has unit genetic response
+and zero response to the two fitted parental terms before mean adjustment.
+This equation excludes shared family members and direct ancestral links.
+The complete-trio RDR equations on the full eligible trio subset still
+include siblings. No missing parent is imputed.
+
+Check ``joint12_strategy``, the weights for ``joint12``, and
+``working_component_diagnostics.between_trios`` in the QC JSON. The latter
+gives the pair count, nuisance rank, coefficients and residual sum of squares
+or the reason for omission. A missing overlap mask in an old design, no
+independent residual sharing, or a redundant observation pattern can remove
+the extra equation. The raw component can appear in the QC bank even though
+it has no weight in the main estimate.
+
+* ``--trio-score omit`` omits that additional comparison and recomputes the
+  weights. Where available the ``joint12_no_raw_tt`` diagnostic row uses
+  neither version of the extra equation at the same pilot.
+* ``--trio-score raw`` restores the historical mixed-family score for
+  reproducibility. The one-child design retains its reduced primary row.
+  There the historical ``joint`` and ``joint12_raw`` rows are comparisons
+  only. Do not select a score by the size of the resulting estimate.
+* In a study consisting entirely of single-child trios, use converged
+  RDR–REML. With mostly trios and a few single-child duos, use
+  ``--converged-components`` to retain the duo information. In 10,000
+  single-child families with simulated parental effects, convergence
+  increased information by 9.8% (95% simulation interval 4.6–15.2%) for trios
+  alone. The increase was negligible when the starting covariance matched
+  the trait. In a general mixed sample start with pooled ``joint12``.
 
 Preparing two reusable genotype caches
 --------------------------------------
@@ -130,23 +162,270 @@ roster. Keep supported zero-sharing regions in the callable mask and keep
 close-relative tracts. A header-only HBD file represents zero observed HBD on
 a mask for which the caller actually evaluated autozygosity.
 
+Screen a panel of traits
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For a cohort-wide inventory put all candidate numeric traits and common
+covariates in one tab-separated file with an ``id`` column. Start with all
+eligible traits, irrespective of their expected effect sizes.
+
+.. code-block:: bash
+
+   snipar-rdr screen --pedigree pedigree.tsv --genotyped genotyped.tsv \
+     --phenotypes traits.tsv --covariates age male pc1 pc2 \
+     --min-n 5000 --min-pair-n 5000 --effective-markers 55000 \
+     --ibd-information-per-million 0.1 --out screen
+
+Use ``--traits height bmi`` for a subset or ``--no-pairs`` to avoid quadratic
+growth in the number of trait pairs. Repeat the screen for sets of traits
+requiring different covariates. The thresholds are study choices. They do
+not block individual analyses. Use a period for a missing value. The value
+-9 in a phenotype is numerical. Convert sentinel values before screening.
+
+* ``traits.tsv`` gives a row for every trait. Each person counts once after
+  excluding those without that phenotype or a required covariate. A reference
+  parent with no informative transmission of their own is not counted.
+  Unmeasured siblings can improve the reference. Zero-one outcomes have
+  a case count. Review both cases and controls before fitting a binary trait.
+* ``eligible_traits.txt`` lists varying traits that pass the individual threshold.
+  ``pairs.tsv`` can be used directly by ``snp-rg --pairs``.
+  ``intersections.tsv`` gives the corresponding counts and planning quantities
+  for the people observed on both traits. Recheck the joint distribution,
+  residual variation, age window and final eligibility locally.
+* ``screen.json`` records the settings and genotyped roster dimensions.
+  Use the largest measured trio count and number of independent sibling
+  contrasts, which may occur on different rosters, to size dense arrays.
+  The bytes reported size individual arrays and the raw pair payload.
+  They exclude other workspaces, SQLite overhead and scratch files.
+
+One-parent phase may be incomplete. These counts precede that check. For
+a selected outcome also run ``plan`` with the chromosome mask and origins.
+Inspect family and phenotype coverage again in the final analysis. Review
+local output for disclosure risk, including small cells.
+
+The default threshold is 5,000 eligible people per trait, with the same
+threshold for each intersection unless changed. Neither the SNP marker
+count nor the IBD rate is a universal constant. The two values in the
+example are illustrative. The :doc:`correlation tutorial <rdr_correlations>`
+uses a lower threshold for a small teaching sample.
+
+Plan one trait or a specified comparison
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Before computing IBD, check the family counts and the expected sizes of
+the major matrices. This command reads the pedigree and the phenotypes
+without opening a genotype matrix. It writes aggregate counts only.
+
+.. code-block:: bash
+
+   snipar-rdr plan --pedigree pedigree.tsv --genotyped genotyped.tsv \
+     --phenotypes phenotype.tsv --traits height --covariates age male pc1 pc2 \
+     --mask mask.tsv --origins origins.tsv --bins 8 \
+     --sib-correlation 0.35 --sibling-ibd-sd 0.037 \
+     --effective-markers 55000 --ibd-information-per-million 0.10 --out plan.json
+
+In the output, S, D and T count measured offspring with zero, one and two
+genotyped parents. A family with one observed parent may also have measured
+siblings. Check ``after_origin_policy`` and
+``measured_excluded_without_origin``. A lone duo without an oriented copy
+is ineligible for the phased IBD score. The eligible pair counts are upper
+bounds on the number of usable signed pairs.
+
+The three numerical assumptions are illustrative. Replace them with
+estimates from the same phenotype definition, map and marker panel.
+
+* ``--sibling-ibd-sd`` sets the SD of realized genome-wide diploid sharing
+  between full siblings, in units in which their mean is 0.5. The
+  ``sibling_planning`` output gives the expected information from within
+  observed sibships alone. With *N* independent sibling pairs the answer
+  is :math:`(N-1)\sigma_R^2[(1-\rho)^{-2}+(1+\rho)^{-2}]/2`. The
+  subtraction allows for fitting two variance intercepts. Larger families
+  use their full exchangeable covariance. The calculation assumes
+  independent families, normal residuals and uncorrelated pair deviations.
+  It ignores mean-covariate projection and excludes comparisons between
+  families. With one or zero pairs the program returns a null SE field.
+* ``--sib-correlation`` supplies the assumed phenotype correlation at
+  average sibling sharing for both calculations.
+* ``--effective-markers`` permits
+  a weak-effect calculation for SNP scores between independent families. This
+  forecasts the sampling error for a single standardized marker component.
+  The null calculations for IBD and SNPs cannot be added to predict the
+  precision of their joint fit.
+
+* ``--ibd-information-per-million`` adds a planning calculation for total
+  heritability. It requires a sibling IBD SD in ``plan``. The working information
+  is the within-sibship contribution plus the supplied rate times the sum
+  of weighted distinct-family products divided by one million. Products use
+  all eligible transmissions and subtract excluded family comparisons.
+  The rate depends on ancestry, distant relatedness, phasing, ascertainment
+  and the tract threshold. Estimate it on a matched pilot with a similar
+  distribution of observed relatives, or show a range of scenarios. A
+  chromosome pilot alone does not supply a genome-wide rate.
+
+The storage entries in bytes size individual allocations and marker actions. For the
+randomized fit set ``--probes`` to the intended width of each probe bank.
+Allow headroom for genotype blocks, input arrays and simultaneous workspaces.
+
+Fit the primary IBD model
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
 .. code-block:: bash
 
    snipar-rdr design --pedigree pedigree.tsv --genotyped genotyped.tsv \
      --segments segments.tsv.gz --origins origins.tsv --hbd hbd.tsv.gz \
      --mask mask.tsv --out design.sqlite
-   snipar-rdr reml-grm --genotyped genotyped.tsv --segments segments.tsv.gz \
-     --hbd hbd.tsv.gz --mask mask.tsv --out diploid.npz
-   snipar-rdr joint12 --design design.sqlite --grm diploid.npz \
+   snipar-rdr joint12 --design design.sqlite \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
      --out height_joint12
 
-The first cache stores the observed sibling, transmission and trio scores.
-The second stores diploid IBD and its sample IDs. The last command checks
-agreement of sib-pair sharing and autozygosity across the two inputs and
-rebuilds the measured design on the complete cases for this trait. The chosen
-covariates enter the phenotype regression and the sibling-difference likelihood.
-For an intercept-only analysis omit ``--covariates``.
+If sibling states were inferred separately, add
+``--sibling-states sibling_states.tsv.gz`` to ``design``. The design constructed
+with ``--hbd`` stores everything needed for the default pooled calculation.
+Reuse it for each trait. The fit selects the measured offspring with complete
+covariates and an eligible family design. The covariates enter both the
+phenotype regression and the sibling-contrast likelihood. Omit
+``--covariates`` for an intercept-only analysis.
+
+Signed sharing can be nonzero even when two children inherited no segment
+in common. The default reads signed pairs in family order and accumulates
+the required products directly. It uses sibling sharing, autozygosity and
+additional raw IBD pairs to form the sibling contrast covariance. It keeps
+neither six full transmission matrices nor a separate diploid matrix in
+memory. The exact sibling-contrast eigendecomposition and the complete-trio
+fit can still require dense submatrices. The advantage of sparse input
+depends on how many pairs have segments above the chosen threshold.
+
+Reusing the same design
+~~~~~~~~~~~~~~~~~~~~~~~
+
+For a cohort with millions of informative pairs or many phenotypes, add
+``--pack-pairs`` to ``design``. It writes one standalone SQLite file with
+the two roster indices, score class, signed sharing and child relatedness
+in lossless binary blocks. The two sharing values keep double precision.
+The program checks the block size, index ranges, checksum and pair count.
+This avoids decoding a separate SQL row for each observation on every fit.
+
+To convert a design once without recomputing IBD, use a new path.
+
+.. code-block:: bash
+
+   snipar-rdr pack --design design.sqlite --out compact.sqlite
+   snipar-rdr joint12 --design compact.sqlite --grm diploid.npz \
+     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --out height_from_compact
+
+Omit ``--grm`` when the original design already contains the sibling
+contrast inputs. Conversion preserves the original design's available
+information. Legacy unordered files can need a large temporary sort.
+Set ``SQLITE_TMPDIR`` to protected local scratch and allow for both files
+during conversion. A packed file is a new design version. Older releases
+and custom scripts reading ``cross_pairs`` need the ordinary format.
+Updated Python scripts can use ``snipar.rdr.load_design(path).chunks()``
+to read either format. Both contain sensitive relationship data.
+
+When many siblings have phenotypes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The exact fit diagonalizes the IBD matrix for the measured sibling
+contrasts. A pair supplies one contrast and a sibship of four supplies
+three. To avoid the full eigendecomposition in a large pooled analysis,
+try the following on the same design and roster.
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite \
+     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --contrast-lanczos --contrast-depth 16 --contrast-probes 64 \
+     --contrast-seed 781 --out height_fast
+
+This option fits the genomic sibling-contrast REML equation iteratively.
+It retains every eligible IBD entry, the fitted fixed effects, the
+first two spectral moments of centered IBD and the other component
+estimates. Random vectors approximate higher-order terms of the log
+determinant and the overlaps of the fitted score with the other scores.
+The weights and SE are recalculated. The vectors do not sample pedigrees.
+
+In the QC file check ``working_component_diagnostics.contrast_reml``.
+A system with at most 256 contrasts, or no more contrasts than steps
+or probes, uses ``exact_small_contrast``. Otherwise
+``controlled_lanczos`` records the seed, depth, probes and whether the
+contrast matrix was sparse. The choice between sparse and dense arrays
+uses an upper bound on pair counts. Denser sharing can still require
+quadratic memory. A large trio subset also retains its own matrix.
+
+* ``half_depth_change`` compares the contrast estimate at half and full
+  depth. Increase ``--contrast-depth`` if this changes the result.
+* ``split_probe_difference`` compares two disjoint sets of vectors.
+  Increase ``--contrast-probes`` if they disagree.
+* The fit stops if the absolute differences exceed 0.05 or 0.2 times
+  the contrast's ``curvature_se``, respectively, or the likelihood
+  optimum is unreliable. These checks concern one component. Compare
+  the pooled estimate, weights and working SE across seeds and against
+  the exact fit on a feasible roster. For example, rerun with depth 24,
+  128 probes and seed 782.
+
+Use this option only for streamed ``joint12`` with the sibship working
+covariance. Leave it off for the exact reference, explicit matrices,
+origin-specific equations, IBD covariance weighting or SNP analyses.
+For a distinct way to accelerate marker fits see :doc:`rdr_randomized`.
+
+When to build a diploid IBD matrix
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A previous design without the contrast data can be rebuilt or used with
+``--grm diploid.npz``. For a joint variant and segment analysis, genome-wide
+IBD working covariance or origin-resolved fit, build the diploid matrix on
+the same map and segment calls. For example::
+
+   snipar-rdr reml-grm --genotyped genotyped.tsv --segments segments.tsv.gz \
+     --mask mask.tsv --hbd hbd.tsv.gz --sibling-design design.sqlite \
+     --grm-buffer-mib 256 --out diploid.npz
+
+With ``--sibling-design``, the file retains all design offspring, including
+those without phenotypes. It uses their integrated sibling relationships.
+Without a design, the command keeps all genotyped individuals. Use
+``--all-genotyped`` explicitly with a sibling design if you later need
+parents for ``reml-prepare``. That separate command prepares a full family
+covariance likelihood. Neither it nor a full genotype roster matrix is
+required for the default ``joint12`` fit.
+
+The IBD archive uses compressed sparse rows. ``--grm-buffer-mib`` controls
+the additional assembly buffer. A positive value uses temporary disk for
+ordered rows. A zero value retains the original in-memory assembly. The cap
+excludes the final matrix and other process memory. For a numerical check
+of the pooled analysis run ``joint12`` with the same inputs and both
+``--grm diploid.npz`` and ``--materialize-scores``. This uses more memory.
+The origin-resolved and full IBD working covariance options currently need
+the explicit matrices.
+
+Checks on transmitted IBD
+-------------------------
+
+For complete trios the centered segment score can also be expanded into
+child sharing minus the two directed child–midparent terms plus midparent
+sharing. Under fair segregation between independent families this score
+should average to zero and have zero expected product with each of these
+three nuisance terms. Check the measured quantities without using a trait::
+
+   snipar-rdr balance --design design.sqlite --by-family-size \
+     --seed 4021 --max-families 1500 --out segregation_checks.tsv
+
+The check takes one child in each selected complete family. It evaluates
+the observed trio score and, where possible, scores after centering on the genotyped
+siblings in one or both families. Repeat with another seed to check
+sensitivity to this choice. The family limit bounds the dense matrices.
+Use 0 only if the complete roster fits in memory. The original between-family
+segments and the trio covariance entries can differ if parents are themselves
+siblings with integrated sibling calls. The source field identifies the
+representation. New designs can use ``--source segments`` or ``--source trio``.
+
+A large discrepancy may reflect patterns of missing calls, a phase mismatch,
+the length threshold, or a few closely connected pedigrees. Check the
+individual terms and their first stage. Sign standard deviations assume
+independent, complementary transmissions and are descriptive. They are
+unsuitable as calibrated association tests in overlapping pedigrees.
+Repeat the fit with the extra disjoint-trio equation omitted and with a
+different cutoff for between-family IBD. Keep within-family IBD fixed.
 
 Reading the result
 ------------------
@@ -166,6 +445,16 @@ covariance, including estimation of the common phenotype denominator.
 ``interval_method`` and ``interval_se`` identify the SE for ``lower_95`` and
 ``upper_95``. Working intervals use the normal multiplier. The default
 ``joint12`` run fits the full roster once.
+
+The QC JSON includes ``working_information`` when the comparison is
+identified. Its three groups are the between-family equations involving
+one-parent families, the remaining between-family equations and the
+sibling-contrast likelihood. Each increment averages its additional
+precision across all six possible orders. The denominator is the precision
+of the five sibling and trio equations at the same pilot. Summing the
+increments gives the model-based relative information gain. This can
+differ from the ratio of displayed SEs and from the share of the genetic
+first stage contributed by a group.
 
 Use ``--jackknife-groups N`` to also report ``jackknife_se``. Every deletion
 refits covariates, the phenotype denominator, component weights and the
@@ -211,7 +500,7 @@ the number of workers, output prefix or component-export setting permits
 reuse. Keep the directory alongside the study results under the same access
 restrictions. The files include the fitted component results and QC.
 
-The sibling eigendecomposition requires quadratic storage and generally cubic
+The exact sibling eigendecomposition requires quadratic storage and generally cubic
 time in the number of measured sibling contrasts. Repeated deletions incur
 additional eigendecompositions. Pilot the design and a complete fit on a
 representative subset before allocating memory for a biobank-sized analysis.
@@ -223,9 +512,21 @@ To use the sum of squared transmission IBD for the duo--trio component,
 pass ``--duo-trio-denominator q2`` to ``snipar-rdr joint12``. Running the same
 command with ``qr`` (the default) uses the measured cross-product of transmission
 IBD and offspring IBD. Each command returns the full fit with its own component
-weights, working SE, and group-deletion refits. Both sums and their ratio on the
+weights and working SE. Group-deletion refits are optional. Both sums and their ratio on the
 measured roster appear in ``duo_trio_first_stage`` in the QC JSON. Phenotyped
 rosters without duo--trio comparisons give the same estimates under both choices.
+For a signed transmission comparison Q and offspring sharing R the raw
+variance estimate is the sum of Q times the phenotype products divided by
+the sum of QR. Only then is the result divided by the phenotype variance.
+A zero expected product of Q with parental sharing does not imply that
+the ratio is exactly unbiased. The genetic denominator can change with
+transmission. In single-child duos and trios, reversing transmission on
+every observed parental side in one family reverses Q and leaves its square
+unchanged. Under ideal observation this removes one source of ratio bias.
+In fully measured families without genotyped parents the two sums agree
+on the observed sibling rectangles. With larger, partly measured sibships
+even the squared normalization need not have the right conditional scale.
+
 The squared normalization assumes calibrated transmission IBD. With inferred
 tracts, examine held-out-parent calibration, particularly on intervals with
 uncertain origin. The All of Us example accepts ``DUO_TRIO_DENOMINATOR=q2``.
@@ -312,7 +613,7 @@ separate weights on these sources.
      --mask mask.tsv --origin-resolved --out design_origins.sqlite
    snipar-rdr joint12 --design design_origins.sqlite --grm diploid.npz \
      --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
-     --origin-resolved --jackknife-groups 12 --out height_by_origin
+     --origin-resolved --jackknife-groups 0 --out height_by_origin
 
 The ``--origins`` table identifies the child's transmitted copy by the
 parent's ID. The pedigree identifies that parent as father or mother.
@@ -333,6 +634,11 @@ the family design have biological orientation in that family, at both ends
 of the comparison. Otherwise its contribution enters the unresolved score.
 The signed contributions sum to the pooled score even when opposing terms
 cancel. Rebuild from haplotype segments to obtain this design.
+
+The primary origin fit keeps the same adjusted complete-trio comparison
+as the pooled analysis when available. It does not split the legacy raw
+trio–trio channel into additional origin scores. Single-child duos and
+trios split the duo–duo and duo–trio equations only.
 
 Read ``joint12_origin`` and ``joint12`` in the estimates table for the
 resolved and pooled fits on the same phenotypes. The sibling and complete-trio
@@ -357,15 +663,15 @@ before translating differences in sharing into precision gains.
 
 In a pedigree-based experiment with 9,518 measured offspring and 768 outcomes
 per architecture, joint12 gained 27% information over combined conventional
-sibling and complete-trio REML for common additive traits, and 26% under
-aligned genetic nurture. In an independent recruitment design with 5,000
+sibling and complete-trio REML for common additive traits, 42% for rare
+additive traits and 26% under aligned genetic nurture. In an independent recruitment design with 5,000
 full-sibling pairs and no typed parents the corresponding gains over the
 whole-pair REML were 27% and 31%. These percentages compare inverse empirical
 variances conditional on the simulated pedigrees.
 
 Across the five mixed-family architectures, the 12-component mean was
 approximately 0.394–0.402 at a target of 0.40. Nominal 95% normal intervals
-using its local working SE covered the target in 94.8–95.8% of the simulated
+using its local working SE covered the target in 94.8–96.1% of the simulated
 outcomes. These figures evaluate the working SE. The grouped refit interval is
 a different calculation. Recruitment also mattered. In a relative-enriched
 subset restricted to one pair per family (2,653 pairs), the mean estimate for
@@ -385,7 +691,7 @@ Pass the joined state intervals to ``design --sibling-states``. The design uses
 the common genetic map to average half the snipar state, with haplotype edge
 counts where either sibling has observed HBD. Pass that design to
 ``reml-grm --sibling-design`` so the diploid matrix uses the same sibling
-entries. A new pipeline run builds both inputs together. The walkthrough includes a parent-masked calibration and the
+entries. The default run builds the design alone. The marker analysis builds a matching matrix on demand. The walkthrough includes a parent-masked calibration and the
 release-phase baseline. Siblings with no typed parent retain unlabelled
 sibling contrasts.
 The height outcome in the fixture checks program behavior and has too little

@@ -1,0 +1,19 @@
+field	site_entry	what_to_record
+cohort		Nonidentifying study code
+analysis		Protocol code shared across sites, including outcome and version
+release		Local cohort release, freeze date and software revision
+outcome		Construct and instrument, visit, age range and original units
+coding		Transformation, qualification mapping or test standardization, direction and handling of missingness
+sampling		Participation, linkage, exclusion and relatedness criteria
+ancestry		Included backgrounds, family-level measurements, source of PCs and missingness
+mean_model		Adjustment variables and nonlinear terms
+variance_model		Raw or standardized outcome, denominator sample and family predictors of residual variance
+family_design		Biological family checks, parental status, unmeasured references and phase coverage
+ibd		Caller and version, map, marker filters, callable length, segment thresholds by relationship and HBD threshold
+phase_qc		Masked-parent check on common markers, copy orientation, sibling sharing accuracy and differential failure
+markers		If used, variant classes, genotype QC, scaling reference, frequency and LD bins, marker equation choices and probes
+trait_pairs		Harmonized pair codes, phenotype intersection, outcome directions, any differences between single-trait and bivariate rosters, target and missing pair reasons
+overlap		Other releases, consortia or samples known or suspected to overlap
+external_results		Any published estimate this local analysis would replace
+limitations		Origin failures, convergence, identifiability, technical or ascertainment concerns
+review		Site disclosure review and permitted outputs

@@ -7,9 +7,30 @@ from snipar import rdr
 
 def main(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)
-    if argv[:1] == ["snp-grm"]:
+    if argv[:1] == ["balance"]:
+        from snipar.rdr_balance import main as balance
+        return balance(argv[1:])
+    if argv[:1] == ["report"]:
+        from snipar.rdr_report import main as report
+        return report(argv[1:])
+    if argv[:1] == ["screen"]:
+        from snipar.rdr_screen import main as screen
+        return screen(argv[1:])
+    if argv[:1] == ["plan"]:
+        from snipar.rdr_plan import main as plan
+        return plan(argv[1:])
+    if argv[:1] in (["snp-grm"], ["snp-rhe"]):
         from snipar.rdr_snp_matrices import main as build_snp_grm
-        return build_snp_grm(argv[1:])
+        return build_snp_grm(argv[1:], randomized=argv[0] == "snp-rhe")
+    if argv[:1] == ["snp-rg-report"]:
+        from snipar.rdr_rg_report import main as report_correlations
+        return report_correlations(argv[1:])
+    if argv[:1] == ["snp-rg-meta"]:
+        from snipar.rdr_rg_meta import main as meta_correlations
+        return meta_correlations(argv[1:])
+    if argv[:1] == ["snp-rg"]:
+        from snipar.rdr_rg_cli import main as fit_correlations
+        return fit_correlations(argv[1:])
     if argv[:1] == ["snp-fit"]:
         from snipar.rdr_snp_fit import main as fit_snp_components
         return fit_snp_components(argv[1:])
@@ -24,11 +45,17 @@ def main(argv=None):
         return mask_parents(argv[1:])
     p=argparse.ArgumentParser(prog="snipar-rdr",description=__doc__)
     commands=p.add_subparsers(dest="command",required=True)
+    compact=commands.add_parser("pack",help="make a separate lossless design for faster repeated fits")
+    compact.add_argument("--design", required=True)
+    compact.add_argument("--out", required=True)
     d=commands.add_parser("design",help="build a phenotype-independent disk-backed cache of observed IBD moments")
     for k in ("pedigree","genotyped","segments","mask","out"):
         d.add_argument("--"+k,required=True)
+    d.add_argument("--pack-pairs", action="store_true", help="store signed pairs as lossless numerical blocks in the SQLite design")
     d.add_argument("--hbd",help="observed within-person IBD tracts, complete on the same callable mask; enables self-adjusted sibling sum and difference")
     d.add_argument("--sibling-states",help="complete phased full-sib IBD states in cM (id1,id2,chrom,start_cm,end_cm,state); use with --hbd")
+    d.add_argument("--copy-reference", action="store_true",
+                   help="research option for ≥3 siblings. Count distinct observed copies once on untyped sides. Requires --sibling-states")
     d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
     d.add_argument("--origin-policy",choices=("partial","fallback","strict"),default="partial")
     d.add_argument("--origin-labels",help="biological paternal copy relative to IBD haplotypes (child_id,chrom,start_cm,end_cm,paternal_hap); also supplies typed parent calls")
@@ -55,7 +82,15 @@ def main(argv=None):
                    help="qr uses the IV first stage; q2 requires calibrated, complete segregation coverage")
     f.add_argument("--min-first-stage-f",type=float,default=10.,
                    help="omit weak signed derivatives from GMM; squared block-based signal-to-noise threshold")
+    commands.add_parser("balance",help="check signed IBD against parental sharing in a completed design, without phenotypes")
+    commands.add_parser("report",help="check matching cohort outputs and prepare a local summary for review")
+    commands.add_parser("screen",help="screen all available phenotypes and intersections for observed family information")
+    commands.add_parser("plan",help="count measured families and estimate SNP kernel storage before fitting")
+    commands.add_parser("snp-rhe", help="experimental one-trait randomized marker analysis without SNP matrices")
     commands.add_parser("snp-grm", help="build genotype and observed transmission matrices from typed SNPs")
+    commands.add_parser("snp-rg-report", help="prepare a local pair inventory or signed estimates for review")
+    commands.add_parser("snp-rg-meta", help="pool signed covariance estimates from independent cohorts before forming ratios")
+    commands.add_parser("snp-rg", help="estimate segregation covariance and correlation for all or selected trait pairs")
     commands.add_parser("snp-fit", help="estimate direct variance from SNPs, optionally jointly with segment IBD")
     commands.add_parser("joint12",help="combine all observed segregation scores with fitted across-home sibling-contrast REML")
     commands.add_parser("joint",help="combine original sibling/RDR likelihood scores with mixed-family segregation")
@@ -64,7 +99,11 @@ def main(argv=None):
     commands.add_parser("reml-prepare",help="cache a joint REML design on a common phenotype mask")
     commands.add_parser("mask-parents",help="audit segregation scores in parent-masked trios")
     a=p.parse_args(argv)
-    if a.command=="design":
+    if a.command=="pack":
+        from snipar.rdr_blocks import pack
+        meta = pack(a.design, a.out)
+        print(f"Packed {meta['cross_pairs']:,} child pairs in a new design.")
+    elif a.command=="design":
         s=rdr.build_design(a)
         print(f"Cached {s['people']} genotyped children and {s['cross_pairs']} informative cross-family child pairs.")
     elif a.command=="add-hbd":

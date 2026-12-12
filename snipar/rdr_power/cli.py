@@ -10,6 +10,7 @@ import numpy as np
 from scipy.linalg import LinAlgError
 from scipy.stats import norm, t as tdist
 
+from snipar import rdr_blocks
 from snipar.rdr import load_design, phenotypes
 from .bank import BASIC, bank, embedded_kernel, gls_mean_kernel, origin_bank, pooled_origin_combinations
 from .deletions import ordered_refits, protect_inputs, worker_count
@@ -17,22 +18,30 @@ from .principal_kinship import CertifiedKinship
 from .quadratic import gram_terms, weighting
 from .sibship import SibshipDesign
 from .trio import quadratic_system
+from .trio_score import LABEL as ADJUSTED_TT, adjusted_score
 
 NAMES = [*BASIC, "sibship_fisher", "rdr_fisher"]
 EXISTING = ("within", "within_sum", "trio_rdr", "sibship_fisher", "rdr_fisher")
 
 
-def read_edges(path, design):
+def read_edges(path, design, *, stream=False):
     with sqlite3.connect(path) as db:
-        size = db.execute("SELECT COUNT(*) FROM cross_pairs").fetchone()[0]
+        packed = rdr_blocks.is_packed(getattr(design, "metadata", {}))
+        size = 0 if stream else (design.metadata["cross_pairs"] if packed else
+                                 db.execute("SELECT COUNT(*) FROM cross_pairs").fetchone()[0])
         arrays = [np.empty(size, dtype=k) for k in (np.int32, np.int32, np.int8, float, float)]
-        cur = db.execute("SELECT i,j,channel,q,r FROM cross_pairs")
-        k=0
-        while chunks := cur.fetchmany(65536):
-            stop=k+len(chunks)
-            for a, col in zip(arrays,np.asarray(chunks).T):
-                a[k:stop]=col
-            k=stop
+        if not stream:
+            if packed:
+                source = rdr_blocks.blocks(db, design.metadata)
+            else:
+                cur = db.execute("SELECT i,j,channel,q,r FROM cross_pairs")
+                source = (np.asarray(rows).T for rows in iter(lambda: cur.fetchmany(65536), []))
+            k=0
+            for batch in source:
+                stop=k+len(batch[0])
+                for a, col in zip(arrays, batch):
+                    a[k:stop]=col
+                k=stop
         has_self=any(row[1]=="r_self" for row in db.execute("PRAGMA table_info(sib_pairs)"))
         col="r_self" if has_self else "r"
         sib=np.asarray(db.execute("SELECT i,j,r,"+col+" FROM sib_pairs").fetchall(),dtype=float).reshape(-1,4)
@@ -42,7 +51,8 @@ def read_edges(path, design):
         fam=[z[0] for z in roster]
         modes={z[1] for z in roster}
         singleton=(len(fam)==len(set(fam)) and modes <= {"duo","trio"} and "trio" in modes)
-    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,
+    source = dict(stream=Path(path), metadata=design.metadata) if stream else {}
+    return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,**source,
                 parent_modes=np.asarray([z[1] for z in roster]), singleton_parent_design=singleton),np.asarray(fam)
 
 
@@ -78,14 +88,28 @@ def read_trios(path,design):
     locate={j:i for i,j in enumerate(g.people)}
     pairs=[sorted((locate[i],locate[j])) for i,others in g.excluded.items() for j in others
            if i in locate and j in locate]
-    return dict(ids=np.asarray(design.ids)[g.people],R=g.r.toarray(),B=g.b.toarray(),C=g.c.toarray(),
+    disjoint = getattr(g, "between_excluded", None)
+    if disjoint is not None:
+        disjoint = np.asarray([(locate[i], locate[j]) for i, j in disjoint], dtype=int).reshape(-1, 2)
+    return dict(ids=np.asarray(design.ids)[g.people],between_excluded=disjoint,R=g.r.toarray(),B=g.b.toarray(),C=g.c.toarray(),
                 excluded=np.asarray(pairs,dtype=int).reshape(-1,2))
 
 
 def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
              duo_trio_denominator="qr", origin_resolved=False, ibd_working_se=False, ibd_se_probes=128, ibd_se_seed=87131,
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
-             he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=0, compressed_working_gram=False, dense_trio_reml=False):
+             native_anchor=False, matrix_free_anchor=False, lanczos=None,
+             he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=0, compressed_working_gram=False, dense_trio_reml=False,
+             trio_score='adjusted'):
+    if trio_score not in {'adjusted', 'omit', 'raw'}:
+        raise ValueError('trio_score must be adjusted, omit or raw')
+    if lanczos is not None and ("stream" not in edges or return_fixed_anchor):
+        raise ValueError("Lanczos requires streamed joint12 without a marker anchor")
+    if native_anchor and (not return_fixed_anchor or ibd_working_weights or converged_components or origin_resolved):
+        raise ValueError("The native marker anchor requires the pooled joint12 score")
+    anchor_pilot = (.4, .6) if return_fixed_anchor and not native_anchor else None
+    if matrix_free_anchor and (not return_fixed_anchor or "stream" not in edges or grm is None):
+        raise ValueError("A streamed marker score requires observed diploid IBD and a pooled design")
     dense_options = {"dense_budget_bytes": dense_budget_bytes} if dense_budget_bytes else {}
     if (he_reml_comparisons or he_reml_fixed is not None) and not ibd_working_weights:
         raise ValueError("HE/REML comparisons require --ibd-working-weights")
@@ -131,8 +155,39 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             except (LinAlgError,ValueError) as err:
                 notes['rdr_fisher']=str(err)
     kernels.append(rdr)
-    available=[i for i,z in enumerate(kernels) if z is not None]
-    labels=[NAMES[i] for i in available]; scored=[kernels[i] for i in available]
+    # Between complete trios, conditioning away the realized parental
+    # component must precede rather than follow working GLS weighting.
+    component_names = list(NAMES)
+    # A failed likelihood or rank-deficient trio regression must not silently
+    # restore the unadjusted moment. A streamed raw score can be discovered
+    # after the trio kernels have been built.
+    guarded = trio_score != "raw"
+    singleton = bool((joint12 or grm is not None) and edges.get("singleton_parent_design", False))
+    if guarded and trio_score == "adjusted" and not singleton:
+        adjusted, report = adjusted_score(trios, ids, families, len(si))
+        notes["between_trios"] = report
+        if adjusted is not None:
+            kernels.append(adjusted)
+            component_names.append(ADJUSTED_TT)
+    elif guarded:
+        notes["between_trios"] = dict(used=False, reason="singleton design" if singleton else "requested omission")
+    elif trio_score == "raw":
+        notes["between_trios"] = dict(used=False, reason="legacy raw score, vulnerable to parental imbalance")
+    reduced = None
+    if "stream" in edges:
+        if not joint12 or origin_resolved or ibd_working_se or ibd_working_weights:
+            raise ValueError("Streamed pair summaries require pooled joint12 with sibling working covariance")
+        from .stream import reduce
+        reduced = reduce(edges, ids, families, x, e, kernels, den, counts, si, sj, grm,
+                         duo_trio_denominator, duo_trio_stage,
+                         fixed_pilot=anchor_pilot, native_anchor=native_anchor,
+                         matrix_free_anchor=matrix_free_anchor, lanczos=lanczos)
+        available = reduced.available
+        notes["pair_evaluation"] = reduced.diagnostics
+        notes["working_gram_evaluation"] = "streamed_projection"
+    else:
+        available=[i for i,z in enumerate(kernels) if z is not None]
+    labels=[component_names[i] for i in available]; scored=[kernels[i] for i in available]
     baseline_count = len(scored)
     response = np.ones(baseline_count)
     origin_stages = {}
@@ -147,7 +202,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         response = np.r_[response, derivatives]
     if not scored:
         raise ValueError("No informative sibling, complete-trio or cross-family scores")
-    values=np.array([k.values(e) for k in scored])/vp
+    values=(reduced.numerators if reduced is not None else np.array([k.values(e) for k in scored]))/vp
     pilot_values = values.copy()
     component_fits = {}
     if converged_components:
@@ -176,10 +231,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             notes["converged_components"].update(working_influences="expected Fisher at converged REML fits",
                 working_weights="fitted genome-wide IBD + sibship + residual")
     evaluate_gram = gram_terms
-    if compressed_working_gram:
+    if compressed_working_gram and reduced is None:
         from .projected_gram import gram_terms as evaluate_gram
         notes["working_gram_evaluation"] = "compressed_projection"
-    g=evaluate_gram(scored,np.unique(families,return_inverse=True)[1],None if x.shape[1]==1 else x)
+    g=(reduced.gram if reduced is not None else
+       evaluate_gram(scored,np.unique(families,return_inverse=True)[1],None if x.shape[1]==1 else x))
     rho=float(np.clip((e[si]@e[sj]/len(si))/vp,0,.95)) if len(si) else 0.
     pilot_value = values[labels.index('within')] if 'within' in labels else (np.median(pilot_values[:baseline_count]) if baseline_count else 0.)
     h0=float(np.clip(pilot_value,0,1))
@@ -187,8 +243,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
            [('joint',NAMES),('existing',EXISTING),('sibling',('within','within_sum','sibship_fisher')),
             ('rdr',('trio_rdr','rdr_fisher'))]}
     joint12 = joint12 or grm is not None
-    singleton = joint12 and edges.get("singleton_parent_design", False)
-    if joint12 and grm is None and not singleton:
+    # In singleton-only designs the historical joint row is the explicit
+    # comparator for joint12_raw. Neither enters the reduced primary row.
+    if guarded and not singleton:
+        group["joint"] = [j for j in range(baseline_count) if labels[j] != "trio_trio"]
+    if joint12 and grm is None and not singleton and reduced is None:
         raise ValueError("joint12 needs the observed --grm on designs with typed sibships")
     if joint12:
         group["joint12"] = list(range(baseline_count))
@@ -199,7 +258,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if ibd_working_se and grm is None:
         raise ValueError("IBD working SEs require the observed --grm")
     checked_model = None
-    if grm is not None and (not singleton or ibd_working_se or ibd_working_weights):
+    if reduced is None and grm is not None and (not singleton or ibd_working_se or ibd_working_weights):
         if isinstance(grm, CertifiedKinship):
             if ibd_working_weights or ibd_working_se:
                 checked_model = grm.fitted(ids, families, x, y)
@@ -213,30 +272,35 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                 raise ValueError(f"Observed GRM lacks {len(missing)} eligible offspring, including {missing[0]}")
             index = np.array([lookup[i] for i in ids])
             subkin = kin[index][:, index]
-    if grm is not None and not singleton:
+    if not singleton and (grm is not None or reduced is not None):
         from .contrast import extend_gram, fit_contrast
-        if len(si):
-            observed = np.asarray(subkin[si, sj]).ravel()
-            # The GRM and segregation scores must describe the same observed
-            # tracts and callable map. Compare each measured full-sibling dyad.
-            mapper = {person: k for k, person in enumerate(ids)}
-            loc = np.array([mapper.get(person, -1) for person in edges["ids"]])
-            left, right, raw, minus = edges["sib"].T
-            keep = (loc[left.astype(int)] >= 0) & (loc[right.astype(int)] >= 0)
-            self_adjustment = (subkin.diagonal()[si] + subkin.diagonal()[sj]) / 2 - 1
-            if not (np.allclose(observed, raw[keep], atol=2e-6, rtol=0)
-                    and np.allclose(observed-self_adjustment, minus[keep], atol=2e-6, rtol=0)):
-                raise ValueError("Sibling IBD or autozygosity disagrees between the GRM and SQLite design")
-        combinations = None
-        if origin_resolved and "origin_edges" not in edges:
-            combinations = pooled_origin_combinations(labels, origin_stages)
-        contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved or ibd_working_weights,
-                                retain_influence=ibd_working_se or ibd_working_weights,
-                                fixed_pilot=(.4, .6) if return_fixed_anchor else None, **dense_options)
+        if reduced is not None:
+            contrast = reduced.contrast
+        else:
+            if len(si):
+                observed = np.asarray(subkin[si, sj]).ravel()
+                # The GRM and segregation scores must describe the same observed
+                # tracts and callable map. Compare each measured full-sibling dyad.
+                mapper = {person: k for k, person in enumerate(ids)}
+                loc = np.array([mapper.get(person, -1) for person in edges["ids"]])
+                left, right, raw, minus = edges["sib"].T
+                keep = (loc[left.astype(int)] >= 0) & (loc[right.astype(int)] >= 0)
+                self_adjustment = (subkin.diagonal()[si] + subkin.diagonal()[sj]) / 2 - 1
+                if not (np.allclose(observed, raw[keep], atol=2e-6, rtol=0)
+                        and np.allclose(observed-self_adjustment, minus[keep], atol=2e-6, rtol=0)):
+                    raise ValueError("Sibling IBD or autozygosity disagrees between the GRM and SQLite design")
+            combinations = None
+            if origin_resolved and "origin_edges" not in edges:
+                combinations = pooled_origin_combinations(labels, origin_stages)
+            contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved or ibd_working_weights,
+                                    retain_influence=ibd_working_se or ibd_working_weights or native_anchor,
+                                    fixed_pilot=anchor_pilot, **dense_options)
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
-            if return_fixed_anchor:
+            if native_anchor:
+                fixed_contrast = contrast["influence"]
+            elif return_fixed_anchor:
                 pilot_contrast = contrast.pop("fixed_pilot")
                 fixed_gram = extend_gram(fixed_gram, pilot_contrast)
                 fixed_contrast = pilot_contrast["influence"]
@@ -257,8 +321,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         # The prespecified single-child estimate uses each duo contrast plus
         # the complete-trio working likelihood. Its variance uses these scores.
         group["joint12_raw"] = group["joint12"]
-        trio_score = "rdr_fisher" if "rdr_fisher" in labels else "trio_rdr"
-        chosen = {"duo_duo", "duo_trio", trio_score}
+        trio_component = "rdr_fisher" if "rdr_fisher" in labels else "trio_rdr"
+        chosen = {"duo_duo", "duo_trio", trio_component}
         group["joint12"] = [j for j,name in enumerate(labels) if name in chosen]
         if not group["joint12"] and not origin_resolved:
             raise ValueError("No informative duo contrast or adjusted complete-trio component")
@@ -266,8 +330,22 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                                  if name in chosen | {"trio_rdr", "rdr_fisher"}]
         reduced_groups = {"joint12", "joint12_four"}
         strategy = "singleton_duos_and_adjusted_trios"
-    elif joint12 and "trio_trio" in labels and len(group["joint12"]) > 1:
-        group["joint12_no_raw_tt"] = [j for j in group["joint12"] if labels[j] != "trio_trio"]
+    elif joint12:
+        full = group["joint12"]
+        if {"trio_trio", ADJUSTED_TT}.intersection(labels) and len(full) > 1:
+            group["joint12_no_raw_tt"] = [j for j in full if labels[j] not in {"trio_trio", ADJUSTED_TT}]
+        if guarded:
+            group["joint12"] = [j for j in full if labels[j] != "trio_trio"]
+            if ADJUSTED_TT in labels:
+                strategy = "adjusted_between_trios"
+            elif {"trio_rdr", "rdr_fisher"}.intersection(labels):
+                strategy = "adjusted_rdr_without_extra_trio_score"
+            elif "trio_trio" in labels:
+                strategy = "no_informative_adjusted_trio_score"
+            if not group["joint12"] and not origin_resolved:
+                raise ValueError("No informative scores remain after excluding raw between-trio sharing")
+        elif trio_score == "raw":
+            strategy = "legacy_raw_between_trios"
     if origin_resolved:
         if not joint12:
             raise ValueError("Origin-resolved weighting is available in joint12")
@@ -275,6 +353,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         # The singleton design retains the adjusted trio moment and the two
         # duo channels. It excludes the raw trio–trio moment in both fits.
         split_channels = {"duo_duo", "duo_trio"} if singleton else set(BASIC[1:7])
+        if guarded:
+            split_channels.discard("trio_trio")
         origin_subset = [j for j, label in enumerate(labels) if ":" in label and label.split(":")[0] in split_channels]
         keep_primary = [j for j in primary if labels[j] not in BASIC[1:7]]
         group["joint12_origin"] = keep_primary + origin_subset
@@ -394,13 +474,36 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                           pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if joint12 else [])) if nm not in labels],
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
+    if ADJUSTED_TT in labels:
+        diagnostics["pair_counts"][ADJUSTED_TT] = notes["between_trios"]["pairs"]
+        diagnostics["derivatives"][ADJUSTED_TT] = notes["between_trios"]["sum_squares"]
+    if (joint12 and not singleton and not ibd_working_weights and not converged_components
+            and group.get("existing") and group.get("joint12")):
+        from .information import describe
+        diagnostics["working_information"] = describe(totals,h0,labels,group["existing"],group["joint12"])
     if return_fixed_anchor:
         from snipar.rdr_snp_ibd import fixed_operator
         indices = group["joint12"]
-        weights = weighting(fixed_gram, .2, .4, indices)
-        coefficients = dict(zip((labels[i] for i in indices), weights))
-        diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast,
-                                                    dense_operator=dense_fixed_contrast)
+        if native_anchor:
+            # Condition on the estimated working weights for the marker fit.
+            # Retain the slope evaluated at the contrast REML solution.
+            coefficients = estimates["joint12"]["weights"].copy()
+        else:
+            weights = weighting(fixed_gram, .2, .4, indices)
+            coefficients = dict(zip((labels[i] for i in indices), weights))
+        if matrix_free_anchor:
+            from snipar.rdr_snp_action import ProjectedScore
+            diagnostics["fixed_anchor"] = ProjectedScore(edges, ids, x, scored, labels, coefficients,
+                                                        den, g if native_anchor else fixed_gram,
+                                                        fixed_contrast, grm)
+        elif reduced is not None:
+            from .stream import combine_anchor
+            out = combine_anchor(reduced.packed, coefficients, den, fixed_contrast)
+            diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients,
+                                                        fixed_contrast, weighted=out)
+        else:
+            diagnostics["fixed_anchor"] = fixed_operator(x, labels, scored, coefficients, fixed_contrast,
+                                                        dense_operator=dense_fixed_contrast)
         diagnostics["fixed_weights"] = coefficients
     return estimates, diagnostics
 
@@ -420,7 +523,7 @@ def main(argv=None, joint12=False):
     p=argparse.ArgumentParser(description=__doc__)
     for key in ('design','phenotypes','out'):p.add_argument('--'+key,required=True,type=Path)
     if joint12:
-        p.add_argument('--grm', type=Path, help='Observed IBD from reml-grm; optional on all-singleton duo/trio designs')
+        p.add_argument('--grm', type=Path, help='External diploid IBD. Pooled joint12 reads observed IBD directly from a current design built with --hbd.')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
         p.add_argument('--dense-trio-reml', action='store_true',
                        help='Reuse the complete-trio covariance factorization and Fisher information '
@@ -442,8 +545,18 @@ def main(argv=None, joint12=False):
                        help='Also report model-based SEs from fitted genome-wide diploid IBD, shared sibship and residual covariance.')
         p.add_argument('--interval-se', choices=('working', 'jackknife'), default='working',
                        help='SE for the reported interval (default: working). Request jackknife intervals with at least three groups.')
+        p.add_argument('--materialize-scores', action='store_true',
+                       help='Use explicit sparse score matrices and --grm for a numerical comparison. '
+                            'By default pooled joint12 streams family pairs from the design.')
+        p.add_argument('--contrast-lanczos', action='store_true',
+                       help='Use controlled Lanczos quadrature for the genomic sibling contrast in '
+                            'pooled joint12. Small contrast systems still use exact diagonalization.')
+        p.add_argument('--contrast-depth', type=int, help='Lanczos steps (default 16, minimum 8)')
+        p.add_argument('--contrast-probes', type=int, help='Lanczos probes (default 64, minimum 16)')
+        p.add_argument('--contrast-seed', type=int, help='Lanczos random seed (default 781)')
         p.add_argument('--compressed-working-gram', action='store_true',
-                       help='Compute the exact pooled score covariance using low-rank fixed-effect corrections.')
+                       help='Use low-rank projection with explicit matrices. The default streaming fit '
+                            'already uses low-rank projection.')
         p.add_argument('--dense-ibd-budget-mib', type=int, default=0,
                        help='Maximum extra MiB for optional dense sibling-contrast and IBD score traces '
                             'shared across refits in this process (default: 0).')
@@ -455,6 +568,10 @@ def main(argv=None, joint12=False):
         p.add_argument('--ibd-se-seed', type=int, default=87131, help='Seed for IBD working-SE trace probes.')
         p.add_argument('--origin-resolved', action='store_true',
                        help='Jointly weight the PP, PM, MP, MM and unresolved cross-family transmission scores. Requires a design built with --origin-resolved.')
+        p.add_argument('--trio-score', choices=('adjusted', 'omit', 'raw'), default='adjusted',
+                       help='Disjoint complete trios: adjust for parent and child-parent sharing when '
+                            'informative (default), omit the extra score, or reproduce the legacy raw '
+                            'fit. The raw fit can be biased in trio-rich samples.')
         p.add_argument('--duo-trio-denominator', choices=('qr', 'q2'), default='qr',
                        help='Duo–trio score only: sum Q*R (qr, default) or sum Q squared (q2). '
                             'For q2, check transmission IBD scale and parent-of-origin calibration.')
@@ -502,6 +619,24 @@ def main(argv=None, joint12=False):
         from .fit_checkpoint import FitCheckpoints
         checkpoints = FitCheckpoints(args, joint12)
     optional_fit = {}
+    if joint12:
+        options = {k: getattr(args, "contrast_"+k) for k in ("depth", "probes", "seed")
+                   if getattr(args, "contrast_"+k) is not None}
+        if args.contrast_lanczos:
+            if args.materialize_scores or args.origin_resolved or args.ibd_working_se or args.ibd_working_weights:
+                p.error("--contrast-lanczos requires streamed joint12 with the sibship working model")
+            from .lanczos import Settings
+            try:
+                optional_fit["lanczos"] = Settings(**options)
+            except ValueError as error:
+                p.error(str(error))
+        elif options:
+            p.error("Use --contrast-lanczos with --contrast-depth, --contrast-probes or --contrast-seed")
+    if getattr(args, "trio_score", "adjusted") != "adjusted":
+        optional_fit["trio_score"] = args.trio_score
+        if args.trio_score == "raw":
+            print("Warning: the legacy raw trio score may amplify parental covariance. "
+                  "Use the adjusted default for inference.", file=sys.stderr)
     if getattr(args, "dense_trio_reml", False):
         optional_fit["dense_trio_reml"] = True
     if getattr(args, "compressed_working_gram", False):
@@ -519,6 +654,9 @@ def main(argv=None, joint12=False):
             except (ValueError, OSError, OverflowError) as error:
                 p.error(str(error))
     des=load_design(args.design,memory=False)
+    if des.metadata.get("copy_reference") and getattr(args, "duo_trio_denominator", "qr") == "q2":
+        raise ValueError("Use --duo-trio-denominator qr with a recovered-copy design. "
+                         "Linkage can change the response of this score.")
     grm = None
     if joint12 and args.grm is not None:
         from snipar.rdr_reml_grm import load, validate_sibling_source
@@ -527,7 +665,10 @@ def main(argv=None, joint12=False):
         grm = (kin, {key: i for i, key in enumerate(kin_ids)})
     yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates)
     valid=np.isfinite(yy)&np.isfinite(xx).all(axis=1)
-    data,fam=read_edges(args.design,des);trio=read_trios(args.trio_grms,des)
+    stream = joint12 and not (args.materialize_scores or args.origin_resolved or
+                              args.ibd_working_se or args.ibd_working_weights)
+    data,fam=read_edges(args.design,des,stream=stream)
+    trio=read_trios(args.trio_grms,des)
     if getattr(args, "origin_resolved", False):
         data["origin_edges"] = read_origin_edges(args.design, des)
     ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
@@ -617,7 +758,8 @@ def main(argv=None, joint12=False):
                     loo[k].append(row["h2"] if row is not None else None)
                 elif k in reduced:
                     loo[k].append(reduced[k]['h2'])
-                elif k == "joint12_no_raw_tt" and "joint12" in reduced and "trio_trio" not in reduced["joint12"]["weights"]:
+                elif (k == "joint12_no_raw_tt" and "joint12" in reduced
+                      and not {"trio_trio", ADJUSTED_TT}.intersection(reduced["joint12"]["weights"])):
                     # This deletion removed the entire raw TT channel. Its
                     # usual mixed-design estimate already omits that score.
                     loo[k].append(reduced["joint12"]["h2"])

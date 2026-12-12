@@ -17,12 +17,22 @@ from .rdr_power.cli import jackknife_groups
 def grm_main(argv):
     p = argparse.ArgumentParser(
         prog="snipar-rdr reml-grm",
-        description="Build an ID-indexed diploid IBD matrix for family REML.",
+        description="Stream a sparse diploid IBD matrix for marker analysis, optional IBD models or family REML.",
     )
     for k in ("genotyped", "segments", "mask", "hbd", "out"):
         p.add_argument("--" + k, type=Path, required=True)
     p.add_argument("--sibling-design", type=Path, help="use the phased sibling relationships already integrated in this RDR design")
-    p.add_argument("--tmpdir", type=Path)
+    roster = p.add_mutually_exclusive_group()
+    roster.add_argument("--offspring-only", action="store_true", default=None,
+                        help="keep all design offspring, including unphenotyped siblings "
+                             "(default with --sibling-design)")
+    roster.add_argument("--all-genotyped", dest="offspring_only", action="store_false", default=None,
+                        help="include parent-only rows for reml-prepare or reml "
+                             "(default without --sibling-design)")
+    p.add_argument("--grm-buffer-mib", type=int, default=256,
+                   help="stream GRM assembly in row partitions with this many MiB of array workspace "
+                        "(default 256, 0 uses in-memory assembly). SQLite, I/O and later fits are separate.")
+    p.add_argument("--tmpdir", type=Path, help="local scratch for segment sort and optional row partitions")
     build(**vars(p.parse_args(argv)))
 
 
@@ -107,7 +117,7 @@ def run(a):
         if a.prepared is None:
             if a.grm is None or a.pedigree is None:
                 raise ValueError("Supply --grm and --pedigree, or --prepared")
-            K, raw_ids = load(a.grm, a.grm_ids)
+            K, raw_ids = load(a.grm, a.grm_ids, require_parents=True)
             homes = families(a.pedigree, raw_ids)
             target = base / "full"
             meta = prepare(K, raw_ids, homes, data, target)
@@ -207,7 +217,7 @@ def prepare_main(argv):
     a.out.parent.mkdir(parents=True, exist_ok=True)
     if a.out.exists():
         raise FileExistsError(f"Choose an unused design path: {a.out}")
-    K, ids = load(a.grm, a.grm_ids)
+    K, ids = load(a.grm, a.grm_ids, require_parents=True)
     homes = families(a.pedigree, ids)
     data = read_outcome(a.phenotypes, a.trait, a.covariates)
     with tempfile.TemporaryDirectory(dir=a.out.parent) as temp:

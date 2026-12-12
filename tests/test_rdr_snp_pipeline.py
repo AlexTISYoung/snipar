@@ -86,6 +86,18 @@ def test_joint_and_snp_only_from_phased_genotypes(tmp_path):
     np.testing.assert_allclose(float(working["total"]["h2"]),
                                float(rows(tmp_path / "joint.jackknife.tsv")[0]["total"]))
 
+    main([*panel_fit, *traits, *observed_ibd, "--jackknife-groups", "0",
+          "--also-snp-only", "--fitted-component-se", "--fitted-total",
+          "--component-covariance", "phenotype", "--tile-mib", "2", "--fitted-score-weights",
+          "--out", str(tmp_path / "paired")])
+    paired = {r["parameter"]: r for r in rows(tmp_path / "paired.fitted_components.tsv")}
+    assert "conditional_minus_snp_only" in paired
+    assert rows(tmp_path / "paired.fitted_weights.tsv")
+    assert rows(tmp_path / "paired.fitted_correlation.tsv")
+    assert rows(tmp_path / "paired.fitted_covariance.tsv")
+    np.testing.assert_allclose(float(paired["total"]["h2"]), float(working["total"]["h2"]))
+    np.testing.assert_allclose(float(paired["snp_only"]["h2"]),
+                               float(rows(tmp_path / "snp.jackknife.tsv")[0]["snp_sum"]))
     snp = rows(tmp_path / "snp.jackknife.tsv")
     joint = rows(tmp_path / "joint.jackknife.tsv")
     native = json.loads((tmp_path / "reference.qc.json").read_text())

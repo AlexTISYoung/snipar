@@ -15,14 +15,18 @@ from .rdr_power.sibship import SibshipDesign
 from .rdr_power.quadratic import Quadratic
 
 
-def fixed_operator(x, labels, scores, weights, contrast, *, dense_operator=None):
+def fixed_operator(x, labels, scores, weights, contrast, *, dense_operator=None, weighted=None):
     """Materialize the weighted IBD numerator, projected off all fixed effects.
 
     Weights are supplied by the caller. Each score acts on the same roster.
     """
     n = len(x)
     contrast_weight = weights.get("contrast_reml", 0.0)
-    if dense_operator is not None:
+    if weighted is not None:
+        # This already contains the weighted between-family scores and
+        # sibling contrast. Other scores remain sparse plus low rank.
+        out = weighted
+    elif dense_operator is not None:
         # This matrix is owned by the caller and consumed here. No second
         # offspring-by-offspring matrix is needed to assemble the fixed anchor.
         out = dense_operator
@@ -36,6 +40,8 @@ def fixed_operator(x, labels, scores, weights, contrast, *, dense_operator=None)
     for label, score in zip(labels, scores):
         weight = weights.get(label, 0.0)
         if not weight:
+            continue
+        if weighted is not None and score is None and label in BASIC[1:7]:
             continue
         for start in range(0, n, 192):
             stop = min(start + 192, n)
@@ -97,13 +103,41 @@ class SiblingAnchor:
         return anchor, root, values
 
 
+class _RosterView:
+    """Index the verified symmetric diploid CSR without copying either axis.
+
+    Only paired indexing and rectangular row slabs are required downstream.
+    The source has already passed the symmetry check in reml_grm.load.
+    """
+
+    def __init__(self, source, order):
+        self.source = source
+        self.order = order
+        self.shape = (len(order), len(order))
+
+    @property
+    def T(self):
+        return self
+
+    def __getitem__(self, key):
+        i, j = (self.order[v] for v in key)
+        if i.ndim == j.ndim == 2 and i.shape[1] == j.shape[0] == 1:
+            return self.source[i[:, 0]][:, j[0]].toarray()
+        return np.asarray(self.source[i, j]).reshape(np.broadcast_shapes(i.shape, j.shape))
+
+    def matmat(self, rhs):
+        expanded = np.zeros((self.source.shape[0], rhs.shape[1]))
+        expanded[self.order] = rhs
+        return (self.source@expanded)[self.order]
+
+
 class IBDAnchor:
     """Cache immutable genotype data. Rebuild the IBD anchor for each deletion."""
 
     def __init__(self, design_path, grm_path, *, compressed_working_gram=False,
                  anchor="joint12", weights_path=None):
         self.anchor = anchor
-        if anchor not in ("joint12", "sibling", "sibling_one_parent", "sibling_all_between"):
+        if anchor not in ("joint12", "joint12-native", "sibling", "sibling_one_parent", "sibling_all_between"):
             raise ValueError("Unknown IBD anchor")
         needs_weights = anchor in ("sibling_one_parent", "sibling_all_between")
         if needs_weights != (weights_path is not None):
@@ -131,7 +165,7 @@ class IBDAnchor:
             self.sibling = SiblingAnchor(self.weight_manifest["weights"][anchor], edges)
         else:
             self.trios = cli.read_trios(None, design)
-            self.edges, family = cli.read_edges(self.path, design)
+            self.edges, family = cli.read_edges(self.path, design, stream=True)
         block_names = np.asarray(design.block_names)
         self.family = dict(zip(design.ids, family))
         self.blocks = dict(zip(design.ids, block_names[design.blocks]))
@@ -142,28 +176,35 @@ class IBDAnchor:
                     self.blocks.get(person) != block):
                 raise ValueError("IBD and SNP inputs disagree on measured offspring, families or pedigree blocks")
 
-    def for_roster(self, ids, y, x, family):
+    def for_roster(self, ids, y, x, family, *, lazy=False, matrix_free=False):
         """Return diploid IBD, the projected score and the matching IBD-only fit."""
         ids = np.asarray(ids)
         if len(set(ids)) != len(ids) or any(self.family.get(p) != f or p not in self.kin_index
                                              for p, f in zip(ids, family, strict=True)):
             raise ValueError("Invalid or mismatched offspring roster for IBD")
         index = np.asarray([self.kin_index[p] for p in ids])
-        if self.anchor != "joint12":
+        def matrix():
+            if len(index) == self.kin.shape[0] and np.array_equal(index, np.arange(len(index))):
+                return self.kin
+            return _RosterView(self.kin, index) if lazy else self.kin[index][:, index]
+
+        if self.anchor not in ("joint12", "joint12-native"):
             order = np.asarray([self.design_index[p] for p in ids])
             operator, root, values = self.sibling.fit(self.path, ids, order, np.asarray(y), np.asarray(x))
             meta = dict(label=self.anchor, h2=root, components=values, fixed_weights=self.sibling.weights)
             if self.weight_manifest:
                 meta["weights_sha256"] = self.weight_manifest["sha256"]
-            return self.kin[index][:, index], operator, meta
+            return matrix(), operator, meta
         results, details = cli.estimate(
             self.path, self.edges, np.asarray(family), self.trios, ids, np.asarray(y),
             np.asarray(x), [.4, .1, .5], [.4, 0, 0, .6], (self.kin, self.kin_index),
             joint12=True, return_fixed_anchor=True,
+            native_anchor=self.anchor == "joint12-native",
+            matrix_free_anchor=matrix_free,
             **({"compressed_working_gram": True} if self.compressed_working_gram else {}),
         )
         native = results["joint12"]
-        metadata = dict(label="joint12", h2=native["h2"], se=native["working_se"],
+        metadata = dict(label=self.anchor, h2=native["h2"], se=native["working_se"],
                         components=list(details["fixed_weights"]), fixed_weights=details["fixed_weights"],
                         native_weights=native["weights"], strategy=details["joint12_strategy"])
-        return self.kin[index][:, index], details["fixed_anchor"], metadata
+        return matrix(), details["fixed_anchor"], metadata

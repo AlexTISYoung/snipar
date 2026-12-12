@@ -23,6 +23,12 @@ transmissions. The :ref:`workflow figure <family_workflow_figure>` in the guide
 shows how input phase and available relatives determine the route from observed
 genotypes to family GWAS and polygenic scores.
 
+For heritability and genetic correlation from segregation, start with
+:doc:`rdr` to count informative relatives and estimate total heritability
+from IBD. Use :doc:`rdr_snp` to add measured variants, :doc:`rdr_randomized`
+for a fit without storing SNP matrices, or :doc:`rdr_correlations` to
+analyze multiple traits on existing marker matrices.
+
 The :ref:`family LD tutorial <family_ld_tutorial>` estimates direct-effect
 heritability and genetic correlation from existing robust GWAS files, then
 combines two cohorts using their own transmission LD. The
@@ -41,6 +47,8 @@ commands to 22 autosomes for height and BMI.
    rdr
    rdr_working_covariance
    rdr_snp
+   rdr_randomized
+   rdr_correlations
    family_ld
    family_ld_tutorial
    family_ld_biobank

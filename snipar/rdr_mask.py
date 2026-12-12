@@ -13,10 +13,14 @@ and sum(Q B)/sum(Q²), sum(Q C)/sum(Q²), expected to be zero. Here B is the
 midparent-midparent kernel and C is the sum of two offspring-midparent terms,
 both computed from held-out genotyped parents' called IBD. R, B and C are
 call-based comparators, not sequence-level ground truth. Under partial origin
-coverage the first ratio can differ from one even for perfect IBD.
+coverage or changing recovered copies, the first ratio can differ from one
+even for perfect IBD. Inspect both directions of the child-parent product.
+The *_sign_sd columns describe ideal complement symmetry at the family level.
+Use --focal-only to avoid identities caused by complete grids of siblings.
 """
 import argparse
 import hashlib
+import json
 import sqlite3
 import tempfile
 from collections import defaultdict
@@ -25,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from . import rdr_ibd as m
+from .rdr_balance import ComplementMoments
 
 
 def code(name,seed):
@@ -56,6 +61,36 @@ def holdout_families(args,masks,length,origins,qc):
     if not selected:
         raise ValueError("no usable families with two genuinely genotyped parents")
     return selected,nodes,assignments
+
+
+def directed(con, families):
+    """Hold each family pair together for a complement variance calculation."""
+    size = len(families)
+    stats = [ComplementMoments(size) for _ in m.LABELS]
+    # Order is determined before examining the child's sharing. If the two
+    # masks differ, the less observed family supplies the first child.
+    order = [(len(f.known), f.name) for f in families]
+    rows = [[] for _ in stats]
+    def flush(c):
+        if rows[c]:
+            stats[c].update(*zip(*rows[c]))
+            rows[c].clear()
+    query = "SELECT f,g,q,r,par,cp,cp1 FROM xrel ORDER BY f,g,i,j"
+    last = None
+    for a,b,q,r,par,cp,first in con.execute(query):
+        if abs(q) <= 1.e-14:
+            continue
+        second = cp-first
+        if order[a] > order[b]:
+            a,b,first,second = b,a,second,first
+        c = m.COMPONENT[tuple(sorted((families[a].mode,families[b].mode)))]
+        if last != (a,b) and len(rows[c]) >= 32768:
+            flush(c)
+        rows[c].append((a,b,q,r,par,first,second))
+        last = (a,b)
+    for c in range(1,len(stats)):
+        flush(c)
+    return [x.summary() for x in stats]
 
 
 def diagnostics(con,families):
@@ -91,6 +126,7 @@ def diagnostics(con,families):
     for c,*v in con.execute("SELECT c,d,r,p,x FROM cal"):
         dup[c]+=np.outer(v,v)
     rows=[]
+    extra=directed(con, families)
     for c in range(1,len(summary)):
         d=summary[c,0]
         row=dict(component=m.LABELS[c],informative_pairs=int(counts[c]),sum_q2=d,
@@ -107,6 +143,9 @@ def diagnostics(con,families):
                 se=np.sqrt(var*len(nodes)/(len(nodes)-1))/d
             row[lab+"_slope"]=value
             row[lab+"_se"]=se
+        for k,x in extra[c].items():
+            if k not in row:
+                row[k] = np.nan if x is None else x
         rows.append(row)
     return rows
 
@@ -115,6 +154,9 @@ def run(args):
     qc=defaultdict(int)
     mask,length,orig=m.mask_and_origins(args.mask,args.origins)
     families,nodes,roles=holdout_families(args,mask,length,orig,qc)
+    if getattr(args, "copy_reference", False):
+        from .rdr_copies import configure
+        configure(families, args, mask, qc)
     if getattr(args,"focal_only",False):
         selected=[min(f.kids,key=lambda k:code(k,args.seed+1)) for f in families]
     else:
@@ -129,6 +171,8 @@ def run(args):
     p=Path(args.out); p.parent.mkdir(parents=True,exist_ok=True)
     m.write_tsv(Path(str(p)+".calibration.tsv"),rows)
     m.write_tsv(Path(str(p)+".roles.tsv"),roles)
+    if "copy_reference" in qc:
+        Path(str(p)+".copies.json").write_text(json.dumps(qc["copy_reference"], indent=2)+"\n")
     print(f"Audited {len(families)} original complete-parent families and {len(idx)} offspring.")
     return rows,roles
 
@@ -138,6 +182,10 @@ def main(argv=None):
     for key in ("pedigree","genotyped","mask","segments","out"):
         p.add_argument("--"+key,required=True)
     p.add_argument("--origins")
+    p.add_argument("--copy-reference", action="store_true",
+                   help="recover distinct observed copies for three or more genotyped siblings")
+    p.add_argument("--sibling-states", help="cM sibling IBD states for --copy-reference")
+    p.add_argument("--hbd", help="optional HBD tracks to revert to ordinary centering over autozygosity")
     p.add_argument("--tmpdir")
     p.add_argument("--seed",type=int,default=4021)
     p.add_argument("--mode",choices=("mixed","trio","duo","sib"),default="mixed")

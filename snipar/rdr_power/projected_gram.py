@@ -38,6 +38,14 @@ def _raw_gram(views):
 
 def gram_terms(kernels, family, X=None):
     """Evaluate the I/I, I/FF' and FF'/FF' Gram matrices of all projected scores and VP."""
+    f, u = projection(family, X)
+    scores = [*kernels, Quadratic(sparse.eye(len(family), format='csr') / len(family))]
+    raw = unprojected(scores, f)
+    basis = np.column_stack((u, f @ (f.T @ u)))
+    return project_gram(raw, f, u, [_apply(a, basis) for a in scores])
+
+
+def projection(family, X):
     n = len(family)
     f = sparse.csr_matrix((np.ones(n), (np.arange(n), family)), shape=(n, max(family) + 1))
     if X is None:
@@ -49,15 +57,22 @@ def gram_terms(kernels, family, X=None):
         u, s, _ = np.linalg.svd(x, full_matrices=False)
         if len(s):
             u = u[:, s > np.finfo(float).eps * max(x.shape) * s.max()]
-    scores = [*kernels, Quadratic(sparse.eye(n, format='csr') / n)]
+    return f, u
+
+
+def unprojected(scores, f):
     views = [(a.matrix, a.basis, a.correction, a.basis) for a in scores]
     ii = _raw_gram(views)
     views = [((a @ f).tocsr(), u0, h, None if v is None else f.T @ v) for a, u0, h, v in views]
     ij = _raw_gram(views)
     views = [((f.T @ a).tocsr(), None if u0 is None else f.T @ u0, h, v) for a, u0, h, v in views]
     jj = _raw_gram(views)
-    del views
+    return np.stack((ii, ij, jj))
 
+
+def project_gram(raw, f, u, ab):
+    """Apply the same low-rank correction to stored or streamed raw traces."""
+    ii, ij, jj = raw
     # For H=I-UU' and J=FF', HIH = I-UU' and HJH = J+B C B'.
     # Sparse scores act on B only once, including scores with GLS corrections.
     rank = u.shape[1]
@@ -65,14 +80,13 @@ def gram_terms(kernels, family, X=None):
     basis = np.column_stack((u, f @ fu))
     eye = np.eye(rank)
     c = np.block([[fu.T @ fu, -eye], [-eye, np.zeros_like(eye)]])
-    ab = [_apply(a, basis) for a in scores]
     fab = [f.T @ v for v in ab]
     small = [basis.T @ v for v in ab]
     bc = [v @ c for v in ab]
     fbc = [v @ c for v in fab]
     cross = [m[:rank] @ c for m in small]
     cc = [m @ c for m in small]
-    for i in range(len(scores)):
+    for i in range(len(ab)):
         for j in range(i + 1):
             ii[i, j] += (-2 * _inner(ab[i][:, :rank], ab[j][:, :rank])
                          + _inner(small[i][:rank, :rank], small[j][:rank, :rank]))

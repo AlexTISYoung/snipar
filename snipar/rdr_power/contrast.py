@@ -27,6 +27,11 @@ def _rotate(a, qr, tau, side, trans):
 def error_modes(kernel, contrasts, fixed):
     """Project out estimable within-home covariates before diagonalizing IBD."""
     diag = (contrasts @ kernel @ contrasts.T).toarray(order="F")
+    return projected_error_modes(diag, contrasts, fixed)
+
+
+def projected_error_modes(diag, contrasts, fixed):
+    """Diagonalize a precomputed T K T' on the residual contrast space."""
     norms = np.linalg.norm(fixed, axis=0)
     standardized = fixed / np.where(norms > 0, norms, 1)
     u, s, _ = linalg.svd(contrasts @ standardized, full_matrices=False)
@@ -145,6 +150,30 @@ def dense_contrast_traces(operator, scores, combinations=None, *, stripe=192):
     return traces
 
 
+def fit_modes(t, residuals, lam, basis):
+    """REML and Fisher derivative on the residual contrast space."""
+    z = basis.T @ (t @ residuals)
+    fit = _diagonal(lam, z, np.empty((len(z), 0)), False)
+    if not fit["converged"]:
+        raise ValueError("Sibling-contrast REML has no verified interior solution")
+    a, e = fit["theta"]
+    v = a * lam + e
+    weights = 1 / v**2
+    centered = lam - np.average(lam, weights=weights)
+    c = weights * centered / np.dot(weights, centered**2)
+    return fit, c
+
+
+def pilot_slope(lam, fixed_pilot):
+    pilot_a, pilot_e = fixed_pilot
+    pilot_v = pilot_a * lam + pilot_e
+    if np.any(pilot_v <= 0):
+        raise ValueError("Fixed sibling-contrast pilot has nonpositive covariance")
+    precision = 1 / pilot_v**2
+    delta = lam - np.average(lam, weights=precision)
+    return precision * delta / (precision @ delta**2)
+
+
 def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False,
                  fixed_pilot=None, dense_budget_bytes=0):
     """Return additive variance and local cross traces with each old quadratic."""
@@ -156,15 +185,8 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
     if modes is None:
         return None
     lam, basis, rank = modes
-    z = basis.T @ (t @ residuals)
-    fit = _diagonal(lam, z, np.empty((len(z), 0)), False)
-    if not fit["converged"]:
-        raise ValueError("Sibling-contrast REML has no verified interior solution")
+    fit, c = fit_modes(t, residuals, lam, basis)
     a, e = fit["theta"]
-    v = a * lam + e
-    weights = 1 / v**2
-    centered = lam - np.average(lam, weights=weights)
-    c = weights * centered / np.dot(weights, centered**2)
     # Averaged Fisher linearization at the REML solution. The normalization
     # gives c'1=0 and c'lambda=1. The modes annihilate X and home indicators.
     dense_pilots = fixed_pilot is not None and use_dense_pilot_traces(t, basis, scores, combinations)
@@ -196,13 +218,7 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
                   rank=rank, dim=len(c), score_norm=fit["score_norm"])
     if fixed_pilot is not None:
         from .working_ibd import ContrastInfluence
-        pilot_a, pilot_e = fixed_pilot
-        pilot_v = pilot_a * lam + pilot_e
-        if np.any(pilot_v <= 0):
-            raise ValueError("Fixed sibling-contrast pilot has nonpositive covariance")
-        precision = 1 / pilot_v**2
-        delta = lam - np.average(lam, weights=precision)
-        slope = precision * delta / (precision @ delta**2)
+        slope = pilot_slope(lam, fixed_pilot)
         pilot = dict(trace_self=float(slope @ slope), influence=ContrastInfluence(t, basis, slope))
         if dense_pilots:
             operator = dense_contrast_operator(t, basis, slope)

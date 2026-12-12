@@ -317,3 +317,140 @@ def test_disk_backed_reference_and_marker_ledger(tmp_path):
     with pytest.raises(ValueError, match="duplicate input variant"):
         build_snp_grms([duplicate, *blocks], ids, ped, tmp_path / "duplicate")
     assert not list(tmp_path.rglob("*.sqlite"))
+
+
+def test_fixed_reference_and_batched_rare_outer_products(tmp_path):
+    ids,g,hp,side=inputs()
+    ped=pedigree(tmp_path)
+    markers=["a","b","c"]
+    ref=tmp_path/"ref.tsv"
+    ref.write_text("variant_id\tmaf\tld_score\na\t0.012\t1\nb\t0.3\t1\nc\t0.25\t1\n")
+    block=SNPBlock(markers,["1"]*3,[10,20,30],g,hp,side)
+    options=dict(reference_weights=True,maf_ld_file=ref,maf_breaks=(.001,),min_call_rate=.2)
+    out=tmp_path/"fixed"
+    run=build_snp_grms([block],ids,ped,out,**options)
+    assert run["marker_weight_source"]=="reference"
+    assert run["families_by_typed_parents"]==[1,2,1]
+    assert run["bins"][0]["possible_duo_family_loci"]==6
+    p=np.where(g>=0,g,0).sum(axis=1)/(2*(g>=0).sum(axis=1))
+    f=np.array([.012,.3,.25])
+    s=np.sqrt(2*f*(1-f))[:,None]
+    x=np.where(g[:,:6]>=0,g[:,:6]-2*p[:,None],0)/s
+    z=np.array([[-1,1,0,1,0,-.5],[.5,-.5,.5,-.5,-.5,0],[0,0,-.5,.5,0,0]])/s
+    for name,v in [("K",x),("Q",z)]:
+        mat=np.load(out/"maf2_ld_low"/(name+".npy"))
+        np.testing.assert_allclose(mat,v.T@v/3,atol=2.e-6)
+    small=[SNPBlock([name],["1"],[(i+1)*10],g[i:i+1],hp[i:i+1],side[i:i+1])
+           for i,name in enumerate(markers)]
+    run=build_snp_grms(small,ids,ped,tmp_path/"buffered",**options,sparse_updates=True,buffer_mib=1)
+    for name,v in [("K",x),("Q",z)]:
+        mat=np.load(tmp_path/"buffered/maf2_ld_low"/(name+".npy"))
+        np.testing.assert_allclose(mat,v.T@v/3,atol=3.e-6)
+        assert run["bins"][0]["updates"][name]["blas_updates"]<=1
+    with pytest.raises(ValueError,match="--maf-ld"):
+        build_snp_grms([block],ids,ped,tmp_path/"bad",reference_weights=True)
+    ref.write_text(ref.read_text().replace("0.012","0"))
+    with pytest.raises(ValueError,match="Nonpositive"):
+        build_snp_grms([block],ids,ped,tmp_path/"zero",**options)
+
+
+@pytest.mark.parametrize("n",[61,529])
+def test_sparse_update_corrections_and_buffer_wrap(n):
+    """Alt-major and alt-minor alleles, mixed dense rows, fractional and missing dosages."""
+    from snipar.rdr_snp_build import Accumulator
+    rng=np.random.default_rng(448)
+    baseline=rng.uniform(-.35,.35,42).astype(np.float32)
+    v=np.repeat(baseline[:,None], n, axis=1)
+    for i in range(len(v)):
+        ii=rng.choice(n, i%4 if i%2==0 else n//3,replace=False)
+        v[i,ii]+=rng.normal(size=len(ii))
+    buf=Accumulator(n,1,8*n*4,True)
+    assert buf.rows==4
+    cache=np.zeros((n,n),np.float32,order="F")
+    for i in range(0,len(v),9):
+        buf.add("a",cache,v[i:i+9],baseline[i:i+9])
+    stats=buf.finish("a",cache)
+    assert stats["sparse_markers"]==21 and stats["blas_updates"]==6
+    np.testing.assert_allclose(np.tril(cache),np.tril(v.astype(float).T@v),atol=4.e-6)
+
+
+def test_heterozygosity_switch_uses_observed_children_at_prespecified_sites(tmp_path):
+    ids,g,hp,side=inputs()
+    markers=["a","b","c"]
+    # First marker belongs to the unphased contrast even in families with
+    # accurate transmissions, avoiding selection on callability within a SNP.
+    b=SNPBlock(markers,["1"]*3,[1,2,3],g,hp,side,
+               ref=["A","C","G"],alt=["C","T","A"])
+    ref=tmp_path/"ref.tsv"
+    ref.write_text("variant_id\ta1\ta2\ta1_freq\n"
+                   "a\tA\tC\t0.995\nb\tT\tC\t0.4\nc\tA\tG\t0.5\n")
+    out=tmp_path/"contrast"
+    cfg=dict(frequency_file=ref,min_call_rate=.2,duo_het_below=.01,reference_weights=True)
+    manifest=build_snp_grms([b],ids,pedigree(tmp_path),out,**cfg)
+    z=np.array([[-1.,1.,-.5,.5,0.,.495],
+                [.5,-.5,.5,-.5,-.5,.5],[0.,0.,-.5,.5,0.,0.]])
+    # At b, parent pd=2 in the original example. The phased transmission
+    # is 1, giving zero deviation in that singleton.
+    z[1,5]=0.
+    p=np.array([.005,.4,.5])
+    z/=np.sqrt(2*p*(1-p))[:,None]
+    observed=np.load(out/"common"/"Q.npy")
+    np.testing.assert_allclose(observed,z.T@z/3,rtol=2.e-6,atol=2.e-6)
+    stats=manifest["bins"][0]
+    assert stats["heterozygosity"]==dict(markers=1,eligible_heterozygous_parent_loci=2,
+                                           nonzero_heterozygosity_corrections=1)
+    assert stats["supported_duo_family_loci"]==1
+    # Ref/alt reversal changes the sign of every children's deviation at a,
+    # leaving Q unchanged.
+    rev=g.copy()
+    rev[0]=2-rev[0]
+    hp2=hp.copy()
+    hp2[0]=1-hp2[0]
+    c=SNPBlock(markers,["1"]*3,[1,2,3],rev,hp2,side,
+               ref=["C","C","G"],alt=["A","T","A"])
+    build_snp_grms([c],ids,pedigree(tmp_path),tmp_path/"reverse",**cfg)
+    np.testing.assert_allclose(np.load(tmp_path/"reverse/common/Q.npy"),observed,atol=1.e-6)
+
+
+def test_unphased_with_combined_reference_and_arbitrary_other_allele(tmp_path):
+    from snipar.rdr_snp_duo import heterozygosity_adjustment
+    # Full enumeration fixes the other parent's transmission separately in
+    # each comparison. A preassigned external weight may be misspecified.
+    k=np.ones(2,int)
+    for p in (.0001,.25,.5,.8):
+        for a in (0,1):
+            child=np.array([[a,a+1]])
+            h,n=heterozygosity_adjustment(child,np.ones_like(child),[0,1],k,[p])
+            assert n==2
+            assert h.sum()==0.
+            assert np.mean(h*child)==pytest.approx(.25*(1-2*p)*(1-2*a))
+    ids,g,_,_=inputs()
+    ref=tmp_path/"ref.tsv"
+    ref.write_text("variant_id\tmaf\tld_score\ta1\ta2\ta1_freq\n"
+                   "a\t0.005\t1\tC\tA\t0.005\nb\t0.005\t2\tT\tC\t0.005\n")
+    block=SNPBlock(["a","b"],["1"]*2,[1,2],g[:2],ref=["A","C"],alt=["C","T"])
+    opts=dict(maf_ld_file=ref,reference_weights=True,duo_het_below=.01)
+    out=tmp_path/"g"
+    manifest=build_snp_grms([block],ids,pedigree(tmp_path),out,**opts)
+    assert len(manifest["bins"])==2
+    assert all(b["supported_duo_family_loci"]==0 for b in manifest["bins"])
+    # A 0/1 unphased child of a heterozygote is informative.
+    assert np.load(out/"maf1_ld_low"/"Q.npy")[5,5]==pytest.approx(.495**2/(2*.005*.995))
+    # The second marker has a homozygous parent in the singleton duo.
+    assert np.load(out/"maf1_ld_high"/"Q.npy")[5,5]==0.
+
+
+@pytest.mark.parametrize("columns,line,reason",[
+    ("","","a1"),
+    ("\ta1\ta2\ta1_freq","\tC\tG\t0.2","alleles disagree"),
+    ("\ta1\ta2\ta1_freq","\tC\tA\t0.499","maf and a1_freq"),
+    ("\ta1\ta2\ta1_freq","\tA\tA\t0.2","distinct"),
+])
+def test_oriented_frequency_guardrails(tmp_path,columns,line,reason):
+    ids,g,_,_=inputs()
+    ref=tmp_path/"ref"
+    ref.write_text("variant_id\tmaf\tld_score"+columns+"\na\t.2\t4"+line+"\n")
+    block=SNPBlock(["a"],["1"],[1],g[:1],ref=["A"],alt=["C"])
+    with pytest.raises(ValueError,match=reason):
+        build_snp_grms([block],ids,pedigree(tmp_path),tmp_path/"out",
+                       maf_ld_file=ref,duo_het_below=.25)

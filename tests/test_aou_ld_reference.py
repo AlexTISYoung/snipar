@@ -11,6 +11,8 @@ def test_ld_window_and_tile_boundaries():
     class Bed:
         bp_position = np.array([1, 100, 500001, 500002, 1500000])
         chromosome = ["1"] * 5
+        allele_1 = np.array(list("ACGTA"))
+        allele_2 = np.array(list("TACGT"))
         sid = np.array(list("abcde"))
         x = np.random.default_rng(32).integers(0, 3, size=(20, 5)).astype(float)
         def read(self, index, dtype, num_threads):
@@ -22,3 +24,8 @@ def test_ld_window_and_tile_boundaries():
         ids, maf, ld = zip(*reference(bed, tile))
         assert list(ids) == list(bed.sid)
         np.testing.assert_allclose(ld, (r2 * near).sum(axis=1), atol=1e-6)
+        names, f, ld2, a1, a2, freq = zip(*reference(bed, tile, oriented=True))
+        assert names == ids and f == maf and ld2 == ld
+        np.testing.assert_array_equal(a1, bed.allele_1)
+        np.testing.assert_array_equal(a2, bed.allele_2)
+        np.testing.assert_allclose(freq, bed.x.mean(axis=0)/2, atol=1e-7)

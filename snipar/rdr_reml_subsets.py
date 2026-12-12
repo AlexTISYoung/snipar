@@ -66,6 +66,22 @@ def _diagonal(lam, y, x, household):
                                      options={"xatol":1e-13}) for j in minima]
     best = min(fits, key=lambda v:v.fun)
     shape = best.x
+    # Bounded minimization can stop when log likelihood values tie at
+    # machine precision. Refine the same interior solution using its score
+    # so small differences in sparse accumulation order do not move it.
+    def derivative(shape):
+        inv = 1./(1.+shape*t)
+        w = sq*inv
+        return .5*(np.sum(t*inv)-df*np.dot(w,t*inv)/w.sum())
+    loc = minima[next(i for i,v in enumerate(fits) if v is best)]
+    left, right = grid[loc-1], grid[loc+1]
+    if derivative(left) <= 0 <= derivative(right):
+        polished, info = optimize.brentq(derivative,left,right,xtol=1.e-14,full_output=True)
+        loss = objective(polished)
+        if loss <= best.fun + 32*np.finfo(float).eps*max(1.,df,abs(best.fun)):
+            shape = polished
+            best.fun = loss
+            best.nfev += info.function_calls
     scale = np.mean(sq/(1.+shape*t))
     a = scale*shape
     theta = np.array([a,scale-a*center])

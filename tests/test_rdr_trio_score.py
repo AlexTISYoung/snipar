@@ -1,0 +1,70 @@
+"""The extra complete-trio regression must be safe before combining."""
+import numpy as np
+import pytest
+from snipar.rdr_power.trio_score import adjusted_score, blocked_pairs
+
+
+def test_between_exclusions_include_unmeasured_family_members():
+    rows = [(0,0,100,200),(1,1,100,200),(2,2,100,300),(3,3,2,400),
+            (4,4,101,201),(5,5,101,201),(6,6,102,202)]
+    # Direct-line ancestor 0 -> 4 blocks siblings on both ends.
+    pairs = blocked_pairs(rows, {0:{4}})
+    assert set(pairs) == {(0,2),(1,2),(2,3),(0,4),(1,4),(0,5),(1,5)}
+
+
+def sample():
+    rng=np.random.default_rng(123)
+    ids=np.array([f"id_{j}" for j in range(19)])
+    home=np.repeat(np.arange(10),2)[:len(ids)]
+    M=rng.normal(size=(10,48))[home]
+    G=M+rng.normal(size=M.shape)
+    B=M@M.T
+    C=G@M.T+M@G.T
+    R=G@G.T
+    s=rng.permutation(14)
+    trios={k:mat[np.ix_(s,s)] for k,mat in [('R',R),('B',B),('C',C)]}
+    trios.update(ids=ids[s],excluded=[(1,5)],between_excluded=[(0,7),(3,9)])
+    return trios,ids,home
+
+
+@pytest.mark.parametrize("batch",[1,3,128])
+def test_adjusted_kernel_matches_full_design_and_nuisance_projections(batch):
+    trio,ids,fam=sample()
+    keep=np.arange(len(ids))!=11
+    ids,fam=ids[keep],fam[keep]
+    q,report=adjusted_score(trio,ids,fam,8,batch=batch)
+    assert report["used"]
+    pos={v:i for i,v in enumerate(ids)}
+    where=np.array([pos.get(v,-1) for v in trio["ids"]])
+    i,j=np.triu_indices(len(where),1)
+    good=(where[i]>=0)&(where[j]>=0)&(fam[where[i]]!=fam[where[j]])
+    for a,b in [*trio["excluded"],*trio["between_excluded"]]:
+        good&=~((i==a)&(j==b))
+    i,j=i[good],j[good]
+    assert report["pairs"]==len(i)
+    # A direct regression on all four columns, including zero sharing.
+    X=np.stack([trio[k][i,j] for k in ("R","B","C")]+[np.ones(len(i))],axis=1)
+    Z=q.matrix.toarray()+q.basis@q.correction@q.basis.T
+    values=2*Z[where[i],where[j]]
+    np.testing.assert_allclose(values@X,[1,0,0,0],atol=1.e-11)
+    np.testing.assert_allclose(values,np.linalg.pinv(X)[0],atol=1.e-11)
+    Z[where[i],where[j]]=Z[where[j],where[i]]=0.
+    np.testing.assert_allclose(Z,0.,atol=1.e-14)
+    y=np.random.default_rng(1234).normal(size=len(ids))
+    np.testing.assert_allclose(q.values(y),np.linalg.lstsq(X,y[where[i]]*y[where[j]],rcond=None)[0][0],atol=1.e-12)
+    trio["R"]=trio["R"]+3.5*trio["B"]-2*trio["C"]+10
+    other,_=adjusted_score(trio,ids,fam,8,batch=batch)
+    np.testing.assert_allclose(q.values(y),other.values(y),atol=1.e-12)
+
+
+def test_omit_when_two_supports_duplicate_or_design_degenerate():
+    trio,ids,home=sample()
+    for fam,count in [(home,7),(np.arange(len(home)),3),(home,0)]:
+        score,report=adjusted_score(trio,ids,fam,count)
+        assert score is None and report["reason"]
+    trio["R"]=trio["C"]-trio["B"]
+    score,report=adjusted_score(trio,ids,home,9)
+    assert score is None and "no independent" in report["reason"]
+    trio["between_excluded"]=None
+    score,report=adjusted_score(trio,ids,home,9)
+    assert score is None and "legacy" in report["reason"]

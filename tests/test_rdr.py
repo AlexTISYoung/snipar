@@ -15,7 +15,7 @@ def tsv(p,header,rows):
         w=csv.writer(f,delimiter='\t'); w.writerow(header.split()); w.writerows(rows)
 
 
-def check(fixture, nclans=18):
+def check(fixture, nclans=18, *, complete_pairs=False):
     rng=np.random.default_rng(4083)
     ped,geno,origin,phen,seg=[],[],[],[],[]
     blocks=6
@@ -26,7 +26,7 @@ def check(fixture, nclans=18):
         fam_data=[]
         genos={}
         mids=[]
-        for f,(n,pg) in enumerate(((2,0),(1,1),(1,2),(2,1),(1,2),(2,0))):
+        for f,(n,pg) in enumerate(((2,0),(1,1),(1,2),(2,1),(1+int(complete_pairs),2),(2,0))):
             name=f"c{clan}f{f}"; parents=[name+'m',name+'p']
             ids=[name+str(i) for i in range(n)]
             first=np.stack([rng.integers(2,size=blocks),rng.integers(2,size=blocks)+2])

@@ -1,0 +1,90 @@
+"""Controlled traces for the genomic likelihood of sibling contrasts."""
+import numpy as np
+import pytest
+from scipy import sparse
+
+from snipar.rdr_power import contrast, lanczos, stream
+from snipar.rdr_power.quadratic import Quadratic
+
+
+def sample(seed, n=720, covar=True):
+    """One measured pair per family. Sparse and dense paths share entries."""
+    rng = np.random.default_rng(seed)
+    t = contrast.sibling_basis(np.repeat(np.arange(n), 2))
+    x = np.ones((2 * n, 1))
+    if covar:
+        x = np.column_stack((x, rng.normal(size=(2 * n, 2))))
+    a = rng.uniform(0.38, 0.62, size=n)
+    shared = rng.normal(0.0, 0.008, size=n - 1)
+    k = sparse.diags((shared, a, shared), (-1, 0, 1)).tocsr()
+    z = np.linalg.cholesky((0.65 * k + 0.35 * sparse.eye(n)).toarray()) @ rng.normal(size=n)
+    y = t.T @ z
+    i = np.arange(n - 1) * 2
+    j = i + 2
+    c = np.arange(n - 1, dtype=np.int64) % 6 + 1
+    v = rng.normal(size=n - 1) * 0.6 + shared
+    den = np.ones(7)
+    den[1:] = np.arange(1, 7) * 2.0
+    basis = rng.standard_normal((n * 2, 3)) * 0.1
+    other = {0: Quadratic((t.T @ sparse.diags(a - a.mean()) @ t).tocsr(), basis, np.eye(3) * 0.05)}
+    return t, x, y, k, i, j, c, v, den, other
+
+
+def both(seed=5, covar=True):
+    t, x, y, k, i, j, c, v, den, other = sample(seed, covar=covar)
+    n = len(y) // 2
+    channels = [1, 2, 3, 4, 5, 6]
+    available = [0] + channels
+    a = np.zeros((n, n))
+    ct = t.T.tocsr()
+    stream._add_signed(i, j, c, v, ct.indptr, ct.indices, ct.data, a)
+    parts = lanczos.SparseContrasts(t)
+    for flag in channels:
+        use = c == flag
+        for sl in np.array_split(np.flatnonzero(use), 7):
+            parts.add(i[sl], j[sl], v[sl], flag)
+    exact = stream._contrast_result(t, x, y, a, k.toarray(order="F"), other, channels, available, den)
+    results = []
+    for packed, matrix in [(a, k.toarray(order="F")), (parts, k.copy())]:
+        out = lanczos.evaluate(t, x, y, packed, matrix, other, channels, available, den, lanczos.Settings())
+        results.append(out)
+    return exact, results
+
+
+@pytest.mark.parametrize("covar", [True, False])
+def test_projected_solver(covar):
+    exact, results = both(covar=covar)
+    for name in ("a", "e", "traces", "trace_self", "curvature_se"):
+        np.testing.assert_allclose(results[0][name], results[1][name], atol=2.0e-9)
+    for got in results:
+        assert got["rank"] == (2 if covar else 0)
+        assert got["score_norm"] < 1.0e-7
+        assert abs(got["a"] - exact["a"]) < 0.03 * got["curvature_se"]
+        assert abs(got["trace_self"] / exact["trace_self"] - 1) < 0.005
+        np.testing.assert_allclose(got["traces"], exact["traces"], atol=0.008, rtol=0.02)
+
+
+def test_sparse_projection():
+    t, x, y, _, i, j, _, v, _, _ = sample(959, n=147)
+    parts = lanczos.SparseContrasts(t)
+    for ix in np.array_split(np.arange(len(v)), 14):
+        parts.add(i[ix], j[ix], v[ix])
+    k = sparse.csr_matrix((v, (i, j)), shape=(len(y), len(y)))
+    np.testing.assert_allclose(parts.release(0).toarray(), (t @ (k + k.T) @ t.T).toarray(), atol=1.0e-13)
+    assert not parts.release(0).nnz
+
+
+def test_curvature_profile_against_diagonal():
+    from snipar.rdr_reml_subsets import _diagonal
+
+    rng = np.random.default_rng(314)
+    lam = rng.uniform(0.3, 0.7, size=400)
+    y = np.sqrt(0.45 * lam + 0.55) * rng.normal(size=len(lam))
+    v = _diagonal(lam, y, np.empty((len(y), 0)), False)
+    z = lam - lam.mean()
+    t, scale, se, grad = lanczos._profile(
+        np.stack([z, z]), np.stack([y * y, np.ones(len(y))]), (-1.0 / max(z), -1.0 / min(z)), z @ z, len(y)
+    )
+    assert v["converged"]
+    assert grad < 1.0e-6
+    np.testing.assert_allclose([t * scale, se], [v["theta"][0], v["se_a"]], atol=2.0e-8)

@@ -117,3 +117,30 @@ def test_grm_roster_includes_parent_only_samples(tmp_path):
         build(args.genotyped,args.segments,args.mask,args.hbd,tmp_path/"partial.npz",
               sibling_design=args.out)
     assert not (tmp_path/"partial.npz").exists()
+
+def test_offspring_stream_keeps_parents_who_are_also_children(tmp_path):
+    args = inputs(tmp_path)
+    with args.segments.open("a") as f:
+        f.write("u\t0\tv\t0\t1\t0\t3\n")
+    with args.hbd.open("a") as f:
+        f.write("u\t1\t0\t2\n")
+    meta = rdr.build_design(args)
+    common = (args.genotyped, args.segments, args.mask, args.hbd)
+    with pytest.raises(ValueError,match="sibling-design"):
+        build(*common,tmp_path/"no_design.npz",offspring_only=True)
+    full = tmp_path/"full.npz"
+    build(*common,full,sibling_design=args.out,offspring_only=False,grm_buffer_mib=0)
+    old, keys = load(full,require_parents=True)
+    for restrict in (True,False):
+        file = tmp_path/f"stream{restrict}.npz"
+        build(*common,file,sibling_design=args.out,offspring_only=restrict,grm_buffer_mib=1)
+        validate_sibling_source(file,None,meta)
+        k, names = load(file)
+        assert "".join(names) == ("abcde" if restrict else "abcdeuv")
+        ii = [list(keys).index(who) for who in names]
+        assert (k!=old[ii,:][:,ii]).nnz == 0
+    # The provenance check still covers parents who are not in the reduced GRM.
+    args.segments.write_text(args.segments.read_text().replace("v\t0\t1\t0\t3","v\t0\t1\t0\t2"))
+    with pytest.raises(ValueError,match="same haplotype"):
+        build(*common,tmp_path/"reject.npz",sibling_design=args.out,
+              offspring_only=True,grm_buffer_mib=1)

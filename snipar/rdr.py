@@ -17,7 +17,7 @@ import tempfile
 import numpy as np
 
 from . import rdr_ibd as ibd
-from . import rdr_hbd, rdr_trios, rdr_origins
+from . import rdr_hbd, rdr_trios, rdr_origins, rdr_blocks
 
 LABELS = ibd.LABELS
 N = len(LABELS)
@@ -25,7 +25,7 @@ JOINT_LABELS = LABELS + ["within_sum","trio_rdr"]
 SCHEMA = 1
 TOL = 1e-16
 BATCH = 65536
-MISSING = {"", ".", "NA", "N/A", "nan"}
+MISSING = {"", ".", "NA", "N/A", "nan", "NaN"}
 CROSS_SELECT = "SELECT i,j,channel,q,r,edge FROM cross_pairs ORDER BY rowid"
 
 
@@ -59,6 +59,7 @@ def build_design(args):
     if sibling_states and not getattr(args, "hbd", None):
         raise ValueError("--sibling-states requires measured --hbd on the same mask")
     segments_digest = hashlib.sha256() if sibling_states else None
+    cache_contrasts = bool(getattr(args, 'hbd', None))
     qc = defaultdict(int)
     qc["one_parent_origin_fractions"] = []
     mask, length, origins = ibd.mask_and_origins(args.mask, args.origins)
@@ -71,6 +72,9 @@ def build_design(args):
         if resolve:
             origin_maps = maps
     families, nodes = ibd.family_input(args, mask, length, origins, qc, allow_empty=True)
+    if getattr(args, "copy_reference", False):
+        from .rdr_copies import configure
+        configure(families, args, mask, qc)
     roster = _reference(args.pedigree, args.genotyped)
     if not roster:
         raise ValueError("no genotyped child has an observed sibling or biological parent")
@@ -85,9 +89,11 @@ def build_design(args):
             con.execute("PRAGMA temp_store=FILE")
             ibd.ingest_segments(con, args.segments, mask, nodes, qc, digest=segments_digest,
                                 origin_columns=rdr_origins.ORIGIN_COLUMNS if resolve else ())
-            trio_kin=defaultdict(float)
+            trio_kin = rdr_trios.PairStore(con, families)
             sib = ibd.accumulate(con, families, nodes, length, ix, qc, trio_kin=trio_kin,
-                                 within_from_segments=sibling_states is None, origin_maps=origin_maps)
+                                 within_from_segments=sibling_states is None, origin_maps=origin_maps,
+                                 retain_sibling_kinship=cache_contrasts)
+            trio_kin.flush()
             con.commit()
         with tempfile.TemporaryDirectory(dir=out.parent, prefix=".rdr-design-") as stage:
             publish = Path(stage)/"design.sqlite"
@@ -97,19 +103,36 @@ def build_design(args):
                 dest.executemany("INSERT INTO people VALUES(?,?,?,?,?,?,?)",
                                  ((j, who, block, home, mode, block_ix[block],fam_modes.get(home,"none"))
                                   for j,(who,block,home,mode) in enumerate(roster)))
-                dest.execute("CREATE TEMP TABLE homes(f INTEGER PRIMARY KEY,mode INTEGER)")
-                dest.executemany("INSERT INTO homes VALUES(?,?)",
-                                 ((i,ibd.CLASSES.index(f.mode)) for i,f in enumerate(families)))
+                dest.execute("CREATE TEMP TABLE homes(f INTEGER PRIMARY KEY,mode INTEGER,nkids INTEGER)")
+                dest.executemany("INSERT INTO homes VALUES(?,?,?)",
+                                 ((i,ibd.CLASSES.index(f.mode),len(f.kids)) for i,f in enumerate(families)))
                 dest.execute("CREATE TEMP TABLE categories(ma INTEGER,mb INTEGER,channel INTEGER,PRIMARY KEY(ma,mb))")
                 dest.executemany("INSERT INTO categories VALUES(?,?,?)",
                                  ((i,j,ibd.COMPONENT[tuple(sorted((a,b)))]) for i,a in enumerate(ibd.CLASSES)
                                   for j,b in enumerate(ibd.CLASSES)))
-                dest.execute("""CREATE TABLE cross_pairs AS SELECT x.i,x.j,c.channel,x.q,x.r,
+                query = """SELECT x.i,x.j,c.channel,x.q,x.r,
                     MIN(a.block_num,b.block_num)*?+MAX(a.block_num,b.block_num) AS edge
                     FROM raw.xrel AS x JOIN people a ON a.person=x.i JOIN people b ON b.person=x.j
                     JOIN homes f ON f.f=x.f JOIN homes g ON g.f=x.g
                     JOIN categories c ON c.ma=f.mode AND c.mb=g.mode
-                    WHERE ABS(x.q)>? ORDER BY edge,x.i,x.j""", (len(block_names),TOL))
+                    WHERE ABS(x.q)>? ORDER BY edge,x.f,x.g,x.i,x.j"""
+                parameters = (len(block_names), TOL)
+                packed = getattr(args, "pack_pairs", False)
+                if packed:
+                    pair_count = rdr_blocks.save(dest, dest.execute(query, parameters), len(roster))
+                else:
+                    dest.execute("CREATE TABLE cross_pairs AS "+query, parameters)
+                    pair_count = dest.execute("SELECT count(*) FROM cross_pairs").fetchone()[0]
+                qc["cross_order"] = "block_family_pair"
+                if cache_contrasts:
+                    # Complement of cross_pairs among sibships. Include zero-Q
+                    # and excluded family pairs in K only. Neither enters Q.
+                    dest.execute("""CREATE TABLE contrast_extra AS
+                        SELECT x.i,x.j,x.r FROM raw.xrel x
+                        JOIN homes f ON f.f=x.f JOIN homes g ON g.f=x.g
+                        WHERE abs(x.q)<=? AND x.r>0 AND f.nkids>1 AND g.nkids>1""",(TOL,))
+                    qc["contrast_extra_pairs"] = dest.execute("SELECT count(*) FROM contrast_extra").fetchone()[0]
+                    qc["sibling_contrast_cache"] = 1
                 if resolve:
                     rdr_origins.publish(dest, len(block_names), TOL, qc)
                 dest.execute("CREATE TABLE sib_pairs(i INTEGER,j INTEGER,r REAL,ibd2 REAL,coherent INTEGER)")
@@ -123,11 +146,11 @@ def build_design(args):
                     dest.executemany("INSERT INTO sib_pairs VALUES(?,?,?,?,?)",sibling_rows())
                 coverage = qc.pop("one_parent_origin_fractions")
                 qc["one_parent_sibship_split"] = ibd.split_sibship_coverage(families)
-                qc.update(schema=SCHEMA,joint_design_version=1, people=len(roster), blocks=len(block_names),
+                qc.update(schema=rdr_blocks.SCHEMA if packed else SCHEMA,joint_design_version=1, people=len(roster), blocks=len(block_names),
                           nuclear_families=len({row[2] for row in roster}), mask_cm=length,
                           origin_policy=args.origin_policy,
                           mean_duo_origin_coverage=float(np.mean(coverage)) if coverage else None,
-                          cross_pairs=dest.execute("SELECT count(*) FROM cross_pairs").fetchone()[0],
+                          cross_pairs=pair_count,
                           sib_pairs=dest.execute("SELECT count(*) FROM sib_pairs").fetchone()[0])
                 qc["mask_signature"]=rdr_hbd.mask_signature(mask)
                 qc["within_predictor"]="r"
@@ -137,14 +160,18 @@ def build_design(args):
                         row["id"] for row in ibd.records(args.genotyped, ["id"]))
                 if getattr(args,"hbd",None):
                     rdr_hbd.update_siblings(dest,args.segments,args.hbd,mask,length,qc,scratch,sibling_states)
+                original_segments = {}
                 if sibling_states:
                     # Siblings can also occur as parents of children in other trios.
                     members = {s for f in families if len(f.known)==2 for s in (*f.kids,*f.known)}
                     for a,b,r in dest.execute("""SELECT l.id,t.id,s.r FROM sib_pairs s
                               JOIN people l ON s.i=l.person JOIN people t ON s.j=t.person"""):
                         if a in members and b in members:
-                            trio_kin[tuple(sorted((a,b)))] = r
-                rdr_trios.store(dest,families,ix,trio_kin,mask,length,getattr(args,"hbd",None))
+                            pair = tuple(sorted((a,b)))
+                            original_segments[pair] = trio_kin.replace(dest, pair, r)
+                rdr_trios.store(dest,families,ix,trio_kin,mask,length,getattr(args,"hbd",None),
+                                segment_overrides=original_segments)
+                qc["trio_sibling_substitutions"] = len(original_segments)
                 dest.execute("CREATE TABLE metadata(json TEXT)")
                 dest.execute("INSERT INTO metadata VALUES(?)",(json.dumps(dict(qc),allow_nan=False),))
             # Same filesystem. Existing output is never replaced, even in a race.
@@ -170,6 +197,13 @@ class Design:
                 yield self.cross
             return
         with sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro",uri=True) as con:
+            if rdr_blocks.is_packed(self.metadata):
+                nb = len(self.block_names)
+                for i, j, c, q, r in rdr_blocks.blocks(con, self.metadata):
+                    a, b = self.blocks[i], self.blocks[j]
+                    edge = np.minimum(a, b)*nb+np.maximum(a, b)
+                    yield i, j, c, q, r, edge
+                return
             cursor=con.execute(CROSS_SELECT)
             while rows:=cursor.fetchmany(BATCH):
                 yield _columns(rows, (int,int,int,float,float,np.int64))
@@ -184,11 +218,13 @@ def load_design(path, memory=False, strict_siblings=False):
     path = Path(path)
     with sqlite3.connect(path.resolve().as_uri()+"?mode=ro",uri=True) as con:
         mt = json.loads(con.execute("SELECT json FROM metadata").fetchone()[0])
-        if mt.get("schema") != SCHEMA:
+        if mt.get("schema") not in (SCHEMA, rdr_blocks.SCHEMA):
             raise ValueError("unrecognized segregation design schema")
         roster=con.execute("SELECT id,block_num,block FROM people ORDER BY person").fetchall()
         ids,blocks,tags=_columns(roster,(str,int,str))
         bnames=tuple(sorted(set(tags.tolist())))
+        if rdr_blocks.is_packed(mt) and (len(ids) != mt.get('people') or mt.get('cross_order') != rdr_blocks.ORDER):
+            raise ValueError('Invalid roster size or order in packed GRDR design')
         predictor="r_self" if mt.get("within_predictor")=="r_minus_mean_hbd" else "r"
         has_coherent=any(v[1]=="coherent" for v in con.execute("PRAGMA table_info(sib_pairs)"))
         where=" WHERE coherent=1" if strict_siblings and has_coherent else ""
@@ -196,9 +232,12 @@ def load_design(path, memory=False, strict_siblings=False):
         r_plus=np.array([r[0] for r in con.execute(f"SELECT 2*r-{predictor} FROM sib_pairs"+where)])
         trios=rdr_trios.Kernels(con) if mt.get("joint_design_version") else None
         cross=None
-        if memory:
-            cross=_columns(con.execute(CROSS_SELECT).fetchall(),(int,int,int,float,float,np.int64))
-    return Design(path,ids,blocks,bnames,sib,mt,cross,r_plus,trios)
+    design=Design(path,ids,blocks,bnames,sib,mt,cross,r_plus,trios)
+    if memory:
+        parts = list(design.chunks())
+        design.cross = (tuple(np.concatenate(col) for col in zip(*parts)) if parts else
+                        _columns([], (int,int,int,float,float,np.int64)))
+    return design
 
 
 def _edge_totals(node,duplicate,keys,values,nb,rdr_edges=None):
@@ -394,6 +433,8 @@ def fit_arrays(design, y, X=None, *, include_within=True, ibd2=False, denominato
         raise ValueError("--ibd2 uses the classic outbred-pair model; omit it for observed-HBD adjusted regression")
     if denominator not in {"qr","q2"} or min_first_stage_f<0:
         raise ValueError("choose a supported denominator and nonnegative first-stage threshold")
+    if denominator == "q2" and design.metadata.get("copy_reference"):
+        raise ValueError("Use the qr denominator with a recovered-copy design")
     if denominator=="q2" and design.metadata.get("families_using_partial_origin",0):
         raise ValueError("partial-origin designs require --denominator qr")
     y=np.asarray(y,dtype=float)

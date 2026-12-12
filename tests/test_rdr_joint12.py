@@ -130,19 +130,31 @@ def test_mixed_no_raw_trio_score_matches_separate_fit(tmp_path):
     with sqlite3.connect(base) as src, sqlite3.connect(trimmed) as dest:
         src.backup(dest)
         dest.execute("delete from cross_pairs where channel=6")
-    def run(database, name):
+    def run(database, name, *options):
         prefix=tmp_path/name
-        main(["--design",str(database),"--grm",str(grm),"--phenotypes",str(tmp_path/"ph"),
+        main([*options,"--design",str(database),"--grm",str(grm),"--phenotypes",str(tmp_path/"ph"),
               "--trait","y","--covariates","age","--jackknife-groups","3","--out",str(prefix)],joint12=True)
         with prefix.with_suffix(".estimates.tsv").open() as stream:
             fits={r["method"]:r for r in csv.DictReader(stream,delimiter="\t")}
         qc=json.loads(prefix.with_suffix(".qc.json").read_text())
         return fits,qc
     full,qc=run(base,"full")
-    reduced,other=run(trimmed,"reduced")
+    reduced,other=run(trimmed,"reduced","--trio-score","omit")
+    legacy,previous=run(base,"legacy","--trio-score","raw")
+    alternative,alternative_qc=run(trimmed,"still_adjusted")
     w=qc["weights"]
-    assert "trio_trio" in w["joint12"] and "trio_trio" not in w["joint12_no_raw_tt"]
+    assert "trio_trio" not in w["joint12"]
+    # This fixture has no measured sibling pair of complete trios.
+    assert "trio_trio_adjusted" not in w["joint12"]
+    assert "trio_trio" in previous["weights"]["joint12"]
+    assert not {"trio_trio","trio_trio_adjusted"}.intersection(w["joint12_no_raw_tt"])
     assert "contrast_reml" in w["joint12_no_raw_tt"] and "joint12_raw" not in full
+    assert not qc["working_component_diagnostics"]["between_trios"]["used"]
+    assert qc["joint12_strategy"] == "adjusted_rdr_without_extra_trio_score"
+    for field in ["h2","working_se","jackknife_se"]:
+        np.testing.assert_allclose(float(full["joint12"][field]),float(alternative["joint12"][field]),atol=1e-8)
+        np.testing.assert_allclose(float(full["joint12_no_raw_tt"][field]),
+                                   float(legacy["joint12_no_raw_tt"][field]),atol=1e-8)
     for field in ["h2","working_se","jackknife_se","lower_95","upper_95"]:
         np.testing.assert_allclose(float(full["joint12_no_raw_tt"][field]),
                                    float(reduced["joint12"][field]),atol=2e-9,rtol=2e-9)

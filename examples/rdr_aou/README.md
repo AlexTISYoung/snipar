@@ -76,13 +76,15 @@ The wrapper performs the following steps.
 1. Discover indexed phased VCF shards, array scaffold, ancestry and kinship records. Exclude flagged and issue-8 genomes. Use the first qualifying adult program height, age at measurement, recorded sex and ten ancestry PCs. Keep genotyped relatives who lack a measured outcome.
 2. Screen PC-Relate at kinship 0.15 and run KING on candidate families to distinguish full siblings and parent–offspring relationships. Orient parentage using age and sex. Build dependence blocks from kinship connections at 0.10. Inspect the family roster, counts by parental configuration and largest blocks.
 3. Extract the fully called, phased, biallelic SNP scaffold. Call **within-sibship IBD0, IBD1 and IBD2 with phased snipar** for each verified full-sibling pair, including pairs without a typed parent. Give snipar the filtered v9 phase and observed pedigree. Its internal family phaser can use a genotyped parent. Independently, run standalone duoHMM on the same starting VCF using the observed parent–child edges. Run hap-IBD on that corrected VCF for between-family haplotype sharing and within-person homozygosity by descent (HBD). Use the same corrected copy order to label parent of origin for the between-family transmission terms.
-4. Join the chromosomes and build the segregation design and diploid relationship matrix on a common callable map. The design integrates the sibling states in `joined/sibling_states.tsv.gz`. The GRM reads the finalized sibling entries from `design.sqlite`. All three data types (siblings, duos and trios) can then enter the same fit. Supply `CALLABLE_MASK` to restrict the analysis further.
-5. Fit the nine-score diagnostic and the primary 12-component estimator. Read **row `joint12` in `height_joint12.estimates.tsv`**, including `h2` and `interval_se`. The default uses the model-based `working_se` and fits the full roster once. Set `JACKKNIFE_GROUPS` to add grouped SEs and deletion results. Set `INTERVAL_SE=jackknife` to report the grouped interval. The QC JSON records component availability, weights and any deletion fits. The `joint` row is the 11-component predecessor. The `existing` row combines the available sibling and complete-trio moments and working likelihood scores.
+4. Join the chromosomes on a common callable map. The `design --hbd` step writes `design.sqlite`, including the finalized sibling states, self-relatedness and additional diploid entries needed by the sibling contrast. Supply `CALLABLE_MASK` to restrict the analysis further.
+5. Read **row `joint12` in `height_joint12.estimates.tsv`**. Report `h2` and `working_se`. The script fits the complete measured sample once, with zero pedigree deletions. The `existing` row combines the sibling and complete-trio estimators available on that sample. The QC JSON includes the component estimates, weights and working information. The `joint` row omits the sibling-contrast likelihood. The default `--trio-score adjusted` projects between-trio child sharing on a constant, midparent sharing and the symmetric child–midparent term. Check `working_component_diagnostics.between_trios` for the number of eligible pairs or the reason the extra equation was omitted. The raw trio score in the diagnostics need not have a coefficient in `joint12`. Set `RUN_LEGACY_FIT=1` only to reproduce the separate nine-score calculation.
+
+The primary IBD run streams signed observations from a packed SQLite design. Both the main script and the cutoff reruns use `--pack-pairs`. This groups numeric entries for reading, preserves negative and zero-relatedness comparisons and leaves the original double precision intact. Use the same development version of snipar for the downstream commands. Set `PACK_PAIRS=0` if you need the older row-wise SQL format. Stored designs in that format remain readable. No standalone diploid matrix is needed. Use local scratch for the design and inspect `family_plan.json` before starting the chromosome calls. At small cM cutoffs a large fraction of pairs can have nonzero sharing. The sibling contrasts and trio likelihood still require dense arrays. For a later joint WGS fit, the [WGS driver](WGS.md) builds a matched diploid matrix on demand with a bounded assembly buffer.
 
 To inspect genotype inputs before trait fitting, set `RUN_THROUGH=segments` when invoking the wrapper. For an alternative outcome after a complete run, reuse the genotype caches. Supply unique IDs, a numeric outcome and numeric covariates in a tab-separated file. The fit uses all eligible complete cases for the denominator and rebuilds the sibling contrasts for that mask.
 
 ```bash
-snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+snipar-rdr joint12 --design "$out/design.sqlite" \
   --phenotypes /workspace/traits.tsv --trait bmi --covariates age male pc1 pc2 \
   --out "$out/bmi_joint12"
 ```
@@ -105,9 +107,9 @@ python examples/rdr_aou/phenotype_scale.py --design "$out/design.sqlite" \
   --mean-covariates age male "${pcs[@]}" --scale-covariates "${pcs[@]}" \
   --out "$out/height_pc_adjusted.tsv"
 for trait in mean_adjusted mean_sd_adjusted; do
-  snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+  snipar-rdr joint12 --design "$out/design.sqlite" \
     --phenotypes "$out/height_pc_adjusted.tsv" --trait "$trait" \
-    --compressed-working-gram --out "$out/height_$trait"
+    --interval-se working --jackknife-groups 0 --out "$out/height_$trait"
 done
 ```
 
@@ -127,16 +129,13 @@ At a locus, IBD0, IBD1 and IBD2 count how many parental copies the two siblings 
 
 In five sequenced 1000 Genomes families on chromosome 22, mean absolute error in relatedness on intervals validated by parental transmissions was 0.0229 for native phased snipar and 0.0940 for 2 cM hap-IBD with neither parent available. With one parent available it was 0.0081 and 0.0357. With a larger phasing panel and 1 cM hap-IBD, the methods nearly tied on individual IBD states (92.28% and 91.89%), while relatedness error still favored snipar (0.0214 and 0.0546). These are parent-masked, single-chromosome measurements in five families. The Workbench run uses the native caller’s allele-frequency and LD estimates. The external reference calibration explored in the chromosome benchmark is a separate experiment. [Chromosome 22 results and pipeline replay](sibling_chr22_validation.json) · [Quad validation method](https://doi.org/10.1038/s41588-022-01085-0) · [1000 Genomes release](https://doi.org/10.1016/j.cell.2022.08.004)
 
-Use a fresh output directory when switching an existing analysis. Inspect `joined/sibling_qc.json` or the individual `shards/chr*/chr*.sibling_ibd.json` files for the number of pairs, retained SNPs and callable cM on each chromosome. In SQLite `metadata`, `sibling_native_pair_cm` and `sibling_hbd_pair_cm` report how much genetic length came from each source, summed over pairs. Check the common mask before fitting. A genotype-only run (`RUN_THROUGH=segments`) writes all inputs for the two commands below. For the standard height pilot, `run_workbench.sh` runs them automatically.
+Use a fresh output directory when switching an existing analysis. Inspect `joined/sibling_qc.json` or the individual `shards/chr*/chr*.sibling_ibd.json` files for the number of pairs, retained SNPs and callable cM on each chromosome. In SQLite `metadata`, `sibling_native_pair_cm` and `sibling_hbd_pair_cm` report how much genetic length came from each source, summed over pairs. Check the common mask before fitting. A genotype-only run (`RUN_THROUGH=segments`) writes all inputs for the design command below. `run_workbench.sh` runs it automatically for the standard height analysis.
 
 ```bash
 snipar-rdr design --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
   --segments "$out/joined/segments.tsv.gz" --origins "$out/joined/origins.tsv" \
   --mask "$out/joined/mask.tsv" --hbd "$out/joined/hbd.tsv.gz" \
   --sibling-states "$out/joined/sibling_states.tsv.gz" --out "$out/design.sqlite"
-snipar-rdr reml-grm --genotyped "$out/genotyped.tsv" --segments "$out/joined/segments.tsv.gz" \
-  --mask "$out/joined/mask.tsv" --hbd "$out/joined/hbd.tsv.gz" \
-  --sibling-design "$out/design.sqlite" --out "$out/diploid.npz"
 ```
 
 ### Siblings with one genotyped parent
@@ -176,12 +175,13 @@ done
 
 ### Compare covariance weights on the same height sample
 
-The final Workbench step writes the design, observed diploid IBD matrix and phenotype table needed for a matched comparison. In the same shell, set `out` to the completed run directory. Match the covariates, first stage and jackknife grouping used for the original height fit.
+To examine fitted **IBD** weights separately, build one matched diploid matrix and use the complete scores. This is an optional comparison. It can use substantially more memory and showed poorer coverage under some forms of geographic confounding. Preserve the phenotype, covariates and first stage of the primary run.
 
 ```bash
+bash examples/rdr_aou/marker_grm.sh "$out" "$out"
 cov=(age male)
 for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
-snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" --materialize-scores \
   --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
   --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" \
   --jackknife-groups 0 --ibd-working-weights \
@@ -190,7 +190,7 @@ snipar-rdr joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
 
 Compare the `joint12` row in the two estimates files. The new fit uses genome-wide IBD and sibship covariance to weight every available segregation component. Inspect the estimated working covariance, individual weights and numerical diagnostics in the fitted run’s QC JSON. The 95-offspring synthetic Workbench height fixture has only 32 complete trios. Its trio likelihood reaches a covariance boundary, so this optional command reports a convergence failure for that fixture. The matched 9,518-offspring benchmark tests the fit with 1,768 complete trios. [Fitted-weight equations and output fields](../../docs/rdr_working_covariance.rst)
 
-The whole-block jackknife estimates sampling uncertainty conditional on the observed genotype design and the chosen dependence grouping. Check whether a few pedigrees dominate the estimate and whether the grouping captures relevant relatedness. The component covariance, especially its one-home Gaussian working model, can be sensitive to phenotype architecture. For mixed ancestry, report component counts and group sizes alongside the pooled estimate. A pooled slope can change with ancestry-specific additive variance, ascertainment or tract-detection quality.
+For mixed ancestry, report the component counts, ancestry adjustment, largest pedigrees and retained map alongside the pooled estimate. A pooled slope can change with heterogeneity of direct effects, ascertainment or tract detection. The fitted IBD weighting experiment above is distinct from using fitted genomic SEs for WGS components.
 
 Keep participant-level artifacts inside the authorized environment. Staging VCF subsets, sorting haplotype tracts and factoring the sibling-contrast matrix can require substantial local disk and RAM. Measure resource use on a representative subset first. For the exact twelfth component, storage grows quadratically in the number of measured contrasts and factorization time generally grows cubically. Production All of Us accuracy, cohort yields and resource consumption have yet to be measured. [Estimator and output reference](../../docs/rdr.rst)
 
@@ -207,6 +207,6 @@ for cm in 4 3 2; do
 done
 ```
 
-Each run uses the entire 2 cM HBD file, fixed origins, map mask, phased snipar sibling states and all original sharing within any nuclear family, including co-parents. The threshold uses mapped end minus start cM before masking. Each run rebuilds both the design and GRM. Use the same measured roster and phenotype denominator and compare the working SEs of `existing` and `joint12`. Their squared ratio estimates relative information under the working model. The six weights include other family types and sum to no particular fraction of information. Inspect numbers of typed parents, informative families, origin coverage and first stages for each direction. For the phenotype-scale comparison reuse one matched design and GRM. Report the ancestry filters, retained family counts by ancestry, PC source and exact covariates used.
+Each run uses the entire 2 cM HBD file, fixed origins, map mask, phased snipar sibling states and all original sharing within any nuclear family, including co-parents. The threshold uses mapped end minus start cM before masking. Each run stores a new design. Set `BUILD_MARKER_GRM=1` only if a separate diploid matrix is also wanted. Use the same measured roster and phenotype denominator and compare the working SEs of `existing` and `joint12`. Their squared ratio estimates relative information under the working model. The six weights include other family types and sum to no particular fraction of information. Inspect numbers of typed parents, informative families, origin coverage and first stages for each direction. For the phenotype-scale comparison reuse one matched design. Report the ancestry filters, retained family counts by ancestry, PC source and exact covariates used.
 
-The cutoff driver requests zero pedigree deletions. Its primary interval uses the standard sibship working covariance. For a secondary SE on the final pooled fit, add `--ibd-working-se` and inspect its numerical MCSE. The interval in the main estimates file continues to use the standard working SE. The [WGS workflow](WGS.md) uses the full all-ancestry roster and pooled AoU MAF/LD bins for both the one-chromosome pilot and genome-wide primary analysis. Use the same genome-wide bin definitions in both runs.
+The cutoff driver requests zero pedigree deletions. Its primary interval uses the standard sibship working covariance. For a secondary SE on the final pooled fit, build the matched diploid matrix and request `--grm PATH --materialize-scores --ibd-working-se`. Inspect the numerical MCSE. The interval in the main estimates file continues to use the standard working SE. The [WGS workflow](WGS.md) uses the full all-ancestry roster and pooled AoU MAF/LD bins for both the one-chromosome pilot and genome-wide primary analysis. Use the same genome-wide bin definitions in both runs.

@@ -23,7 +23,9 @@ import sqlite3
 import tempfile
 
 import numpy as np
-from scipy.linalg.blas import ssyrk
+from .rdr_snp_build import Accumulator
+from .rdr_snp_qc import TransmissionQC
+from .rdr_snp_duo import align_frequency, heterozygosity_adjustment, oriented_frequency
 
 from snipar.rdr_ibd import Intervals, MISSING, mask_and_origins, records
 
@@ -241,7 +243,8 @@ def _dosages(values):
     return np.where(ok, d, -1).astype(np.int8, copy=False)
 
 
-def _features(dosages, frequencies, roster, typed_copies):
+def _features(dosages, frequencies, roster, typed_copies, weight_freq=None, *,
+              het_frequency=None, het_qc=None, copy_tracks=None, chrom=None, cm=None):
     """Return standardized X/Z marker rows and supported duo-family-locus count."""
     offspring_dosage = dosages[:, roster.child_columns]
     called = offspring_dosage >= 0
@@ -268,11 +271,31 @@ def _features(dosages, frequencies, roster, typed_copies):
             offspring_dosage[:, two_parent_children]
             - 0.5 * (parent0 + parent1)[:, two_parent_family_for_child]
         )
+    # Use a prespecified set of markers for every one-parent family. Choosing
+    # the score after observing a child's phase or genotype can spoil centering.
+    use_het = None
+    if het_frequency is not None:
+        if np.shape(het_frequency) != (len(dosages),):
+            raise ValueError("Expected one external frequency per variant")
+        use_het = np.isfinite(het_frequency)
+        if use_het.any() and len(roster.one_parent_families):
+            parent = dosages[np.ix_(use_het, roster.parent_columns[roster.one_parent_families, 0])]
+            children = offspring_dosage[np.ix_(use_het, roster.one_parent_children)]
+            correction, informative = heterozygosity_adjustment(
+                children, parent, roster.one_parent_starts, roster.one_parent_sizes,
+                np.asarray(het_frequency)[use_het])
+            z[np.ix_(use_het, roster.one_parent_children)] += correction[:, roster.one_parent_family_for_child]
+            if het_qc is not None:
+                het_qc["eligible_heterozygous_parent_loci"] += informative
+                het_qc["nonzero_heterozygosity_corrections"] += int(np.count_nonzero(correction))
     supported = 0
+    usable = None
     if len(roster.one_parent_families) and typed_copies is not None:
         usable = np.logical_and.reduceat(typed_copies >= 0, roster.one_parent_starts, axis=1)
         parent = dosages[:, roster.parent_columns[roster.one_parent_families, 0]]
         usable &= (parent >= 0) & complete[:, roster.one_parent_families]
+        if use_het is not None:
+            usable[use_het] = False
         mean_transmission = (
             np.add.reduceat(typed_copies.astype(np.float32), roster.one_parent_starts, axis=1)
             / roster.one_parent_sizes
@@ -280,8 +303,12 @@ def _features(dosages, frequencies, roster, typed_copies):
         correction = np.where(usable, mean_transmission - 0.5 * parent, 0).astype(np.float32)
         z[:, roster.one_parent_children] += correction[:, roster.one_parent_family_for_child]
         supported = int(usable.sum())
+    if copy_tracks is not None:
+        copy_tracks.adjust(roster, z, offspring_dosage, complete, typed_copies, usable,
+                           use_het, chrom, cm)
     z[~complete[:, roster.family_for_child]] = 0
-    scale = np.sqrt(2 * frequencies * (1 - frequencies)).astype(np.float32)[:, None]
+    w = frequencies if weight_freq is None else weight_freq
+    scale = np.sqrt(2 * w * (1 - w)).astype(np.float32)[:, None]
     return x / scale, z / scale, supported
 
 
@@ -390,34 +417,49 @@ def _normalize_symmetric(values, marker_count, tile_size=512):
     values.flush()
 
 
-def _snp_catalog(connection, bins_file, maf_ld_file, breaks):
+def _snp_catalog(connection, bins_file, maf_ld_file, breaks, frequency_file=None, oriented=False):
     """Index all streamed variant IDs and any reference annotations on disk."""
     connection.execute("PRAGMA cache_size=-8192")  # KiB
     connection.execute("PRAGMA temp_store=FILE")
-    # Entire catalog is temporary and is rebuilt if matrix generation fails.
     connection.execute("PRAGMA journal_mode=OFF")
     connection.execute("CREATE TABLE seen (id TEXT PRIMARY KEY) WITHOUT ROWID")
-    if not bins_file and not maf_ld_file:
+    if not bins_file and not maf_ld_file and not frequency_file:
         return []
-    connection.execute("CREATE TABLE annotation (id TEXT PRIMARY KEY, label TEXT) WITHOUT ROWID")
+    fields = "maf REAL, a1 TEXT, a2 TEXT, a1_freq REAL"
+    connection.execute(
+        f"CREATE TABLE annotation (id TEXT PRIMARY KEY, label TEXT, {fields}) WITHOUT ROWID"
+    )
     try:
         if bins_file:
             data = ((r["variant_id"], r["bin"]) for r in records(bins_file, ["variant_id", "bin"]))
-            connection.executemany("INSERT INTO annotation VALUES (?, ?)", data)
+            connection.executemany("INSERT INTO annotation (id, label) VALUES (?, ?)", data)
+        elif frequency_file:
+            def frequencies():
+                for row in records(frequency_file, ["variant_id", "a1", "a2", "a1_freq"]):
+                    a1, a2, f = oriented_frequency(row)
+                    yield row["variant_id"], "common", min(f, 1-f), a1, a2, f
+
+            connection.executemany("INSERT INTO annotation VALUES (?, ?, ?, ?, ?, ?)", frequencies())
         else:
             edges = _maf_breaks(breaks)
             connection.execute(
-                "CREATE TABLE reference (id TEXT PRIMARY KEY, band INTEGER, ld REAL) WITHOUT ROWID"
+                f"CREATE TABLE reference (id TEXT PRIMARY KEY, band INTEGER, ld REAL, {fields}) WITHOUT ROWID"
             )
+            required = ["variant_id", "maf", "ld_score"]
+            if oriented:
+                required += ["a1", "a2", "a1_freq"]
 
             def reference_rows():
-                for row in records(maf_ld_file, ["variant_id", "maf", "ld_score"]):
+                for row in records(maf_ld_file, required):
                     maf, ld = float(row["maf"]), float(row["ld_score"])
                     if not (0 <= maf <= 0.5 and math.isfinite(ld) and ld >= 0):
                         raise ValueError("invalid MAF/LD reference annotation")
-                    yield row["variant_id"], bisect_right(edges, maf) + 1, ld
+                    alleles = oriented_frequency(row, maf) if oriented else (None, None, None)
+                    yield row["variant_id"], bisect_right(edges, maf) + 1, ld, maf, *alleles
 
-            connection.executemany("INSERT INTO reference VALUES (?, ?, ?)", reference_rows())
+            connection.executemany(
+                "INSERT INTO reference VALUES (?, ?, ?, ?, ?, ?, ?)", reference_rows()
+            )
             connection.execute("CREATE INDEX reference_order ON reference (band, ld)")
             sizes = list(connection.execute("SELECT band, count(*) FROM reference GROUP BY band"))
             for band, size in sizes:
@@ -428,8 +470,8 @@ def _snp_catalog(connection, bins_file, maf_ld_file, breaks):
                 )
                 median = np.mean([row[0] for row in middle])
                 connection.execute(
-                    "INSERT INTO annotation SELECT id, CASE WHEN ld <= ? THEN ? ELSE ? END "
-                    "FROM reference WHERE band=?",
+                    "INSERT INTO annotation SELECT id, CASE WHEN ld <= ? THEN ? ELSE ? END, "
+                    "maf, a1, a2, a1_freq FROM reference WHERE band=?",
                     (median, f"maf{band}_ld_low", f"maf{band}_ld_high", band),
                 )
             connection.execute("DROP TABLE reference")
@@ -440,18 +482,30 @@ def _snp_catalog(connection, bins_file, maf_ld_file, breaks):
     ]
 
 
-def _labels_from_catalog(connection, ids):
+def _labels_from_catalog(connection, ids, with_maf=False, block=None):
     lookup = {}
+    fields = "id, label, maf" if block is None else "id, label, maf, a1, a2, a1_freq"
     # Older SQLite installations allow 999 bound parameters per statement.
     for start in range(0, len(ids), 900):
         chunk = ids[start : start + 900].tolist()
         placeholders = ",".join("?" for _ in chunk)
-        lookup.update(
-            connection.execute(
-                f"SELECT id, label FROM annotation WHERE id IN ({placeholders})", chunk
-            )
-        )
-    return np.asarray([lookup.get(marker, "") for marker in ids])
+        for marker, *v in connection.execute(
+                f"SELECT {fields} FROM annotation WHERE id IN ({placeholders})", chunk):
+            lookup[marker] = v
+    labels = np.asarray([lookup.get(marker, ("", None))[0] for marker in ids])
+    if not with_maf and block is None:
+        return labels
+    maf = np.asarray([lookup.get(marker, ("", None))[1] for marker in ids], dtype=float)
+    if block is None:
+        return labels, maf
+    if np.shape(block.ref) != ids.shape or np.shape(block.alt) != ids.shape:
+        raise ValueError("Unphased duo contrasts require explicit allele labels")
+    ref, alt = np.asarray(block.ref, dtype=str), np.asarray(block.alt, dtype=str)
+    freq = np.full(len(ids), np.nan)
+    for i, marker in enumerate(ids):
+        if marker in lookup:
+            freq[i] = align_frequency(ref[i].upper(), alt[i].upper(), *lookup[marker][2:])
+    return labels, maf, freq
 
 
 def build_snp_grms(
@@ -470,6 +524,17 @@ def build_snp_grms(
     mask=None,
     min_maf=0.05,
     min_call_rate=0.99,
+    reference_weights=False,
+    frequency_file=None,
+    duo_het_below=None,
+    transmission_qc=False,
+    copy_reference=False,
+    sibling_states=None,
+    hbd=None,
+    buffer_mib=0,
+    sparse_updates=False,
+    pilot=None,
+    reopen=None,
 ):
     """Write per-bin K and Q from an iterator of SNPBlock objects.
 
@@ -483,6 +548,17 @@ def build_snp_grms(
     Use bins_file or maf_ld_file to stream large reference annotations to a
     temporary SQLite index. The Python variant_bins mapping is in memory.
     """
+    if copy_reference and (not sibling_states or not mask):
+        raise ValueError("--copy-reference needs --sibling-states and --mask")
+    if not copy_reference and (sibling_states or hbd):
+        raise ValueError("For SNP matrices, --sibling-states and --hbd apply only with --copy-reference")
+    if reference_weights and maf_ld_file is None and frequency_file is None:
+        raise ValueError("--reference-weights requires --maf-ld or --allele-frequencies")
+    if duo_het_below is not None:
+        if not 0 < duo_het_below <= .5:
+            raise ValueError("--duo-het-below must be in (0, 0.5]")
+        if not (maf_ld_file or frequency_file):
+            raise ValueError("--duo-het-below requires --maf-ld or --allele-frequencies with a1, a2 and a1_freq")
     if not 0 <= min_maf <= 0.5 or not 0 <= min_call_rate <= 1:
         raise ValueError("invalid MAF or call rate")
     out = Path(out)
@@ -500,97 +576,174 @@ def build_snp_grms(
                 np.asarray(starts),
                 np.asarray(ends),
             )
+    copy_tracks = None
+    if copy_reference:
+        from .rdr_copies import MarkerReferences
+        copy_tracks = MarkerReferences(roster, sibling_states, intervals, hbd, tmpdir=out.parent)
     origin = OriginCalls(origins) if isinstance(origins, (str, os.PathLike)) else origins
-    if sum(item is not None for item in (variant_bins, bins_file, maf_ld_file)) > 1:
+    if sum(item is not None for item in (variant_bins, bins_file, maf_ld_file, frequency_file)) > 1:
         raise ValueError("supply only one variant bin assignment")
     with tempfile.TemporaryDirectory(dir=out.parent) as td, closing(
         sqlite3.connect(Path(td) / "markers.sqlite")
     ) as catalog:
-        indexed_names = _snp_catalog(catalog, bins_file, maf_ld_file, maf_breaks)
-        if bins_file or maf_ld_file:
+        indexed_names = _snp_catalog(catalog, bins_file, maf_ld_file, maf_breaks,
+                                     frequency_file, duo_het_below is not None)
+        if bins_file or maf_ld_file or frequency_file:
             names = indexed_names
         else:
             names = sorted(set(variant_bins.values())) if variant_bins is not None else ["common"]
         if not names or not all(_valid_name(v) for v in names):
             raise ValueError("invalid SNP-group names")
+        if pilot is not None:
+            if buffer_mib or sparse_updates:
+                raise ValueError("Matrix update options do not apply to direct randomized fits")
+            pilot.start(roster, names)
+        else:
+            accumulator = Accumulator(n, len(names), buffer_mib*1024**2, sparse_updates)
         stage = Path(td) / "cache"
         stage.mkdir()
         mats = {}
         counts = Counter()
         support = Counter()
+        het_support = defaultdict(Counter)
+        check = TransmissionQC(roster) if transmission_qc or duo_het_below is not None else None
         read = 0
         qc = Counter()
-        for b in blocks:
-            d = _dosages(b.dosage)
-            ids = np.asarray(b.variant_ids, dtype=str)
-            chrom = np.asarray(b.chrom, dtype=str)
-            pos = np.asarray(b.pos)
-            m = len(d)
-            if d.shape[1] != len(roster.samples) or any(
-                arr.shape != (m,) for arr in (ids, chrom, pos)
-            ):
-                raise ValueError("marker or sample dimensions disagree")
-            try:
-                catalog.executemany("INSERT INTO seen VALUES (?)", ((v,) for v in ids.tolist()))
-            except sqlite3.IntegrityError as exc:
-                raise ValueError("duplicate input variant IDs") from exc
-            read += m
-            valid = d >= 0
-            nc = valid.sum(axis=1)
-            freq = np.where(valid, d, 0).sum(axis=1) / (2 * np.maximum(nc, 1))
-            keep = (
-                (nc >= min_call_rate * d.shape[1])
-                & (freq > 0)
-                & (freq < 1)
-                & (np.minimum(freq, 1 - freq) >= min_maf)
-            )
-            if bins_file or maf_ld_file:
-                bin_ids = _labels_from_catalog(catalog, ids)
-            elif variant_bins is not None:
-                bin_ids = np.asarray([variant_bins.get(v, "") for v in ids])
-            else:
-                bin_ids = np.repeat("common", m)
-            qc["failed_call_rate_or_maf"] += int((~keep).sum())
-            if mask is not None:
-                coordinates = _cm_positions(b, chrom, pos, coordinate_map)
-                callable_sites = _mask_sites(chrom, coordinates, mask_ranges)
-                qc["outside_mask_after_qc"] += int(np.count_nonzero(keep & ~callable_sites))
-                keep &= callable_sites
-            qc["unassigned_after_qc"] += int(np.count_nonzero(keep & (bin_ids == "")))
-            tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
-            for name in np.unique(bin_ids[keep]):
-                if not name:
-                    continue
-                sel = keep & (bin_ids == name)
-                if name not in mats:
-                    folder = stage / name
-                    folder.mkdir()
-                    mats[name] = [
-                        np.lib.format.open_memmap(
-                            folder / (k + ".npy"),
-                            mode="w+",
-                            dtype=np.float32,
-                            shape=(n, n),
-                            fortran_order=True,
-                        )
-                        for k in ("K", "Q")
-                    ]
-                x, z, contrib = _features(
-                    d[sel], freq[sel].astype(np.float32), roster, None if tc is None else tc[sel]
+        def consume(source, callback=None):
+            # A fitted randomized SE requires a second scan with the same
+            # filtering, transmission coding and binning. Keep the annotation
+            # index open and only count observations during the first scan.
+            nonlocal read
+            second = callback is not None
+            diagnostics = Counter() if second else qc
+            heterozygosity = defaultdict(Counter) if second else het_support
+            for b in source:
+                d = _dosages(b.dosage)
+                ids = np.asarray(b.variant_ids, dtype=str)
+                chrom = np.asarray(b.chrom, dtype=str)
+                pos = np.asarray(b.pos)
+                m = len(d)
+                if d.shape[1] != len(roster.samples) or any(
+                    arr.shape != (m,) for arr in (ids, chrom, pos)
+                ):
+                    raise ValueError("marker or sample dimensions disagree")
+                if not second:
+                    try:
+                        catalog.executemany("INSERT INTO seen VALUES (?)", ((v,) for v in ids.tolist()))
+                    except sqlite3.IntegrityError as exc:
+                        raise ValueError("duplicate input variant IDs") from exc
+                if not second:
+                    read += m
+                valid = d >= 0
+                nc = valid.sum(axis=1)
+                freq = np.where(valid, d, 0).sum(axis=1) / (2 * np.maximum(nc, 1))
+                keep = (
+                    (nc >= min_call_rate * d.shape[1])
+                    & (freq > 0)
+                    & (freq < 1)
+                    & (np.minimum(freq, 1 - freq) >= min_maf)
                 )
-                for v, cache in zip((x, z), mats[name]):
-                    updated = ssyrk(
-                        1.0, np.ascontiguousarray(v).T, beta=1.0, c=cache, lower=1, overwrite_c=1
+                if duo_het_below is not None:
+                    bin_ids, ref_maf, oriented = _labels_from_catalog(catalog, ids, block=b)
+                    use_het = ref_maf < duo_het_below
+                elif reference_weights:
+                    bin_ids, ref_maf = _labels_from_catalog(catalog, ids, with_maf=True)
+                elif bins_file or maf_ld_file or frequency_file:
+                    bin_ids = _labels_from_catalog(catalog, ids)
+                elif variant_bins is not None:
+                    bin_ids = np.asarray([variant_bins.get(v, "") for v in ids])
+                else:
+                    bin_ids = np.repeat("common", m)
+                diagnostics["failed_call_rate_or_maf"] += int((~keep).sum())
+                if mask is not None:
+                    coordinates = _cm_positions(b, chrom, pos, coordinate_map)
+                    callable_sites = _mask_sites(chrom, coordinates, mask_ranges)
+                    diagnostics["outside_mask_after_qc"] += int(np.count_nonzero(keep & ~callable_sites))
+                    keep &= callable_sites
+                diagnostics["unassigned_after_qc"] += int(np.count_nonzero(keep & (bin_ids == "")))
+                tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
+                for name in np.unique(bin_ids[keep]):
+                    if not name:
+                        continue
+                    sel = keep & (bin_ids == name)
+                    if pilot is None and name not in mats:
+                        folder = stage / name
+                        folder.mkdir()
+                        mats[name] = [
+                            np.lib.format.open_memmap(
+                                folder / (k + ".npy"),
+                                mode="w+",
+                                dtype=np.float32,
+                                shape=(n, n),
+                                fortran_order=True,
+                            )
+                            for k in ("K", "Q")
+                        ]
+                    panel = freq[sel].astype(np.float32)
+                    w = ref_maf[sel].astype(np.float32) if reference_weights else panel
+                    if not ((w > 0) & (w < 1)).all():
+                        raise ValueError("Nonpositive allele variance for a passing reference variant")
+                    het_freq = None
+                    if duo_het_below is not None:
+                        het_freq = np.where(use_het[sel], oriented[sel], np.nan)
+                        heterozygosity[name]["markers"] += int(np.count_nonzero(use_het[sel]))
+                    selected = d[sel]
+                    if not second and check is not None:
+                        check.add(selected, chrom[sel], name, nc[sel],
+                                  None if duo_het_below is None else oriented[sel])
+                    x, z, contrib = _features(
+                        selected, panel, roster, None if tc is None else tc[sel], w,
+                        het_frequency=het_freq, het_qc=heterozygosity[name], copy_tracks=copy_tracks,
+                        chrom=chrom[sel], cm=coordinates[sel] if copy_tracks is not None else None,
                     )
-                    if not np.shares_memory(updated, cache):
-                        raise RuntimeError("BLAS accumulator copied unexpectedly")
-                counts[name] += int(sel.sum())
-                support[name] += contrib
+                    del selected
+                    base = (2*(panel > .5).astype(np.float32)-2*panel) / np.sqrt(2*w*(1-w))
+                    if second:
+                        callback(name, x, z, base)
+                        continue
+                    if pilot is not None:
+                        pilot.add(name, x, z, base)
+                    else:
+                        accumulator.add((name, "K"), mats[name][0], x, base)
+                        accumulator.add((name, "Q"), mats[name][1], z)
+                    counts[name] += int(sel.sum())
+                    support[name] += contrib
+        consume(blocks)
+
+        def replay(callback):
+            if reopen is None:
+                raise ValueError("Provide a fresh marker iterator for fitted randomized SEs")
+            before = dict(copy_tracks.qc) if copy_tracks is not None else None
+            consume(reopen(), callback)
+            if before is not None:
+                copy_tracks.qc.update(before)
+
         if any(not counts[name] for name in names):
             raise ValueError("a requested SNP group has no retained variants")
+        if pilot is not None:
+            manifest = dict(
+                format="snipar-randomized-fit-v1", result=pilot.save(stage, replay),
+                bins=[dict(name=name, markers=counts[name], supported_duo_family_loci=support[name],
+                           possible_duo_family_loci=int(len(roster.one_parent_families)*counts[name]),
+                           heterozygosity=dict(het_support[name])) for name in names],
+                samples=len(sample_ids), children=n, variants_read=read,
+                families_by_typed_parents=np.bincount(roster.typed_parent_counts, minlength=3).tolist(),
+                marker_weight_source="reference" if reference_weights else "sample",
+                duo_het_below=duo_het_below, min_maf=min_maf, min_call_rate=min_call_rate,
+                callable_mask_applied=mask is not None, qc=dict(qc),
+            )
+            if copy_tracks is not None:
+                manifest["copy_reference"] = copy_tracks.qc
+            if check is not None:
+                manifest["transmission_qc"] = check.save(stage)
+            (stage/"manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
+            os.rename(stage, out)
+            return manifest
         descriptors = []
         for name in names:
-            for values in mats[name]:
+            updates = {}
+            for key, values in zip(("K", "Q"), mats[name]):
+                updates[key] = accumulator.finish((name, key), values)
                 _normalize_symmetric(values, counts[name])
             descriptors.append(
                 dict(
@@ -599,6 +752,9 @@ def build_snp_grms(
                     Q=f"{name}/Q.npy",
                     markers=counts[name],
                     supported_duo_family_loci=support[name],
+                    possible_duo_family_loci=int(len(roster.one_parent_families)*counts[name]),
+                    heterozygosity=dict(het_support[name]),
+                    updates=updates,
                 )
             )
         for path, value in [
@@ -627,12 +783,22 @@ def build_snp_grms(
             samples=len(sample_ids),
             children=n,
             variants_read=read,
+            families_by_typed_parents=np.bincount(roster.typed_parent_counts, minlength=3).tolist(),
+            marker_weight_source="reference" if reference_weights else "sample",
+            duo_het_below=duo_het_below,
+            marker_buffer_mib=buffer_mib,
+            markers_per_buffer=accumulator.rows,
+            sparse_updates=sparse_updates,
             min_maf=min_maf,
             min_call_rate=min_call_rate,
             callable_mask_applied=mask is not None,
             qc=dict(qc),
             scale="mean per-SNP allele-variance standardized",
         )
+        if copy_tracks is not None:
+            manifest["copy_reference"] = copy_tracks.qc
+        if check is not None:
+            manifest["transmission_qc"] = check.save(stage)
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         os.rename(stage, out)
     return manifest
@@ -932,8 +1098,15 @@ def _read_map(path):
     return result
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, prog="snipar-rdr snp-grm")
+def main(argv=None, *, randomized=False):
+    prog = "snipar-rdr snp-rhe" if randomized else "snipar-rdr snp-grm"
+    description = ("Experimental one-trait fit without SNP GRMs. Reports working sampling SEs and "
+                   "separate numerical SEs. For confirmatory fitted covariance use snp-grm and snp-fit."
+                   if randomized else __doc__)
+    parser = argparse.ArgumentParser(description=description, prog=prog)
+    if randomized:
+        from .rdr_snp_rhe_cli import add_arguments, Pilot
+        add_arguments(parser)
     fmt = parser.add_mutually_exclusive_group(required=True)
     fmt.add_argument("--bfile", help="PLINK BED/BIM/FAM prefix with directly measured hard calls")
     fmt.add_argument(
@@ -971,6 +1144,24 @@ def main(argv=None):
         "--maf-ld",
         help="Reference TSV variant_id, maf, ld_score; splits LD at within-MAF-band median",
     )
+    groups.add_argument(
+        "--allele-frequencies",
+        help="Select a single marker group using an independent TSV with variant_id, a1, a2, a1_freq",
+    )
+    parser.add_argument("--copy-reference", action="store_true",
+                        help="research option to use distinct observed copies on untyped sides of families with three or more genotyped full siblings")
+    parser.add_argument("--sibling-states", help="phased sibling IBD states in cM for --copy-reference")
+    parser.add_argument("--hbd", help="optional HBD track for --copy-reference. Use ordinary sibling means over HBD intervals")
+    parser.add_argument(
+        "--transmission-qc", action="store_true",
+        help="Audit offspring heterozygosity in complete trios by chromosome, bin and call rate. "
+             "Writes aggregate transmission_qc.tsv without changing marker selection",
+    )
+    parser.add_argument(
+        "--duo-het-below", type=float,
+        help="Research option: below this external MAF use the child heterozygosity contrast "
+             "in all one-parent families. Requires a1, a2, a1_freq in the reference",
+    )
     parser.add_argument(
         "--maf-breaks",
         type=float,
@@ -985,24 +1176,43 @@ def main(argv=None):
         help="Direct-panel MAF inclusion threshold; lower explicitly for rare bins",
     )
     parser.add_argument("--min-call-rate", type=float, default=0.99)
-    parser.add_argument("--block-size", type=int, default=256, help="Markers per BLAS update")
+    parser.add_argument("--block-size", type=int, default=256, help="Markers per input batch")
+    if not randomized:
+        parser.add_argument("--buffer-mib", type=int, default=0,
+                            help="Total extra marker batching budget over all bins (MiB, default 0)")
+        parser.add_argument("--sparse-updates", action="store_true",
+                            help="Accumulate sparse allele and transmission vectors by carrier pairs")
+    parser.add_argument("--reference-weights", action="store_true",
+                        help="Use fixed 2p(1-p) weights from --maf-ld or --allele-frequencies")
     parser.add_argument(
-        "--out", required=True, help="New output directory for full K/Q and pedigree metadata"
+        "--out", required=True, help=("New output directory for aggregate results" if randomized else
+                                      "New output directory for full K/Q and pedigree metadata")
     )
     args = parser.parse_args(argv)
     if args.block_size < 1:
         parser.error("--block-size must be positive")
     typed = [r["id"] for r in records(args.genotyped, ["id"])] if args.genotyped else None
-    sample, blocks = (
-        _bfile(args.bfile, args.block_size) if args.bfile else _vcfs(args.vcf, args.block_size)
-    )
-    if args.phase_vcf:
-        if not args.origins:
-            parser.error("--phase-vcf requires --origins")
-        phase_ids, phase = _vcfs(args.phase_vcf, args.block_size)
-        blocks = _attach_phase(blocks, FamilyRoster(sample, args.pedigree, typed), phase_ids, phase)
-    elif args.bfile and args.origins:
-        parser.error("origins on unphased BED require a separate --phase-vcf")
+    def inputs():
+        sample, source = (
+            _bfile(args.bfile, args.block_size) if args.bfile else _vcfs(args.vcf, args.block_size)
+        )
+        if args.phase_vcf:
+            if not args.origins:
+                parser.error("--phase-vcf requires --origins")
+            phase_ids, phase = _vcfs(args.phase_vcf, args.block_size)
+            source = _attach_phase(source, FamilyRoster(sample, args.pedigree, typed), phase_ids, phase)
+        elif args.bfile and args.origins:
+            parser.error("origins on unphased BED require a separate --phase-vcf")
+        return sample, source
+
+    sample, blocks = inputs()
+
+    def reopen():
+        new_sample, fresh = inputs()
+        if not np.array_equal(sample, new_sample):
+            raise ValueError("Sample order changed between marker scans")
+        return fresh
+
     origin = OriginCalls(args.origins) if args.origins else None
     if (args.mask or (origin and origin.unit == "cm")) and not args.map:
         parser.error("cM origin or callable-mask intervals require --map")
@@ -1020,7 +1230,31 @@ def main(argv=None):
         mask=args.mask,
         min_maf=args.min_maf,
         min_call_rate=args.min_call_rate,
+        reference_weights=args.reference_weights,
+        frequency_file=args.allele_frequencies,
+        duo_het_below=args.duo_het_below,
+        transmission_qc=args.transmission_qc,
+        copy_reference=args.copy_reference,
+        sibling_states=args.sibling_states,
+        hbd=args.hbd,
+        buffer_mib=getattr(args, "buffer_mib", 0),
+        sparse_updates=getattr(args, "sparse_updates", False),
+        pilot=Pilot(args) if randomized else None,
+        reopen=reopen,
     )
+    if "transmission_qc" in manifest:
+        report = manifest["transmission_qc"]
+        print(f"Masked-parent check on {report['two_parent_families']} families: "
+              f"{Path(args.out) / report['file']}")
+    if randomized:
+        result = manifest["result"]
+        maximum = result["max_numerical_over_sampling"]
+        print(f"Experimental randomized fit for {result['measured']} offspring. "
+              f"Largest numerical SE is {maximum:.3g} working SEs.")
+        if maximum > .1:
+            print("Integration noise exceeds 0.1 working SE for at least one estimate. "
+                  "Increase --probes and compare an independent seed, or use the exact fit.")
+        return
     print(
         f"Built {len(manifest['bins'])} SNP kernel group(s) for {manifest['children']} offspring."
     )

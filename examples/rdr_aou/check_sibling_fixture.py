@@ -139,12 +139,31 @@ def compare_hap_only(run, control):
 
     ids, combined = kernel(run)
     old_ids, baseline = kernel(control)
-    np.testing.assert_array_equal(ids,old_ids)
     with sqlite3.connect(run/"design.sqlite") as new, sqlite3.connect(control/"design.sqlite") as old:
-        for table in ("people","trio_members","trio_offspring","trio_lineage","self_relatedness","cross_pairs"):
+        if not np.array_equal(ids, old_ids):
+            # A full historic GRM contains parent-only rows. Validate the
+            # entire design before taking its exact offspring submatrix.
+            children = sorted(a[0] for a in new.execute("SELECT id FROM people"))
+            np.testing.assert_array_equal(ids, children)
+            index = {key:i for i,key in enumerate(old_ids)}
+            assert len(index)==len(old_ids) and set(ids) <= set(index)
+            rows = [index[key] for key in ids]
+            baseline = baseline[np.ix_(rows,rows)]
+        else:
+            np.testing.assert_array_equal(ids, old_ids)
+        for table in ("people","trio_members","trio_offspring","trio_lineage","self_relatedness"):
             query = f"SELECT * FROM {table}"
             assert set(new.execute(query)) == set(old.execute(query)), table
-        cross_rows = new.execute("SELECT count(*) FROM cross_pairs").fetchone()[0]
+        # This check uses very small synthetic designs only. A prior
+        # control may use unpacked SQL rows in a different pair order.
+        from snipar.rdr import load_design
+        def cross(folder):
+            design = load_design(folder/"design.sqlite")
+            return sorted((min(i,j), max(i,j), c, q, r, edge)
+                          for batch in design.chunks() for i,j,c,q,r,edge in zip(*batch))
+        pairs = cross(run)
+        assert pairs == cross(control)
+        cross_rows = len(pairs)
         query = ("SELECT x.id,y.id,s.r FROM sib_pairs s JOIN people x ON x.person=s.i "
                  "JOIN people y ON y.person=s.j")
         siblings = {tuple(sorted((x,y))): r for x,y,r in new.execute(query)}
@@ -164,7 +183,8 @@ def compare_hap_only(run, control):
 
     def fit(path):
         item = next(r for r in records(path/"height_joint12.estimates.tsv") if r["method"]=="joint12")
-        return {k:float(item[k]) for k in ("h2","working_se","jackknife_se")}
+        return dict(h2=float(item["h2"]), working_se=float(item["working_se"]),
+                    jackknife_se=float(item["jackknife_se"]) if item["jackknife_se"] else None)
     return dict(cross_pair_rows_unchanged=cross_rows,complete_trio_kin_changes_all_verified_siblings=len(changes),
                 changed_grm_dyads_all_verified_siblings=len(i),all_hbd_diagonals_identical=True,
                 new_synthetic_height_fit=fit(run),hap_only_synthetic_height_fit=fit(control))

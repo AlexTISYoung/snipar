@@ -175,7 +175,9 @@ def fixed_effects(y, x):
 
 
 def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=None,
-             between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None, fitted_se=None):
+             between_only=False, family_block_budget_bytes=0, ibd_anchor_h2=None, fitted_se=None,
+             *, tile_bytes=0, covariance_fit="scores", fitted_total=False, distance_columns=(), also_snp_only=False,
+             variance_columns=(), reweight=False, probe_buffer_mib=2048):
     """Fit a single measured roster. Source SNP matrices are indexed by order.
 
     family, y, x and optional (K_IBD, A_IBD) are in *measured* order. Each bin
@@ -189,6 +191,26 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
         raise ValueError("A converged IBD point requires an IBD score and a finite estimate")
     if family_block_budget_bytes < 0:
         raise ValueError("Family-block memory budget must be nonnegative")
+    if tile_bytes < 0 or (tile_bytes and family_block_budget_bytes):
+        raise ValueError("Specify one nonnegative dense workspace budget")
+    if covariance_fit not in ("scores", "phenotype"):
+        raise ValueError("Unknown component covariance fit")
+    if reweight and (fitted_se is None or covariance_fit != "phenotype"):
+        raise ValueError("Fitted score weights require --fitted-component-se --component-covariance phenotype")
+    if probe_buffer_mib<=0:
+        raise ValueError("--probe-buffer-mib must be positive")
+    if fitted_se is None and (fitted_total or covariance_fit != "scores"):
+        raise ValueError("A fitted total or covariance selection requires --fitted-component-se")
+    if also_snp_only and ibd is None:
+        raise ValueError("--also-snp-only needs both --design and --grm")
+    if variance_columns and family_block_budget_bytes:
+        raise ValueError("Use tile_bytes for a varying residual variance")
+    if tile_bytes or distance_columns or variance_columns or covariance_fit == "phenotype" or probe_buffer_mib != 2048:
+        from . import rdr_snp_stream
+        return rdr_snp_stream.estimate(
+            y, x, family, bins, order, excluded, common_bins, ibd, between_only, ibd_anchor_h2,
+            fitted_se, tile_bytes or 512*1024**2, covariance_fit, fitted_total, distance_columns, also_snp_only,
+            variance_columns, reweight, probe_buffer_mib)
     if fitted_se is None and family_block_budget_bytes and ibd is None and not between_only and len(bins) == 1:
         from .resources import reserve_dense_workspace
         from . import rdr_snp_blocks
@@ -282,11 +304,13 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
               zero_score_directions=[labels[i] for i in np.flatnonzero(~active)],
               numerators=numerators.tolist(), response=response.tolist(), working_gram=gram.tolist(),
               variance_components=dict(zip(names, variances)))
+    if also_snp_only:
+        add_reduced(h, qc, common_bins)
     if fitted_se is not None:
         from .rdr_snp_uncertainty import component_statistics
         rare, probes, seed = fitted_se
         qc["fitted_component_se"] = component_statistics(
-            qc, raw, scratch, layout, rare, common_bins, h, probes, seed)
+            qc, raw, scratch, layout, rare, common_bins, h, probes, seed, total=fitted_total)
     return h, qc
 
 
@@ -339,7 +363,39 @@ def block_statistics(full, deleted):
     return estimates, cov, corr
 
 
-def working_statistics(full, qc, common):
+def reduced_system(qc):
+    """Recover the SNP-only equations on the identical roster without a matrix reread.
+
+    The joint layout starts with the IBD score and IBD covariance kernel.
+    Return the reduced SNP solution and its response to each full score,
+    in the same nonzero-score order used for the joint covariance.
+    """
+    if qc["kernel_names"][0] != "residual_ibd" or qc["score_names"][0] != "ibd_anchor":
+        raise ValueError("A paired SNP-only estimate requires a joint IBD fit")
+    gram = np.asarray(qc["working_gram"])
+    rows = np.flatnonzero(gram.diagonal() > 0)
+    keep = rows != 0
+    selected = rows[keep]
+    solver, _ = solve_gmm(gram[np.ix_(selected, selected)],
+                          np.asarray(qc["response"])[selected, 1:], np.eye(len(selected)))
+    h = solver @ np.asarray(qc["numerators"])[selected] / qc["vp"]
+    padded = np.zeros((len(h), len(rows)))
+    padded[:, keep] = solver
+    return {k[4:]: (h[i], padded[i]) for i,k in enumerate(qc["kernel_names"][1:])
+            if k.startswith("snp:")}
+
+
+def add_reduced(h, qc, common):
+    reduced = reduced_system(qc)
+    for name, (value, _) in reduced.items():
+        h["snp_only:"+name] = value
+    h["snp_only"] = sum(v for v, _ in reduced.values())
+    if common:
+        h["snp_only_common"] = sum(reduced[name][0] for name in common)
+    h["conditional_minus_snp_only"] = h["snp_sum"] - h["snp_only"]
+
+
+def working_statistics(full, qc, common, *, rare=()):
     """Gaussian delta covariance conditional on fitted score kernels and weights."""
     names = list(full)
     kernels, scores = qc["kernel_names"], qc["score_names"]
@@ -356,14 +412,27 @@ def working_statistics(full, qc, common):
         denom[scores.index("sibship")] = RHO
     denom = denom[active] / qc["n"]
     gradients = []
+    reduced = reduced_system(qc) if "snp_only" in full else {}
     for name in names:
+        if name.startswith("snp_only") or name == "conditional_minus_snp_only":
+            if name in ("snp_only_common", "snp_only_rare"):
+                subset = common if name == "snp_only_common" else rare
+            elif name.startswith("snp_only:"):
+                subset = [name.split(":", 1)[1]]
+            else:
+                subset = list(reduced)
+            score = np.sum([reduced[b][1] for b in subset], axis=0)
+            if name == "conditional_minus_snp_only":
+                score = solver[[kernels.index("snp:"+b) for b in subset]].sum(axis=0)-score
+            gradients.append(score-full[name]*denom)
+            continue
         if name in kernels:
             chosen = [name]
         elif name in ("snp_sum", "total"):
             chosen = [k for k in kernels if k.startswith("snp:") or
                       (name == "total" and k == "residual_ibd")]
-        elif name == "common_snp":
-            chosen = ["snp:" + b for b in common]
+        elif name in ("common_snp", "rare_snp"):
+            chosen = ["snp:" + b for b in (common if name == "common_snp" else rare)]
         else:
             # A separately weighted native comparator has a different score operator.
             gradients.append(np.full(len(gram), np.nan))
@@ -386,24 +455,43 @@ def write_table(path, rows):
         writer.writerows(rows)
 
 
-def run(args):
-    root = Path(args.matrices)
-    manifest, ids, families, blocks, bins = load_bundle(root)
-    if bool(args.design) != bool(args.grm):
-        raise ValueError("Joint SNP + IBD needs both --design and --grm")
-    common = list(args.common_bins or [])
-    if len(set(common)) != len(common) or not set(common) <= {b[0] for b in bins}:
-        raise ValueError("--common-bins must contain distinct names in the matrix manifest")
+def write_fitted(stage, components):
+    """Write component, weighted and paired covariance tables for either backend."""
+    write_table(stage/"fitted_components.tsv", components["rows"])
+    if "reweighting" in components:
+        weighted = components["reweighting"]
+        if weighted["rows"]:
+            write_table(stage/"fitted_weights.tsv", weighted["rows"])
+            labels = weighted["parameters"]
+            for key in ("covariance", "correlation"):
+                write_table(stage/("weighted_"+key+".tsv"),
+                            [dict(parameter=name, **dict(zip(labels, row)))
+                             for name, row in zip(labels, weighted[key])])
+            pairs = [model+":"+label for model in ("standard", "weighted") for label in labels]
+            write_table(stage/"paired_weights_covariance.tsv",
+                        [dict(parameter=name, **dict(zip(pairs, row)))
+                         for name, row in zip(pairs, weighted["standard_weighted_covariance"])])
+        else:
+            print("Exactly identified scores. Fitted covariance weighting leaves the estimates unchanged.")
+    parameters = components["parameters"]
+    for label in ("covariance", "correlation"):
+        write_table(stage/("fitted_"+label+".tsv"),
+                    [dict(parameter=name, **dict(zip(parameters, row)))
+                     for name, row in zip(parameters, components[label])])
+
+
+def validated_exclusions(root, manifest, ids, families, blocks, pedigree=None):
+    """Verify matrix pedigree labels and read the excluded nuclear family pairs."""
     ped = root / manifest["pedigree"]
     cols = ["family_id", "child_id", "mother_id", "father_id", "block_id"]
     rows = {r["child_id"]: (r["family_id"], r["block_id"]) for r in rdr_ibd.records(ped, cols)}
     if any(rows.get(i) != (f, b) for i, f, b in zip(ids, families, blocks)):
         raise ValueError("Matrix labels do not match the pedigree in the bundle")
-    if args.pedigree is not None:
+    if pedigree is not None:
         # Parentage controls how Q was constructed; an edited pedigree requires rebuilding Q.
         def pedigree_rows(path):
             return sorted(tuple(r[k] for k in cols) for r in rdr_ibd.records(path, cols))
-        if pedigree_rows(args.pedigree) != pedigree_rows(ped):
+        if pedigree_rows(pedigree) != pedigree_rows(ped):
             raise ValueError("--pedigree differs from the one used to construct the SNP matrices")
     exclusions = [(r["family1"], r["family2"]) for r in
                   rdr_ibd.records(root / manifest["excluded_families"], ("family1", "family2"))]
@@ -412,6 +500,18 @@ def run(args):
             any(a in family_block and b in family_block and family_block[a] != family_block[b]
                 for a, b in exclusions)):
         raise ValueError("Sharing or ancestry dependence splits families across pedigree blocks")
+    return exclusions
+
+
+def run(args):
+    root = Path(args.matrices)
+    manifest, ids, families, blocks, bins = load_bundle(root)
+    if bool(args.design) != bool(args.grm):
+        raise ValueError("Joint SNP + IBD needs both --design and --grm")
+    common = list(args.common_bins or [])
+    if len(set(common)) != len(common) or not set(common) <= {b[0] for b in bins}:
+        raise ValueError("--common-bins must contain distinct names in the matrix manifest")
+    exclusions = validated_exclusions(root, manifest, ids, families, blocks, args.pedigree)
     yy, xx = rdr.phenotypes(SimpleNamespace(ids=ids), args.phenotypes, args.trait, args.covariates)
     measured = np.flatnonzero(np.isfinite(yy) & np.isfinite(xx).all(axis=1))
     if len(measured) == 0:
@@ -419,26 +519,56 @@ def run(args):
     block_budget = getattr(args, "family_block_budget_mib", 0)
     if block_budget < 0:
         raise ValueError("--family-block-budget-mib must be nonnegative")
-    requested = args.jackknife_groups
+    tile_mib = getattr(args, "tile_mib", None)
+    if tile_mib is None:
+        tile_mib = 0 if block_budget else 512
     fitted = getattr(args, "fitted_component_se", False)
+    covariance_fit = getattr(args, "component_covariance", None)
+    if covariance_fit is None:
+        covariance_fit = "phenotype" if fitted and not block_budget else "scores"
+    fitted_total = getattr(args, "fitted_total", False)
+    reweight = getattr(args, "fitted_score_weights", False)
+    probe_buffer = getattr(args, "probe_buffer_mib", 2048)
+    distance_names = getattr(args, "distance_covariates", None) or []
+    if any(k not in args.covariates for k in distance_names) or len(set(distance_names)) != len(distance_names):
+        raise ValueError("--distance-covariates must be distinct columns already listed in --covariates")
+    variance_names = getattr(args, "variance_covariates", None) or []
+    if any(k not in args.covariates for k in variance_names) or len(set(variance_names)) != len(variance_names):
+        raise ValueError("--variance-covariates must be distinct columns already listed in --covariates")
+    if tile_mib < 0 or (block_budget and (tile_mib or distance_names or variance_names or covariance_fit == "phenotype")):
+        raise ValueError("Use one nonnegative workspace budget. Distance or phenotype fits use --tile-mib")
+    paired = getattr(args, "also_snp_only", False)
+    if paired and args.design is None:
+        raise ValueError("--also-snp-only needs both --design and --grm")
+    if fitted_total and args.design is None:
+        raise ValueError("--fitted-total needs both --design and --grm")
+    requested = args.jackknife_groups
+    if reweight and (not fitted or covariance_fit != "phenotype"):
+        raise ValueError("--fitted-score-weights requires --fitted-component-se --component-covariance phenotype")
+    if probe_buffer <= 0 or (probe_buffer != 2048 and (not fitted or block_budget)):
+        raise ValueError("A custom --probe-buffer-mib requires the tiled fitted SE analysis and a positive budget")
     rare = list(getattr(args, "rare_bins", None) or [])
     if requested is None:
-        requested = 0 if fitted else 12
+        requested = 0
     if fitted:
         if requested:
             raise ValueError("--fitted-component-se uses a single fit; set --jackknife-groups 0")
-        if (not rare or not common or len(rare) != len(set(rare)) or set(rare) & set(common)
+        if (len(rare) != len(set(rare)) or set(rare) & set(common)
                 or not set(rare) <= {b[0] for b in bins}):
-            raise ValueError("Provide nonempty, disjoint --rare-bins and --common-bins from the manifest")
+            raise ValueError("Provide distinct, disjoint --rare-bins and --common-bins from the manifest")
         if args.component_se_probes < 16 or args.component_se_seed < 0:
             raise ValueError("Specify at least 16 component SE probes and a nonnegative seed")
-    elif rare:
-        raise ValueError("--rare-bins requires --fitted-component-se")
+    elif rare or fitted_total or covariance_fit != "scores":
+        raise ValueError("Selecting fitted SE options requires --fitted-component-se")
     if requested != 0 and (requested < 3 or requested > len(set(blocks[measured]))):
         raise ValueError("--jackknife-groups must be zero or between 3 and the number of measured pedigree blocks")
     groups = jackknife_groups(blocks[measured], requested) if requested else np.array([], dtype=int)
     provider = None
-    anchor_name = getattr(args, "ibd_anchor", "joint12")
+    # Carry the trait-specific pooled IBD equation into a univariate joint fit.
+    # The two-trait estimator explicitly constructs a fixed operator instead.
+    anchor_name = getattr(args, "ibd_anchor", None)
+    if anchor_name is None:
+        anchor_name = "joint12-native" if args.design is not None else "joint12"
     weights_path = getattr(args, "ibd_anchor_weights", None)
     if args.design is None and (anchor_name != "joint12" or weights_path is not None):
         raise ValueError("Choosing an IBD anchor requires --design and --grm")
@@ -456,11 +586,24 @@ def run(args):
         ibd = native = None
         try:
             if provider is not None:
-                k_ibd, anchor, native = provider.for_roster(ids[take], yy[take], xx[take], families[take])
+                k_ibd, anchor, native = provider.for_roster(ids[take], yy[take], xx[take], families[take], lazy=True)
                 ibd = (k_ibd, anchor)
             with tempfile.TemporaryDirectory(dir=args.work_dir, prefix="snipar-snp-fit-") as temp:
                 options = {"family_block_budget_bytes": block_budget * 1024**2} if block_budget else {}
+                if paired:
+                    options["also_snp_only"] = True
+                if tile_mib:
+                    options["tile_bytes"] = tile_mib * 1024**2
+                if variance_names:
+                    options["variance_columns"] = tuple(args.covariates.index(k) for k in variance_names)
+                if distance_names:
+                    options["distance_columns"] = tuple(args.covariates.index(k) for k in distance_names)
                 if fitted:
+                    options.update(covariance_fit=covariance_fit, fitted_total=fitted_total)
+                    if reweight:
+                        options["reweight"] = True
+                    if probe_buffer != 2048:
+                        options["probe_buffer_mib"] = probe_buffer
                     options["fitted_se"] = (rare, args.component_se_probes, args.component_se_seed)
                 if native is not None and anchor_name != "joint12":
                     options["ibd_anchor_h2"] = native["h2"]
@@ -470,7 +613,7 @@ def run(args):
         except (ValueError, ArithmeticError) as exc:
             raise ValueError(f"{label} fit: {exc}") from exc
         if native is not None:
-            reference = "ibd_grdr" if anchor_name == "joint12" else "ibd_anchor_only"
+            reference = "ibd_grdr" if anchor_name in ("joint12","joint12-native") else "ibd_anchor_only"
             h[reference] = float(native["h2"])
             h["total_minus_" + reference] = h["total"] - h[reference]
             h[reference + "_unit_scale"] = h[reference] * qc["scales"]["residual_ibd"]
@@ -487,6 +630,8 @@ def run(args):
     diagnostics = dict(trait=args.trait, covariates=args.covariates, common_bins=common,
                        se_method="pedigree_jackknife" if requested else "gaussian_working",
                        between_only=args.between_only, working_sibship_correlation=RHO,
+                       distance_covariates=distance_names, variance_covariates=variance_names,
+                       fitted_component_se=fitted,
                        jackknife_groups=requested, jackknife_group_sizes=np.bincount(groups).tolist(),
                        roster_n=len(ids), complete_n=len(measured),
                        fits=qc_rows)
@@ -497,7 +642,8 @@ def run(args):
         stage = Path(staging)
         write_table(stage/"estimates.tsv", estimates)
         if fitted:
-            write_table(stage/"fitted_components.tsv", qc_rows[0]["fitted_component_se"]["rows"])
+            components = qc_rows[0]["fitted_component_se"]
+            write_fitted(stage, components)
         write_table(stage/"jackknife.tsv", [dict(replicate=q["replicate"], n=q["n"], vp=q["vp"], **h)
                                             for q, h in zip(qc_rows, fit_rows)])
         for label, mat in (("covariance", cov), ("correlation", corr)):
@@ -518,16 +664,36 @@ def add_arguments(parser):
     parser.add_argument("--common-bins", nargs="+", help="Named bins to sum for common-SNP heritability")
     parser.add_argument("--design", type=Path, help="Native snipar-rdr design for joint SNP + IBD")
     parser.add_argument("--grm", type=Path, help="Native reml-grm IBD archive matching --design")
-    parser.add_argument("--jackknife-groups", type=int, help="Default 12, or zero with --fitted-component-se")
+    parser.add_argument("--jackknife-groups", type=int, help="Optional pedigree deletion groups. Default 0 (one fit)")
     parser.add_argument("--fitted-component-se", action="store_true",
-                        help="Single-fit Gaussian intervals for rare and common tagged fractions")
+                        help="Single-fit Gaussian intervals for SNP bin sums (all SNPs if no bins specified)")
+    parser.add_argument("--also-snp-only", action="store_true",
+                        help="Recover paired SNP-only estimates on the joint roster without refitting matrices")
+    parser.add_argument("--fitted-total", action="store_true",
+                        help="Also calculate fitted-covariance uncertainty for the joint SNP + IBD total")
+    parser.add_argument("--fitted-score-weights", action="store_true",
+                        help="Add a fitted-covariance weighting sensitivity analysis. "
+                             "Requires --fitted-component-se --component-covariance phenotype")
+    parser.add_argument("--probe-buffer-mib", type=int, default=2048,
+                        help="Workspace target for trace probe batches in MiB (separate from --tile-mib)")
+    parser.add_argument("--component-covariance", choices=("scores", "phenotype"),
+                        help="Estimate the SE model from whitened scores or projected phenotype products (default)")
+    parser.add_argument("--tile-mib", type=int,
+                        help="Use family-aligned SNP matrix rows (default 512 MiB), avoiding dense score files. "
+                             "Budget covers row tiles only, excluding probes and native IBD fitting")
+    parser.add_argument("--variance-covariates", nargs="+",
+                        help="Fit a residual variance linear in these family-constant columns of --covariates. Use one fewer indicator than groups.")
+    parser.add_argument("--distance-covariates", nargs="+",
+                        help="Family-constant columns of --covariates to remove from sibling SNP distances")
     parser.add_argument("--rare-bins", nargs="+", help="Bins summed for the fitted rare-SNP interval")
     parser.add_argument("--component-se-probes", type=int, default=256,
                         help="Rademacher trace probes for rosters over 128 offspring (default 256)")
     parser.add_argument("--component-se-seed", type=int, default=87131)
     parser.add_argument("--between-only", action="store_true", help="Omit within-sibship SNP scores")
-    parser.add_argument("--ibd-anchor", choices=("joint12", "sibling", "sibling_one_parent", "sibling_all_between"),
-                        default="joint12", help="IBD score used in a joint SNP and segment-IBD fit")
+    parser.add_argument("--ibd-anchor", choices=("joint12", "joint12-native", "sibling",
+                                               "sibling_one_parent", "sibling_all_between"),
+                        help="IBD equation for a joint fit. The default joint12-native uses the "
+                        "trait's pooled weights and fitted sibling contrast. Use joint12 for the fixed pilot")
     parser.add_argument("--ibd-anchor-weights", type=Path,
                         help="Frozen HE/REML comparison weights (observed QR first stage)")
     parser.add_argument("--compressed-working-gram", action="store_true",
@@ -543,7 +709,13 @@ def main(argv=None):
     add_arguments(parser)
     args = parser.parse_args(argv)
     try:
-        run(args)
+        _, diagnostics = run(args)
+        print(f"Analyzed {diagnostics['complete_n']} participants. Estimates in {args.out}.estimates.tsv")
+        if diagnostics["fitted_component_se"]:
+            print(f"Fitted genomic SEs in {args.out}.fitted_components.tsv")
+        elif diagnostics["se_method"] == "gaussian_working":
+            flags = "--fitted-component-se" + (" --fitted-total" if args.design else "")
+            print(f"SEs use a working sibling correlation of {RHO}. For genomic SEs use {flags}.")
     except (ArithmeticError, ValueError, FileNotFoundError) as exc:
         parser.exit(2, str(exc)+"\n")
 

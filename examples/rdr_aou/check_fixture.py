@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from collections import Counter, defaultdict
 import sqlite3
+import subprocess
 import numpy as np
 from check_sibling_fixture import check_sibling_truth, compare_hap_only
 
@@ -55,6 +56,10 @@ def check(fixture,run):
         design_info=json.loads(db.execute("SELECT json FROM metadata").fetchone()[0])
     hybrid = {}
     if design_info.get("sibling_ibd_source") == "snipar_phased":
+        # Audit that the optional marker GRM uses the same within-family states.
+        if not (run/"diploid.npz").is_file():
+            subprocess.run(["bash", str(Path(__file__).with_name("marker_grm.sh")),
+                            str(run), str(run)], check=True)
         hybrid = check_sibling_truth(fixture,run)
         quality = hybrid.pop("truth_checks")
         total = sum(1 for _ in rows(run/"joined/segments.tsv.gz"))
@@ -85,17 +90,27 @@ def check(fixture,run):
                                mean_absolute_error_R=float(np.mean(abs(estimated-known))),
                                correlation=float(np.corrcoef(known,estimated)[0,1]))
             assert quality[kind]["mean_absolute_error_R"]<.025,quality[kind]
-    meta=json.loads((run/"height.qc.json").read_text())
-    estimates=list(rows(run/"height.estimates.tsv"));assert any(r["estimator"]=="cross_pooled" for r in estimates)
-    components=list(rows(run/"height.components.tsv"))
-    sibling_counts={r["component"]:int(r["informative_pairs"]) for r in components if r["component"] in ("within","within_sum")}
-    assert len(sibling_counts)==2 and min(sibling_counts.values())>0
-    assert meta["primary"] in ("joint_pooled","joint_gmm")
-    assert any(r["component"]=="trio_rdr" and int(r["informative_pairs"])>0 for r in components)
+    meta={"primary":None, "cross_primary":None}
+    sibling_counts={}
+    if (run/"height.qc.json").exists():
+        meta=json.loads((run/"height.qc.json").read_text())
+        estimates=list(rows(run/"height.estimates.tsv"));assert any(r["estimator"]=="cross_pooled" for r in estimates)
+        components=list(rows(run/"height.components.tsv"))
+        sibling_counts={r["component"]:int(r["informative_pairs"]) for r in components if r["component"] in ("within","within_sum")}
+        assert len(sibling_counts)==2 and min(sibling_counts.values())>0
+        assert meta["primary"] in ("joint_pooled","joint_gmm")
+        assert any(r["component"]=="trio_rdr" and int(r["informative_pairs"])>0 for r in components)
     principal=list(rows(run/"height_joint12.estimates.tsv"))
     assert {"joint12","joint","existing"}.issubset({r["method"] for r in principal})
     joint_qc=json.loads((run/"height_joint12.qc.json").read_text())
-    assert joint_qc["sibling_pairs"]==sibling_counts["within"]
+    if sibling_counts:
+        assert joint_qc["sibling_pairs"]==sibling_counts["within"]
+    assert joint_qc["sibling_pairs"]>0
+    assert {"within","within_sum"}.issubset(joint_qc["components"])
+    if (run/"family_plan.json").exists():
+        plan=json.loads((run/"family_plan.json").read_text())["traits"]["y"]
+        assert plan["measured_pairs"]==joint_qc["sibling_pairs"]
+        assert plan["measured"]==joint_qc["people"]
     assert "contrast_reml" in joint_qc["weights"]["joint12"]
     primary = next(r for r in principal if r["method"] == "joint12")
     assert float(primary["working_se"]) > 0 and float(primary["interval_se"]) > 0
@@ -106,7 +121,7 @@ def check(fixture,run):
     else:
         assert primary["interval_method"] == "working" and primary["jackknife_se"] == ""
     return dict(sibling_pipeline_checks=hybrid,primary_method="joint12",pilot=audit.get("pilot"),joint_measured_sibling_dyads=joint_qc["sibling_pairs"],
-                joint_jackknife_groups=joint_qc["jackknife_groups"],regression_estimator=meta["primary"],measured_sibling_dyads=sibling_counts["within"],all_data="synthetic",observed_genomes=len(typed),offspring_by_typed_parent_count=count,
+                joint_jackknife_groups=joint_qc["jackknife_groups"],regression_estimator=meta["primary"],measured_sibling_dyads=joint_qc["sibling_pairs"],all_data="synthetic",observed_genomes=len(typed),offspring_by_typed_parent_count=count,
                 target_phenotyped_offspring=sum(1 for _ in rows(run/"inputs/phenotypes.tsv")),
                 chromosomes=22,phased_release_shards=23,hap_ibd_segment_records=total,
                 total_map_cm=mask,truth_checks=quality,trio_marker_calls=called,

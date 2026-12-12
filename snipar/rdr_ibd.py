@@ -133,6 +133,7 @@ class Family:
         self.mode = CLASSES[len(self.known)]
         self.members = frozenset(kids) | frozenset(parents)
         self.origins = origins
+        self.copy_reference = {}
 
     def coverage_parts(self,chrom,lo,hi):
         prev=lo
@@ -141,6 +142,19 @@ class Family:
             yield l,u,True
             prev=u
         if prev<hi: yield prev,hi,False
+
+    def untyped_parts(self, k, raw, chrom, lo, hi):
+        """The same reference is subtracted for every child on this side."""
+        default = 1. / len(self.kids)
+        track = self.copy_reference.get(chrom)
+        if track is not None:
+            for a, b, weights in track.clips(lo, hi):
+                if a > lo:
+                    yield lo, a, raw-default, raw
+                yield a, b, raw-weights[k], raw
+                lo = b
+        if lo < hi:
+            yield lo, hi, raw-default, raw
 
     def coeff(self, person, side, chrom, lo, hi):
         """Weights of a single observed haplotype in each focal child's Z and G.
@@ -167,16 +181,17 @@ class Family:
         if len(self.known)==2:
             yield lo,hi,raw,raw
         elif not self.known:
-            yield lo,hi,raw-1/n,raw
+            yield from self.untyped_parts(k, raw, chrom, lo, hi)
         else:
             for l,u,ok in self.coverage_parts(chrom,lo,hi):
                 if ok:
                     for a,b,h in self.origins[person,self.known[0],chrom].clips(l,u):
-                        # Only the untyped side gets a sibship-mean subtraction.
-                        deviation = raw if side == h else raw - 1 / n
-                        yield a,b,deviation,raw
+                        if side == h:
+                            yield a, b, raw, raw
+                        else:
+                            yield from self.untyped_parts(k, raw, chrom, a, b)
                 else:
-                    yield l,u,raw-1/n,raw
+                    yield from self.untyped_parts(k, raw, chrom, l, u)
 
 
 
@@ -275,7 +290,7 @@ def ingest_segments(con, path, masks, nodes, qc, calibration=False, digest=None,
             buffer.clear()
     con.executemany("INSERT INTO segments VALUES (?,?,?,?,?,?,?)",buffer)
     con.execute("CREATE INDEX seg_idx ON segments(p,t,c,h,k,a,b)")
-    extra=",par REAL,cp REAL" if calibration else ""
+    extra=",par REAL,cp REAL,cp1 REAL" if calibration else ""
     extra += "".join(","+key+" REAL" for key in origin_columns)
     con.execute("CREATE TABLE xrel(f INTEGER,g INTEGER,i INTEGER,j INTEGER,q REAL,r REAL"+extra+
                 ",PRIMARY KEY(f,g,i,j)) WITHOUT ROWID")
@@ -316,13 +331,17 @@ def diploid_interval_sums(events,genome):
     return np.array([count,ibd2]),valid
 
 
-def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None,within_from_segments=True,origin_maps=None):
+def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None,within_from_segments=True,origin_maps=None,retain_sibling_kinship=False):
     buffer={}
     sib=defaultdict(lambda:np.zeros(2))
     invalid=set()
     trio_members={k for f in families if len(f.known)==2 for k in (*f.kids,*f.known)}
-    nbase=4 if calibration else 2
-    cols=["q","r","par","cp"][:nbase]
+    # Offspring transmissions exclude some pairs (e.g. overlapping families).
+    # Their raw sharing is still required by the sibling-contrast covariance.
+    child_home = ({kid: i for i, f in enumerate(families) if len(f.kids) > 1
+                   for kid in f.kids if kid in elig} if retain_sibling_kinship else {})
+    nbase=5 if calibration else 2
+    cols=["q","r","par","cp","cp1"][:nbase]
     if origin_maps is not None:
         from .rdr_origins import ORIGIN_COLUMNS, score_parts
         cols.extend(ORIGIN_COLUMNS)
@@ -354,9 +373,15 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
                 reverse = (len(A.known), A.name) > (len(B.known), B.name) if origin_maps is not None else False
                 routes.append((a,b,A,B,reverse))
         in_trios=trio_kin is not None and person in trio_members and other in trio_members
+        extra = None
+        if person in child_home and other in child_home:
+            a, b = child_home[person], child_home[other]
+            if a != b and not any(p == a and t == b for p, t, *_ in routes):
+                i, j = elig[person], elig[other]
+                extra = (a,b,i,j) if a < b else (b,a,j,i)
         trio_length=0.
         for _,h,_,k,_,lo,hi in local:
-            if in_trios:
+            if in_trios or extra is not None:
                 trio_length+=hi-lo
             qc["unique_masked_hap_segments"]+=1
             if siblings:
@@ -381,12 +406,18 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
                                 val[0]+=q; val[1]+=r
                                 if calibration:
                                     val[2]+=par; val[3]+=cp
+                                    val[4]+=(ra[i]*mb if a<b else ma*rb[j])*scale
                                 if origin_maps is not None and q:
                                     for channel,fraction in parts:
                                         val[nbase+channel] += q*fraction
             if len(buffer)>50000: flush()
+        if extra is not None:
+            buffer.setdefault(extra,[0.]*nval)[1] += trio_length/(2*genome)
         if in_trios:
-            trio_kin[person,other]+=trio_length/(2*genome)
+            if hasattr(trio_kin, "add"):
+                trio_kin.add(person, other, trio_length/(2*genome))
+            else:
+                trio_kin[person,other]+=trio_length/(2*genome)
         if events:
             value,ok=diploid_interval_sums(events,genome)
             sib[person,other]+=value

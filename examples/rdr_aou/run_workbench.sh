@@ -26,6 +26,10 @@ bash "$aou/relationship_qc.sh" "$manifest" "$out/inputs/candidates.txt" "$out/ki
 "$py" "$aou/workbench_inputs.py" pedigree --king "$out/king/relationships.kin0" \
   --agesex "$out/inputs/agesex.tsv" --ids "$out/inputs/candidates.txt" --kinship "$kin" \
   --out "$out/families.tsv" --genotyped "$out/genotyped.tsv"
+cov=(age male)
+for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
+"$rdr" plan --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
+  --phenotypes "$out/inputs/phenotypes.tsv" --traits y --covariates "${cov[@]}" --out "$out/family_plan.json"
 while IFS=$'\t' read -r chrom vcf map scaffold; do
   [[ "$chrom" == chrom ]] && continue
   bash "$aou/call_chromosome.sh" "$manifest" "$chrom" "$out/genotyped.tsv" "$out/families.tsv" "$out/shards"
@@ -34,17 +38,22 @@ done < "$manifest"
 [[ "$end" == segments ]] && exit 0
 hbd="$out/joined/hbd.tsv.gz"
 [[ -f "$hbd" ]] || { echo "The joint12 common-mask analysis requires HBD output on every chromosome" >&2; exit 2; }
-"$rdr" design --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
+pair_flags=()
+case "${PACK_PAIRS:-1}" in
+  1) pair_flags+=(--pack-pairs) ;;
+  0) ;;
+  *) echo "PACK_PAIRS must be 0 or 1" >&2; exit 2 ;;
+esac
+"$rdr" design "${pair_flags[@]}" --hbd "$hbd" --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \
   --segments "$out/joined/segments.tsv.gz" --mask "$out/joined/mask.tsv" \
   --sibling-states "$out/joined/sibling_states.tsv.gz" --origins "$out/joined/origins.tsv" --out "$out/design.sqlite"
-cov=(age male)
-for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
-"$rdr" fit --design "$out/design.sqlite" --phenotypes "$out/inputs/phenotypes.tsv" \
+if [[ "${RUN_LEGACY_FIT:-0}" == 1 ]]; then
+  "$rdr" fit --design "$out/design.sqlite" --phenotypes "$out/inputs/phenotypes.tsv" \
   --trait y --covariates "${cov[@]}" --out "$out/height"
-"$rdr" reml-grm --genotyped "$out/genotyped.tsv" --segments "$out/joined/segments.tsv.gz" \
-  --mask "$out/joined/mask.tsv" --hbd "$hbd" --sibling-design "$out/design.sqlite" --out "$out/diploid.npz"
+fi
+if [[ "${BUILD_MARKER_GRM:-0}" == 1 ]]; then bash "$aou/marker_grm.sh" "$out" "$out"; fi
 uncertainty=(--interval-se "${INTERVAL_SE:-working}")
-if [[ -n "${JACKKNIFE_GROUPS:-}" ]]; then uncertainty+=(--jackknife-groups "$JACKKNIFE_GROUPS"); fi
-"$rdr" joint12 --design "$out/design.sqlite" --grm "$out/diploid.npz" \
+uncertainty+=(--jackknife-groups "${JACKKNIFE_GROUPS:-0}")
+"$rdr" joint12 --design "$out/design.sqlite" \
   --phenotypes "$out/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
   --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" "${uncertainty[@]}" --out "$out/height_joint12"

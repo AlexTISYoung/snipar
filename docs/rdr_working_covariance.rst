@@ -144,6 +144,13 @@ trace calculation whenever another refit holds the available allowance.
    * - ``sibling_all_between``, ``sibling_trio_all_between``
      - The corresponding REML components plus all six between-family transmission HE scores.
 
+The optional historical ``_all_between`` comparison explicitly requests
+the six original raw equations, including unadjusted trio–trio sharing.
+This subset can amplify parental covariance. It is retained for reproduction
+of the original weight experiment only. Use the ``joint12`` row for the
+analysis with the disjoint-trio parental adjustment, including when using
+fitted working weights.
+
 The estimate table prefixes these names with ``he_reml_``. Each row uses the
 same eligible phenotype variance and covariates as the main joint estimator.
 The direct between-family scores use their observed genetic first stages, with
@@ -215,7 +222,7 @@ Information gain is the variance of the default estimate divided by the variance
 Holding the converged score kernels fixed, switching from sibship weights to fitted IBD weights gained 0.39% information for the additive trait (95% Monte Carlo interval -0.06% to +0.85%). The gain from both changes was equivalent to about 130 additional offspring (40 to 220) under the locally estimated information growth for this family mix. We use the default pooled fit as the primary analysis for traits of unknown architecture and the fitted-weight option for a matched sensitivity analysis.
 
 Fixed-effect projection of the pooled score covariance
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For a large pedigree, ``joint12 --compressed-working-gram`` computes the
 three pooled working covariance matrices using the thin fixed-effect basis.
@@ -227,7 +234,7 @@ The same option on ``snp-fit`` applies to the native IBD score in a joint
 SNP and segment-IBD fit. Both calculations use the original score definitions.
 
 Reusing an IBD covariance check across pedigree deletions
---------------------------------------------------------
+----------------------------------------------------------------
 
 For a fitted covariance or its working standard error, add
 ``--ibd-psd-budget-mib M`` to ``joint12`` to allocate up to ``M`` MiB for one

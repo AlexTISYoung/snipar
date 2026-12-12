@@ -68,11 +68,22 @@ def test_native_optional_covariance_adds_se_without_changing_points(tmp_path):
         with (tmp_path/(name+".estimates.tsv")).open() as f:
             rows={r["method"]:r for r in csv.DictReader(f,delimiter="\t")}
         return rows,json.loads((tmp_path/(name+".qc.json")).read_text())
-    old,oq=fit("old",[]);new,nq=fit("updated",["--ibd-working-se"])
+    # Compare identical arithmetic paths bit-for-bit. The default pooled
+    # path sums each family block as it streams, which changes summation order.
+    old,oq=fit("old",["--materialize-scores"])
+    new,nq=fit("updated",["--ibd-working-se"])
+    streamed,sq=fit("automatic",[])
     for k in old:
         for field in old[k]:
             assert new[k][field]==old[k][field]
     assert oq["jackknife_h2"]==nq["jackknife_h2"]
+    assert set(streamed)==set(old)
+    for key in old:
+        for field in ("h2","working_se","jackknife_se","lower_95","upper_95"):
+            np.testing.assert_allclose(float(streamed[key][field]),float(new[key][field]),
+                                       rtol=1.e-11,atol=1.e-11)
+        np.testing.assert_allclose(sq["jackknife_h2"][key],nq["jackknife_h2"][key],
+                                   rtol=1.e-11,atol=1.e-11)
     assert float(new["joint12"]["ibd_working_se"])>0
     assert float(new["joint12"]["ibd_working_se_mcse"])==0.
     qc=nq["working_component_diagnostics"]["ibd_working_covariance"]
