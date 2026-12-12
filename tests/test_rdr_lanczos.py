@@ -88,3 +88,38 @@ def test_curvature_profile_against_diagonal():
     assert v["converged"]
     assert grad < 1.0e-6
     np.testing.assert_allclose([t * scale, se], [v["theta"][0], v["se_a"]], atol=2.0e-8)
+
+
+@pytest.mark.parametrize("permanent", [False, True])
+def test_lanczos_retry_does_not_truncate_the_profile(monkeypatch, permanent):
+    normal = lanczos.eigsh
+    calls = []
+
+    def fail_small(*args, **kwargs):
+        assert lanczos._arpack_lock.locked()
+        if kwargs["which"] == "SA":
+            calls.append(kwargs.get("maxiter"))
+            if permanent or kwargs.get("maxiter") is None:
+                raise lanczos.ArpackNoConvergence("forced for test", np.empty(0), np.empty((0, 0)))
+        return normal(*args, **kwargs)
+
+    monkeypatch.setattr(lanczos, "eigsh", fail_small)
+    exact, estimates = both(seed=5)
+    assert len(calls) == 4 and calls[0] is None and calls[1] > 0
+    for result in estimates:
+        assert result["spectral_solver"] == ("small_exact_after_retry" if permanent else "arpack_retry")
+        np.testing.assert_allclose(result["a"], exact["a"], atol=0.002)
+
+
+def test_spectrum_retry_never_densifies_large_contrasts(monkeypatch):
+    def fail(*args, **kwargs):
+        raise lanczos.ArpackNoConvergence("forced for test", np.empty(0), np.empty((0, 0)))
+
+    n = 1025
+    t = contrast.sibling_basis(np.repeat(np.arange(n), 2))
+    x = np.ones((2*n, 1))
+    y = np.ones(2*n)
+    reduced = sparse.diags(np.linspace(0.4, 0.6, n), format="csr")
+    monkeypatch.setattr(lanczos, "eigsh", fail)
+    with pytest.raises(ArithmeticError, match="after retry"):
+        lanczos.evaluate(t, x, y, None, reduced, {}, [], [], [], lanczos.Settings())

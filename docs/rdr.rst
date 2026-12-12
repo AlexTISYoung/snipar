@@ -23,7 +23,7 @@ Analysis workflow and choosing an estimator
    :alt: Four-stage GRDR pipeline overview from cohort screening through reusable caches, estimation, and federated meta-analysis
    :width: 100%
 
-   **End-to-end GRDR workflow.** Genotype preparation (``design``, ``reml-grm`` and ``snp-grm``) runs once per cohort and is reused across all quantitative and binary phenotypes and trait pairs.
+   **GRDR workflow.** Reuse the family design and genetic matrices for traits measured on subsets of the same genotyped cohort. Fit on the eligible roster for each trait or pair.
 
 .. figure:: figures/grdr_decision_tree.svg
    :alt: Decision guide mapping family structures and genetic targets to snipar-rdr subcommands
@@ -39,32 +39,34 @@ Analysis workflow and choosing an estimator
      - Recommended primary command
      - Notes & paired evidence
    * - Mixed 0-, 1-, and 2-parent nuclear families (unknown trait architecture)
-     - ``snipar-rdr joint12`` (default ``--trio-score adjusted``; add ``--contrast-lanczos`` for *n* > 5,000)
-     - Combines up to 12 within-family, trio, between-family and sibling-contrast REML scores (+25–55% information over sibling + trio REML). Add ``--ibd-working-weights`` as a matched sensitivity check.
+     - ``snipar-rdr joint12`` (default ``--trio-score adjusted``)
+     - Combines up to 12 estimates. Consider ``--contrast-lanczos`` for many sibling contrasts. Run ``--ibd-working-weights`` separately, with ``--grm`` and without Lanczos.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
-     - ``snipar-rdr joint12`` (add ``--copy-reference`` in ``design`` when *k* ≥ 3 siblings have phased sibling states)
-     - Automatically selects the 5 identified sibship and between-sibship components (+23–27% information at 5,000 pairs).
+     - ``snipar-rdr joint12`` with sibling means
+     - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
    * - Singleton parent–offspring duos + complete trios (one child per family)
      - ``snipar-rdr joint12`` (add ``--converged-components`` when trios predominate)
      - Automatically selects the reduced 3-component design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to prevent collinearity amplification.
    * - Complete 2-parent trios only
-     - ``snipar-rdr reml`` (on ``reml-grm`` output)
-     - Converged 4-component RDR–REML maximizes efficiency (+9.8% over 1-step when parental effects are present).
+     - ``snipar-rdr reml --no-household`` with the pedigree and diploid GRM
+     - Use the four-component RDR likelihood. In the single-child simulation with parental effects, convergence improved information by 9.8% over one step.
    * - Typed SNP array or WGS bins + segment IBD
      - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or matrix-free ``snp-rhe``)
-     - Uses the phenotype-specific ``joint12-native`` IBD anchor and fitted genomic working covariance to partition tagged marker *h*² from residual untyped IBD *h*².
+     - Fit measured variant and residual IBD coefficients. Request fitted SEs with ``--fitted-component-se``. The residual coefficient can reflect imperfect tagging or model mismatch.
    * - Bivariate trait pairs & multi-cohort consortium pooling
      - ``snipar-rdr snp-rg`` → ``snp-rg-report`` → ``snp-rg-meta``
      - Pools signed ``(h2_1, c_12, h2_2)`` vectors via 3×3 GLS across cohorts prior to taking the correlation ratio.
 
-Quickstart: self-contained 30-second tutorial
+Try an IBD analysis on simulated families
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Download :download:`grdr_ibd_tutorial.sh <examples/grdr_ibd_tutorial.sh>` and run it in any directory with ``snipar`` installed (no external phasing or IBD binaries are required)::
+Download :download:`grdr_ibd_tutorial.sh <examples/grdr_ibd_tutorial.sh>` and run it with ``snipar`` installed. The script creates a new directory named ``grdr_ibd_demo``. A different new path can be supplied as its first argument. It supplies its own phased tracts.
+
+.. code-block:: bash
 
    bash grdr_ibd_tutorial.sh
 
-The script simulates 36 multi-family pedigree blocks containing 0-parent sibships (including unphenotyped siblings), 1-parent duos and sibships with partial parental-origin coverage, and 2-parent complete trios under parental genetic nurture and regional confounding. It executes ``screen``, ``plan``, ``design --pack-pairs``, ``balance``, ``joint12`` and ``report``, printing the pooled estimate, working and pedigree-jackknife standard errors, and all 12 component weights.
+The simulation includes 36 blocks of families, some with an unmeasured sibling or partial information on parental origin. The script runs ``screen``, ``plan``, ``design``, ``balance``, ``joint12`` and ``report``. It prints the component weights and working SE. The six deletion groups illustrate an optional diagnostic. Keep the default of zero groups for the primary working interval.
 
 .. figure:: figures/grdr_segregation_and_joint12.svg
    :alt: Construction of segregation genotypes Z_i across 0, 1, and 2 parents and combination of all 12 components in joint12
@@ -119,8 +121,8 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
      - Stream haplotype IBD segments and HBD into a sparse CSR diploid relatedness matrix.
    * - ``joint12``
      - File prefix
-     - Optional*
-     - **Primary IBD GRDR estimator** (*no ``--grm`` needed on schema-2 ``design --hbd`` unless ``--ibd-working-weights``, ``--ibd-working-se`` or ``--origin-resolved`` is requested).
+     - Optional
+     - **Primary IBD GRDR estimator.** For a schema-2 design with HBD, the default fit reads the design directly. Fitted IBD weighting or SEs require ``--grm``.
    * - ``reml-prepare``
      - New directory
      - Yes
@@ -132,7 +134,7 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
    * - ``report``
      - Single file (``.json``)
      - No
-     - Validate matching roster/variance provenance across IBD and marker fits and emit a disclosure-safe cohort summary.
+     - Validate matching roster/variance provenance across IBD and marker fits and prepare a cohort summary for local disclosure review.
    * - ``snp-grm``
      - New directory
      - No
@@ -160,7 +162,20 @@ Pay attention to the ``--out`` convention of each subcommand (exact output file,
    * - ``fit`` / ``joint``
      - File prefix
      - Optional
-     - Legacy 7-score and 2-score diagnostic comparators retained for historical reproducibility.
+     - Legacy diagnostic fits. The historical ``joint`` row can combine up to 11 equations.
+
+Memory for complete trios
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The two trio regressions retain sparse pair entries. Pairs with no measured
+sharing still contribute to the intercept. The Fisher score also uses the
+three **dense** matrices of the measured trios. For :math:`m` such offspring,
+these matrices alone require :math:`24m^2` bytes. An identity matrix,
+factorizations and other work arrays add to this amount. At 50,000 measured
+trios the first three matrices alone need about 56 GiB. The Lanczos option
+applies to the sibling contrasts. The marker tile size controls a separate
+workspace. Check the number of measured trios and sibling contrasts for
+each outcome with ``snipar-rdr plan``.
 
 What the estimate measures
 --------------------------

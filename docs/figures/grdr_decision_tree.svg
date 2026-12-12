@@ -26,63 +26,63 @@
 
   <!-- Branch 1: Total IBD h2 -->
   <rect class="card-ibd" x="16" y="92" width="292" height="362" rx="8"/>
-  <text x="30" y="118" class="ttl" fill="#1e446b">1. Total direct heritability (IBD tracts)</text>
+  <text x="30" y="118" class="ttl" style="fill:#1e446b">1. Total direct heritability (IBD tracts)</text>
   <line x1="30" y1="129" x2="292" y2="129" stroke="#b6cadf"/>
 
   <text x="30" y="150" class="ttl">• Mixed 0-, 1-, 2-parent cohort:</text>
-  <text x="30" y="169" class="cmd" fill="#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="186" class="txt">  Default <tspan class="cmd">--trio-score adjusted</tspan>;</text>
-  <text x="30" y="202" class="txt">  add <tspan class="cmd">--contrast-lanczos</tspan> for N &gt; 5,000.</text>
+  <text x="30" y="169" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
+  <text x="30" y="186" class="txt">  Default trio score is adjusted.</text>
+  <text x="30" y="202" class="txt">  Consider Lanczos for many contrasts.</text>
 
-  <text x="30" y="229" class="ttl">• Pure unparented full sibships:</text>
-  <text x="30" y="248" class="cmd" fill="#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="265" class="txt">  Auto-selects 5 sibship + between-sib</text>
-  <text x="30" y="281" class="txt">  scores; add <tspan class="cmd">--copy-reference</tspan> if k ≥ 3.</text>
+  <text x="30" y="229" class="ttl">• Siblings without typed parents</text>
+  <text x="30" y="248" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
+  <text x="30" y="265" class="txt">  Start with the sibling mean reference.</text>
+  <text x="30" y="281" class="txt">  Check copy recovery separately.</text>
 
   <text x="30" y="308" class="ttl">• Singleton duos + trios (no sibs):</text>
-  <text x="30" y="327" class="cmd" fill="#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="344" class="txt">  Auto-selects 3-component reduced</text>
-  <text x="30" y="360" class="txt">  fit (add <tspan class="cmd">--converged-components</tspan>).</text>
+  <text x="30" y="327" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
+  <text x="30" y="344" class="txt">  Use --converged-components</text>
+  <text x="30" y="360" class="txt">  if nearly all have both parents.</text>
 
   <text x="30" y="387" class="ttl">• Complete 2-parent trios only:</text>
-  <text x="30" y="406" class="cmd" fill="#1e446b">snipar-rdr reml</text>
-  <text x="30" y="423" class="txt">  Converged 4-component RDR–REML</text>
-  <text x="30" y="439" class="txt">  on <tspan class="cmd">reml-grm</tspan> (<tspan class="cmd">diploid.npz</tspan>).</text>
+  <text x="30" y="406" class="cmd" style="fill:#1e446b">snipar-rdr reml --no-household</text>
+  <text x="30" y="423" class="txt">  Four RDR variance components.</text>
+  <text x="30" y="439" class="txt">  Supply pedigree and diploid GRM.</text>
 
   <!-- Branch 2: Array / WGS + IBD -->
   <rect class="card-snp" x="324" y="92" width="292" height="362" rx="8"/>
-  <text x="338" y="118" class="ttl" fill="#095959">2. Variant h² &amp; missing heritability</text>
+  <text x="338" y="118" class="ttl" style="fill:#095959">2. Measured variants and IBD</text>
   <line x1="338" y1="129" x2="600" y2="129" stroke="#aad3cf"/>
 
-  <text x="338" y="150" class="ttl">• Multi-trait array / moderate N ≤ 50k:</text>
-  <text x="338" y="169" class="cmd" fill="#095959">snipar-rdr snp-grm</text>
-  <text x="338" y="187" class="cmd" fill="#095959">snipar-rdr snp-fit --design ...</text>
+  <text x="338" y="150" class="ttl">• Reusable array matrices</text>
+  <text x="338" y="169" class="cmd" style="fill:#095959">snipar-rdr snp-grm</text>
+  <text x="338" y="187" class="cmd" style="fill:#095959">snipar-rdr snp-fit --design ...</text>
   <text x="338" y="205" class="txt">  Builds reusable K.npy &amp; Q.npy once;</text>
-  <text x="338" y="221" class="txt">  tiled <tspan class="cmd">--tile-mib 512</tspan> bounds RAM.</text>
+  <text x="338" y="221" class="txt">  --tile-mib controls row workspace.</text>
 
   <text x="338" y="249" class="ttl">• Biobank WGS / many MAF×LD bins:</text>
-  <text x="338" y="268" class="cmd" fill="#095959">snipar-rdr snp-rhe --design ...</text>
-  <text x="338" y="286" class="txt">  Zero O(n²) matrix disk storage;</text>
-  <text x="338" y="302" class="txt">  exact family blocks + Rademacher</text>
-  <text x="338" y="318" class="txt">  off-block probes (<tspan class="cmd">--fitted-working</tspan>).</text>
+  <text x="338" y="268" class="cmd" style="fill:#095959">snipar-rdr snp-rhe --design ...</text>
+  <text x="338" y="286" class="txt">  Avoid storing dense marker matrices.</text>
+  <text x="338" y="302" class="txt">  For fitted genomic SEs, use</text>
+  <text x="338" y="318" class="txt">  <tspan class="cmd">--fitted-component-se</tspan>.</text>
 
   <text x="338" y="346" class="ttl">• Multi-ancestry / admixed samples:</text>
-  <text x="338" y="364" class="txt">  Use one pooled MAF/LD bin manifest</text>
-  <text x="338" y="380" class="txt">  and between-family marker equations</text>
-  <text x="338" y="396" class="txt">  (<tspan class="cmd">--between-only</tspan> if residual variance</text>
-  <text x="338" y="412" class="txt">  varies strongly with background),</text>
-  <text x="338" y="428" class="txt">  keeping <tspan class="cmd">joint12-native</tspan> IBD anchor.</text>
+  <text x="338" y="364" class="txt">  Use pooled bins for a common scale.</text>
+  <text x="338" y="380" class="txt">  Consider between-family marker</text>
+  <text x="338" y="396" class="txt">  equations if residual variances differ.</text>
+  <text x="338" y="412" class="txt">  Check comparability of effects and</text>
+  <text x="338" y="428" class="txt">  tagging across family backgrounds.</text>
 
   <!-- Branch 3: Bivariate rg & Meta -->
   <rect class="card-rg" x="632" y="92" width="292" height="362" rx="8"/>
-  <text x="646" y="118" class="ttl" fill="#9a5011">3. Direct genetic correlation (r_g)</text>
+  <text x="646" y="118" class="ttl" style="fill:#9a5011">3. Direct genetic correlation (r_g)</text>
   <line x1="646" y1="129" x2="908" y2="129" stroke="#e4c3a3"/>
 
   <text x="646" y="150" class="ttl">• All eligible trait pairs in a cohort:</text>
-  <text x="646" y="169" class="cmd" fill="#9a5011">snipar-rdr screen --min-pair-n 5000</text>
-  <text x="646" y="187" class="cmd" fill="#9a5011">snipar-rdr snp-rg --matrices ...</text>
-  <text x="646" y="205" class="txt">  Groups pairs sharing complete cases;</text>
-  <text x="646" y="221" class="txt">  immune to cross-trait assortment.</text>
+  <text x="646" y="169" class="cmd" style="fill:#9a5011">snipar-rdr screen --min-pair-n 5000</text>
+  <text x="646" y="187" class="cmd" style="fill:#9a5011">snipar-rdr snp-rg --matrices ...</text>
+  <text x="646" y="205" class="txt">  Uses participants with both traits.</text>
+  <text x="646" y="221" class="txt">  Estimates a segregation correlation.</text>
 
   <text x="646" y="249" class="ttl">• Weakly heritable outcomes:</text>
   <text x="646" y="267" class="txt">  Retain signed <tspan class="cmd">(h²_1, c_12, h²_2)</tspan> and</text>
@@ -91,8 +91,8 @@
   <text x="646" y="315" class="txt">  simultaneous 3D box bounds.</text>
 
   <text x="646" y="343" class="ttl">• Multi-cohort consortium synthesis:</text>
-  <text x="646" y="362" class="cmd" fill="#9a5011">snipar-rdr snp-rg-report</text>
-  <text x="646" y="380" class="cmd" fill="#9a5011">snipar-rdr snp-rg-meta</text>
+  <text x="646" y="362" class="cmd" style="fill:#9a5011">snipar-rdr snp-rg-report</text>
+  <text x="646" y="380" class="cmd" style="fill:#9a5011">snipar-rdr snp-rg-meta</text>
   <text x="646" y="398" class="txt">  Pools signed covariance triples by</text>
   <text x="646" y="414" class="txt">  3×3 GLS across independent sites</text>
   <text x="646" y="430" class="txt">  before taking the correlation ratio.</text>

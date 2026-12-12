@@ -109,9 +109,7 @@ html_theme = 'sphinx_rtd_theme' if _HAS_RTD_THEME else 'alabaster'
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = []
 html_logo = "snipar_logo.png"
-html_theme_options = {
-    'logo_only': True,
-}
+html_theme_options = {'logo_only': True} if _HAS_RTD_THEME else {}
 
 # Custom sidebar templates, must be a dictionary that maps document names
 # to template names.

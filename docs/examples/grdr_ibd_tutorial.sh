@@ -5,8 +5,12 @@ set -euo pipefail
 umask 077
 
 WORKDIR="${1:-grdr_ibd_demo}"
-mkdir -p "$WORKDIR"
-cd "$WORKDIR"
+# Create a fresh, private directory. An existing path could hold study data.
+if ! mkdir -m 700 -- "$WORKDIR"; then
+    printf 'Choose a new directory under an existing parent. No files written in %s.\n' "$WORKDIR" >&2
+    exit 1
+fi
+cd -- "$WORKDIR"
 
 # 1. Simulate a mixed-family pedigree (0-, 1-, and 2-parent nuclear homes,
 #    including an unphenotyped sibling in selected families) with exact phased
@@ -57,7 +61,7 @@ for clan in range(n_clans):
             switch = rng.integers(2, size=blocks)
             genos[kid] = np.take_along_axis(t, np.stack([switch, 1 - switch]), axis=0)
             if n_typed_par == 1:
-                # Provide supported parental origin on 7 of 8 intervals (partial origin policy)
+                # Provide supported parental origin on all but the last interval (partial origin policy)
                 for b in range(blocks - 1):
                     origin.append([kid, parents[known[0]], "1", b * 10, (b + 1) * 10, int(switch[b] != known[0])])
     for (i, u), (j, v) in itertools.combinations(genos.items(), 2):
@@ -99,7 +103,7 @@ snipar-rdr balance --design design.sqlite --out balance.tsv
 snipar-rdr joint12 --design design.sqlite --phenotypes phenotypes.tsv \
   --trait trait_y --covariates age --jackknife-groups 6 --out ibd_fit
 
-# 6. Assemble a disclosure-safe cohort summary report
+# 6. Prepare a summary for review under local disclosure rules
 snipar-rdr report --scope genome --cohort DEMO --analysis ibd-v1 \
   --trait trait_y --plan plan.json --ibd ibd_fit --out review_summary.json
 

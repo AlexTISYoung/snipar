@@ -5,7 +5,6 @@ likelihood and cross-traces of its fitted derivative. These functions do
 not operate on a sample of families or a truncated IBD graph.
 """
 from dataclasses import dataclass
-import math
 
 import numpy as np
 from scipy import linalg, sparse
@@ -263,13 +262,14 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
         return None
     op = LinearOperator(reduced.shape, matvec=apply, matmat=apply, dtype=float)
     v0 = np.random.default_rng(8173).standard_normal(n)
-    frob = math.sqrt(second)
+    spectral_solver = "arpack"
     extremes = []
     for side in ("SA", "LA"):
         try:
             with _arpack_lock:
                 val = float(eigsh(op, k=1, which=side, v0=v0, tol=1.0e-9, return_eigenvectors=False)[0])
         except ArpackNoConvergence:
+            spectral_solver = "arpack_retry"
             try:
                 with _arpack_lock:
                     val = float(
@@ -284,8 +284,19 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
                             return_eigenvectors=False,
                         )[0]
                     )
-            except ArpackNoConvergence:
-                val = -frob if side == "SA" else frob
+            except ArpackNoConvergence as err:
+                # ||B||_F can greatly exceed either spectral extreme. Using
+                # it here would silently narrow the profile search interval.
+                # Keep a hard ceiling on this exceptional dense calculation.
+                if n > 1024:
+                    raise ArithmeticError(
+                        "ARPACK failed to bound the contrast spectrum after retry. "
+                        "Check memory and use the exact sibling contrast if feasible."
+                    ) from err
+                spectrum = linalg.eigvalsh(apply(np.eye(n)), overwrite_a=True)
+                extremes = [float(spectrum[0]), float(spectrum[-1])]
+                spectral_solver = "small_exact_after_retry"
+                break
         extremes.append(val)
     lo, hi = extremes
     if not (lo < 0 < hi):
@@ -335,6 +346,7 @@ def evaluate(t, fixed, y, packed, reduced, other, channels, available, denominat
         score_norm=float(score),
         curvature_se=float(se),
         method="controlled_lanczos",
+        spectral_solver=spectral_solver,
         depth=cfg.depth,
         probes=cfg.probes,
         seed=cfg.seed,

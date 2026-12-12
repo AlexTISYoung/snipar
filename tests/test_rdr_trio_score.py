@@ -92,3 +92,45 @@ def test_sparse_csr_trio_regression_matches_dense_and_rejects_inf_outcome(tmp_pa
     bad_pheno.write_text("id\ty\tx\nid_0\tInf\t1.0\n", encoding="utf-8")
     with pytest.raises(ValueError, match="finite"):
         read_outcome(bad_pheno, "y", ["x"])
+
+
+def test_sparse_trio_duplicates_zeros_and_deletions():
+    """Use an independent dense regression, including all zero-sharing pairs."""
+    from scipy import sparse
+    from snipar.rdr_power.trio_score import sparse_trio_regression
+
+    rng = np.random.default_rng(2106)
+    n = 19
+    m = 14
+    selection = rng.permutation(n)[:m]
+    loc = rng.permutation(n + 1)[:m]
+    codes = np.array([2, 6, 3*m+7, 4*m+9, 9*m+11])
+    i, j = np.triu_indices(m, 1)
+    keep = ~np.isin(i*m + j, codes)
+    i, j = i[keep], j[keep]
+    trio, values = {}, []
+    for key in ("R","B","C"):
+        g = np.triu(rng.normal(size=(n, n)) * (rng.random((n, n)) < 0.25), 1)
+        dense = g + g.T
+        values.append(dense[selection[i], selection[j]])
+        mat = sparse.csr_matrix(dense)
+        if key == "R":
+            # A valid noncanonical representation from additive contributions.
+            mat = sparse.csr_matrix((np.repeat(mat.data/2, 2), np.repeat(mat.indices, 2),
+                                     mat.indptr*2), shape=mat.shape)
+        for part in (mat.data, mat.indices, mat.indptr):
+            part.setflags(write=False)
+        trio[key] = mat
+    r, b, c = values
+    assert np.any((r == 0) & (b == 0) & (c == 0))
+    x = np.column_stack((np.ones(len(i)), b, c))
+    residual = r - x @ np.linalg.lstsq(x, r, rcond=None)[0]
+    ss = residual @ residual
+    expected = np.zeros((n+1, n+1))
+    expected[loc[i], loc[j]] = residual / (2*ss)
+    score, info = sparse_trio_regression(trio, selection, loc, n+1, codes)
+    operator = score.matrix.toarray() + score.basis @ score.correction @ score.basis.T
+    assert info["pairs"] == len(i)
+    np.testing.assert_allclose(info["sum_squares"], ss)
+    np.testing.assert_allclose(operator, expected + expected.T, atol=1e-12)
+    assert not trio["R"].has_canonical_format

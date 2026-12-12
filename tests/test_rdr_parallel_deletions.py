@@ -79,7 +79,8 @@ def test_native_parallel_reports(fixture, tmp_path, monkeypatch, extra):
             try:
                 if n == 2 and calls in (2, 3):
                     assert not args[1]["q"].flags.writeable
-                    r_buf = args[3]["R"].data if hasattr(args[3]["R"], "data") else args[3]["R"]
+                    r_mat = args[3]["R"]
+                    r_buf = r_mat if isinstance(r_mat, np.ndarray) else r_mat.data
                     assert not r_buf.flags.writeable
                     assert not args[9][0].data.flags.writeable
                     gate.wait(timeout=15)
@@ -178,10 +179,10 @@ def test_worker_limits(monkeypatch):
 def test_worker_limits_without_optional_deps(monkeypatch):
     import sys
 
-    monkeypatch.setitem(sys.modules, "threadpoolctl", None)
-    assert deletions.worker_count(12, 4, None) == 1
-    monkeypatch.setitem(sys.modules, "psutil", None)
-    assert deletions.worker_count(12, 4, None) == 1
+    for missing in ("threadpoolctl", "psutil"):
+        with monkeypatch.context() as scoped:
+            scoped.setitem(sys.modules, missing, None)
+            assert deletions.worker_count(12, 4, None) == 1
 
 
 def test_resume_interrupted_rosters(fixture, tmp_path, monkeypatch):

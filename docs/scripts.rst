@@ -682,7 +682,7 @@ snipar-rdr
 ----------
 .. _snipar-rdr:
 
-``snipar-rdr`` estimates direct additive heritability, array and WGS variant-tagged heritability, residual untyped IBD heritability, and bivariate direct genetic correlations from observed Mendelian segregation in nuclear families with zero, one or two genotyped parents.
+``snipar-rdr`` estimates direct additive heritability, array and WGS variant-tagged heritability, the residual IBD component, and bivariate direct genetic correlations from observed Mendelian segregation in nuclear families with zero, one or two genotyped parents.
 
 * Primary IBD heritability & subcommand reference table: :ref:`rdr_joint12`
 * End-to-end visual workflow & decision guide: :ref:`grdr_workflow_overview`

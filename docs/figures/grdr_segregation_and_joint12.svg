@@ -23,9 +23,9 @@
   </defs>
   <rect width="980" height="560" fill="#ffffff"/>
 
-  <text x="18" y="24" class="hdr">1. OBSERVED SEGREGATION GENOTYPE Z_i</text>
-  <text x="336" y="24" class="hdr">2. PAIRWISE &amp; LIKELIHOOD COMPONENT BANK (UP TO 12 SCORES)</text>
-  <text x="774" y="24" class="hdr">3. JOINT GLS FIT</text>
+  <text x="18" y="24" class="hdr">1. OBSERVED SEGREGATION</text>
+  <text x="336" y="24" class="hdr">2. UP TO 12 ESTIMATES OF ADDITIVE VARIANCE</text>
+  <text x="774" y="24" class="hdr">3. COMBINATION</text>
 
   <!-- Family types -->
   <rect class="fam" x="16" y="40" width="292" height="142" rx="8"/>
@@ -36,16 +36,16 @@
   <text x="30" y="146" class="txt">• Optional <tspan class="code">--copy-reference</tspan> for k ≥ 3</text>
 
   <rect class="fam" x="16" y="200" width="292" height="168" rx="8"/>
-  <text x="30" y="223" class="ttl">1 typed parent (duo or sibship)</text>
-  <text x="30" y="246" class="math">Z_i = (T_ip − P_p/2) + (U_i − Ū_f)</text>
-  <text x="30" y="269" class="txt">• Used on intervals where all k siblings</text>
-  <text x="30" y="286" class="txt">  have supported parental origin</text>
-  <text x="30" y="306" class="txt">• Uncovered intervals fall back locally to</text>
-  <text x="30" y="323" class="txt">  <tspan class="math">G_i − Ḡ_f</tspan> (0 for singleton duos)</text>
-  <text x="30" y="344" class="txt">• Rescues singleton duos on covered map</text>
+  <text x="30" y="223" class="ttl">1 typed parent with phased copies</text>
+  <text x="30" y="246" class="math">Z = (T − P/2) + (U − Ū)</text>
+  <text x="30" y="269" class="txt">• T comes from the typed parent P.</text>
+  <text x="30" y="286" class="txt">  U comes from the other parent.</text>
+  <text x="30" y="306" class="txt">• Where origin is uncertain, use</text>
+  <text x="30" y="323" class="txt">  G − Ḡ for the entire sibship.</text>
+  <text x="30" y="344" class="txt">• A singleton then contributes zero.</text>
 
   <rect class="fam" x="16" y="386" width="292" height="148" rx="8"/>
-  <text x="30" y="409" class="ttl">2 typed parents (complete trio / sibs)</text>
+  <text x="30" y="409" class="ttl">2 typed parents</text>
   <text x="30" y="432" class="math">Z_i(x) = G_i(x) − (P_m + P_f) / 2</text>
   <text x="30" y="455" class="txt">• Sibling mean cancels identically</text>
   <text x="30" y="474" class="txt">• No parental-origin phasing required</text>
@@ -54,54 +54,54 @@
 
   <!-- 4 Component blocks -->
   <rect class="blk1" x="334" y="40" width="414" height="108" rx="8"/>
-  <text x="348" y="63" class="ttl" fill="#1e446b">A. Within-sibship pairs (3 components)</text>
-  <text x="348" y="84" class="txt">1. <tspan class="code">within</tspan>: regresses <tspan class="math">−½(e_i − e_j)²</tspan> on <tspan class="math">R_ij − ½(f_i + f_j)</tspan></text>
-  <text x="348" y="103" class="txt">2. <tspan class="code">within_sum</tspan>: regresses <tspan class="math">+½(e_i + e_j)²</tspan> on <tspan class="math">R_ij + ½(f_i + f_j)</tspan></text>
-  <text x="348" y="122" class="txt">3. <tspan class="code">sibship_fisher</tspan>: Fisher step on <tspan class="math">V_A R_f + v_H 11ᵀ + v_E I</tspan></text>
+  <text x="348" y="63" class="ttl" style="fill:#1e446b">A. Within-sibship pairs (3 components)</text>
+  <text x="348" y="84" class="txt">1. Regress −½(e(i) − e(j))² on R(i,j) − ½(f(i) + f(j)).</text>
+  <text x="348" y="103" class="txt">2. Regress +½(e(i) + e(j))² on R(i,j) + ½(f(i) + f(j)).</text>
+  <text x="348" y="122" class="txt">3. Fisher score from the sibship covariance model.</text>
 
   <rect class="blk2" x="334" y="162" width="414" height="96" rx="8"/>
-  <text x="348" y="185" class="ttl" fill="#095952">B. Complete-trio RDR (2 components)</text>
-  <text x="348" y="206" class="txt">4. <tspan class="code">trio_rdr</tspan>: sparse OLS of <tspan class="math">e_i e_j</tspan> on <tspan class="math">R_ij</tspan> given <tspan class="math">(1, B_ij, C_ij)</tspan></text>
-  <text x="348" y="225" class="txt">5. <tspan class="code">rdr_fisher</tspan>: Fisher step on <tspan class="math">V_A R + b B + c C + v_E I</tspan></text>
-  <text x="348" y="243" class="txt">   (Includes complete-trio siblings; excludes direct lineage)</text>
+  <text x="348" y="185" class="ttl" style="fill:#095952">B. Complete-trio RDR (2 components)</text>
+  <text x="348" y="206" class="txt">4. Sparse regression given parental and child–parent IBD.</text>
+  <text x="348" y="225" class="txt">5. Dense Fisher score for the four-component model.</text>
+  <text x="348" y="243" class="txt">   Both use complete families with measured offspring.</text>
 
   <rect class="blk3" x="334" y="272" width="414" height="140" rx="8"/>
-  <text x="348" y="295" class="ttl" fill="#9a5011">C. Between-family signed IBD (6 pair classes)</text>
-  <text x="348" y="316" class="txt">6–10. <tspan class="code">sib_sib, sib_duo, sib_trio, duo_duo, duo_trio</tspan>:</text>
-  <text x="362" y="335" class="math">V̂_A,c = (∑ Q_ij e_i e_j) / (∑ Q_ij R_ij)</text>
-  <text x="568" y="335" class="txt">(streamed 25-B blocks)</text>
-  <text x="348" y="356" class="txt">11. <tspan class="code">trio_trio_adjusted</tspan>: orthogonalizes disjoint trio <tspan class="math">R_ij</tspan></text>
-  <text x="362" y="374" class="txt">on <tspan class="math">(1, B_ij, C_ij)</tspan> across all unblocked pairs (incl. zero</text>
-  <text x="362" y="392" class="txt">sharing) to prevent parental imbalance amplification</text>
+  <text x="348" y="295" class="ttl" style="fill:#9a5011">C. Between-family signed IBD (6 pair classes)</text>
+  <text x="348" y="316" class="txt">6–10. Sib–sib, sib–duo, sib–trio, duo–duo, duo–trio</text>
+  <text x="362" y="335" class="math">For each class, divide Σ Q(i,j) e(i) e(j) by Σ Q(i,j) R(i,j).</text>
+
+  <text x="348" y="356" class="txt">11. For different complete families, residualize child IBD</text>
+  <text x="362" y="374" class="txt">on a constant, parental and child–parent IBD. Include</text>
+  <text x="362" y="392" class="txt">pairs with no detected sharing in the regression.</text>
 
   <rect class="blk4" x="334" y="426" width="414" height="108" rx="8"/>
-  <text x="348" y="449" class="ttl" fill="#433270">D. Cross-family sibling-contrast REML (12th score)</text>
-  <text x="348" y="470" class="txt">12. <tspan class="code">contrast_reml</tspan>: orthonormal contrasts <tspan class="math">T y</tspan> (<tspan class="math">T Q Tᵀ = T R Tᵀ</tspan>)</text>
-  <text x="348" y="489" class="txt">    Iterated to convergence on <tspan class="math">V_A T R Tᵀ + v_E I</tspan> via exact</text>
-  <text x="348" y="507" class="txt">    spectral fit or controlled Lanczos (<tspan class="code">--contrast-lanczos</tspan>)</text>
+  <text x="348" y="449" class="ttl" style="fill:#433270">D. Genomic sibling contrasts</text>
+  <text x="348" y="470" class="txt">12. Compare within-sibship contrasts across families.</text>
+  <text x="348" y="489" class="txt">Fit the contrast likelihood to convergence with the exact</text>
+  <text x="348" y="507" class="txt">solver or use the controlled Lanczos approximation.</text>
 
   <!-- Joint GLS Combiner -->
   <rect class="gls" x="772" y="40" width="192" height="494" rx="8"/>
-  <text x="786" y="70" class="ttl" fill="#ffffff">Shared scale &amp; GLS</text>
-  <text x="786" y="102" class="txt" fill="#dce8f0">Full-roster denominator:</text>
-  <text x="786" y="123" class="math" fill="#9be8e4">V̂_P = (eᵀ e) / n</text>
-  <text x="786" y="156" class="txt" fill="#dce8f0">Component ratios:</text>
-  <text x="786" y="177" class="math" fill="#9be8e4">ĥ²_c = (eᵀ A_c e) / V̂_P</text>
+  <text x="786" y="70" class="ttl" style="fill:#ffffff">Shared scale &amp; GLS</text>
+  <text x="786" y="102" class="txt" style="fill:#dce8f0">Measured trait variance</text>
+  <text x="786" y="123" class="math" style="fill:#9be8e4">V(P) = (eᵀ e) / n</text>
+  <text x="786" y="156" class="txt" style="fill:#dce8f0">Scale each estimate</text>
+  <text x="786" y="177" class="math" style="fill:#9be8e4">by this same variance.</text>
   <line x1="786" y1="198" x2="948" y2="198" stroke="#456680" stroke-width="1"/>
-  <text x="786" y="224" class="txt" fill="#dce8f0">Low-rank projected</text>
-  <text x="786" y="242" class="txt" fill="#dce8f0">(m+1)×(m+1) Wick</text>
-  <text x="786" y="260" class="txt" fill="#dce8f0">covariance under</text>
-  <text x="786" y="278" class="txt" fill="#dce8f0">working V(ρ̂):</text>
-  <text x="786" y="302" class="math" fill="#9be8e4">2 tr(Ã_a V Ã_b V)</text>
+  <text x="786" y="224" class="txt" style="fill:#dce8f0">Account for overlap</text>
+  <text x="786" y="242" class="txt" style="fill:#dce8f0">among all estimates</text>
+  <text x="786" y="260" class="txt" style="fill:#dce8f0">and uncertainty</text>
+  <text x="786" y="278" class="txt" style="fill:#dce8f0">in the denominator.</text>
+
   <line x1="786" y1="322" x2="948" y2="322" stroke="#456680" stroke-width="1"/>
-  <text x="786" y="348" class="txt" fill="#dce8f0">Optimal weights:</text>
-  <text x="786" y="370" class="math" fill="#9be8e4">w = Σ⁻¹ 1 / (1ᵀ Σ⁻¹ 1)</text>
-  <text x="786" y="396" class="math" fill="#ffffff" font-weight="bold">ĥ² = wᵀ ĥ²_single</text>
+  <text x="786" y="348" class="txt" style="fill:#dce8f0">Combine using the</text>
+  <text x="786" y="370" class="math" style="fill:#9be8e4">estimated covariance</text>
+  <text x="786" y="396" class="math" style="fill:#ffffff" font-weight="bold">of the ratios.</text>
   <line x1="786" y1="416" x2="948" y2="416" stroke="#456680" stroke-width="1"/>
-  <text x="786" y="442" class="txt" fill="#dce8f0">Propagates V̂_P error;</text>
-  <text x="786" y="460" class="txt" fill="#dce8f0">optional intact-pedigree</text>
-  <text x="786" y="478" class="txt" fill="#dce8f0">block jackknife SEs</text>
-  <text x="786" y="498" class="code" fill="#9be8e4">--jackknife-groups G</text>
+  <text x="786" y="442" class="txt" style="fill:#dce8f0">Working SEs by default.</text>
+  <text x="786" y="460" class="txt" style="fill:#dce8f0">Optional pedigree</text>
+  <text x="786" y="478" class="txt" style="fill:#dce8f0">deletions for diagnostics.</text>
+  <text x="786" y="498" class="code" style="fill:#9be8e4">--jackknife-groups G</text>
 
   <!-- Connectors -->
   <path class="ln" d="M308 95 H330"/>

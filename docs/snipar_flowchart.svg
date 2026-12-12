@@ -88,7 +88,7 @@
 
   <!-- GRDR variance & correlation block -->
   <rect class="grdr" x="14" y="726" width="650" height="118" rx="8"/>
-  <text x="32" y="754" class="command" fill="#095959">snipar-rdr</text>
+  <text x="32" y="754" class="command" style="fill:#095959">snipar-rdr</text>
   <text x="172" y="754" class="detail" font-weight="bold">Direct heritability &amp; genetic correlations (GRDR)</text>
   <line class="rule" x1="32" y1="767" x2="646" y2="767"/>
   <text x="32" y="789" class="small">Combines sibling, duo and trio segregation across IBD segments</text>

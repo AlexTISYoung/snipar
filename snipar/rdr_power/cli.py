@@ -149,10 +149,16 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if trios is not None:
         select=np.flatnonzero(np.isin(trios['ids'],ids))
         if len(select)>=4:
-            sk=[
-                (trios[s][select][:,select].toarray() if sparse.issparse(trios[s]) else trios[s][np.ix_(select,select)]).astype(float)
-                for s in ("R","B","C")
-            ]
+            # Only the two pair regressions remain sparse. The RDR Fisher
+            # score still needs the dense, measured-trio submatrices.
+            sk = []
+            for key in ("R", "B", "C"):
+                source = trios[key]
+                if sparse.issparse(source):
+                    block = source[select][:, select].astype(float, copy=False).toarray()
+                else:
+                    block = np.asarray(source[np.ix_(select, select)], dtype=float)
+                sk.append(block)
             try:
                 a,_,_=quadratic_system([*sk,np.eye(len(select))],trio_params,direct_kernel=True)
                 rdr=embedded_kernel(trios['ids'][select],ids,a)

@@ -23,11 +23,13 @@ one fixed equation and accounts for their sampling covariance.
 Quickstart: self-contained joint SNP + IBD tutorial
 ---------------------------------------------------
 
-Download :download:`grdr_snp_ibd_tutorial.sh <examples/grdr_snp_ibd_tutorial.sh>` and run it locally::
+Download :download:`grdr_snp_ibd_tutorial.sh <examples/grdr_snp_ibd_tutorial.sh>` and run it locally. The default directory ``grdr_snp_ibd_demo`` must be new. An alternative path may be passed as the first argument.
+
+.. code-block:: bash
 
    bash grdr_snp_ibd_tutorial.sh
 
-The script simulates phased genotypes on a mixed 0-, 1-, and 2-parent pedigree in which half of the direct genetic variance arises from typed common SNPs and half arises from untyped rare variants shared along IBD tracts. It runs ``design``, ``reml-grm``, ``snp-grm``, exact ``snp-fit`` and matrix-free ``snp-rhe``, comparing ``snp_only``, ``common_snp``, ``residual_ibd`` and ``total`` side by side.
+The simulated effects give equal **expected** contributions from measured and withheld markers. The script runs ``design``, ``reml-grm``, ``snp-grm``, ``snp-fit`` and ``snp-rhe``. It compares ``snp_only``, ``common_snp``, ``residual_ibd`` and ``total``. The realized fractions vary. The residual IBD coefficient measures covariance remaining on the IBD matrix after accounting for the marker matrices. It need not equal the causal contribution of withheld sites.
 
 Prepare the SNP kernels
 -----------------------

@@ -1,13 +1,17 @@
 #!/usr/bin/env bash
 # Self-contained end-to-end Joint SNP + Residual IBD GRDR tutorial.
-# Demonstrates separating heritability tagged by typed SNPs from untyped causal
-# variants captured by IBD segments, comparing exact snp-fit with matrix-free snp-rhe.
+# Compare the typed SNP coefficient and residual IBD coefficient from the same
+# simulation using exact snp-fit and randomized snp-rhe.
 set -euo pipefail
 umask 077
 
 WORKDIR="${1:-grdr_snp_ibd_demo}"
-mkdir -p "$WORKDIR"
-cd "$WORKDIR"
+# Create a fresh, private directory. An existing path could hold study data.
+if ! mkdir -m 700 -- "$WORKDIR"; then
+    printf 'Choose a new directory under an existing parent. No files written in %s.\n' "$WORKDIR" >&2
+    exit 1
+fi
+cd -- "$WORKDIR"
 
 # 1. Generate a mixed-family pedigree, phased IBD tracts, and a phased VCF where
 #    half the direct genetic variance comes from typed common SNPs and half comes

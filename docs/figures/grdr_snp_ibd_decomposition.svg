@@ -27,64 +27,64 @@
 
   <!-- Left: Marker & IBD equations -->
   <rect class="b-snp" x="16" y="40" width="310" height="194" rx="8"/>
-  <text x="30" y="64" class="ttl" fill="#095959">Measured variant bins b = 1 … B</text>
+  <text x="30" y="64" class="ttl" style="fill:#095959">Measured variant bins b = 1 … B</text>
   <text x="30" y="86" class="txt">• Array (B = 1) or WGS MAF × LD bins</text>
-  <text x="30" y="106" class="math">K_b = X_b X_bᵀ/m_b, Q_b = Z_b Z_bᵀ/m_b</text>
-  <text x="30" y="129" class="txt">• Between-family score <tspan class="math">eᵀ Ω⁻¹ Q_b Ω⁻¹ e</tspan></text>
-  <text x="30" y="147" class="txt">  (immune to heteroskedastic family error)</text>
-  <text x="30" y="167" class="txt">• Optional within-sibship SNP distance</text>
-  <text x="30" y="187" class="txt">• Pooled ancestry MAF/LD reference for</text>
-  <text x="30" y="204" class="txt">  2× multi-ancestry rare-variant power</text>
+  <text x="30" y="106" class="math">K = XXᵀ / m and Q = ZZᵀ / m in each bin</text>
+  <text x="30" y="129" class="txt">• Use products across families to limit</text>
+  <text x="30" y="147" class="txt">  effects of unequal residual variance</text>
+  <text x="30" y="167" class="txt">• Optional distances within sibships</text>
+  <text x="30" y="187" class="txt">• Pooled bins use one classification</text>
+  <text x="30" y="204" class="txt">  for all ancestry groups in the study</text>
 
   <rect class="b-ibd" x="16" y="250" width="310" height="172" rx="8"/>
-  <text x="30" y="274" class="ttl" fill="#1e446b">Segment IBD anchor + nuisance</text>
-  <text x="30" y="296" class="txt">• Primary <tspan class="cmd" fill="#1e446b">joint12-native</tspan> operator <tspan class="math">A_y</tspan></text>
+  <text x="30" y="274" class="ttl" style="fill:#1e446b">Segment IBD anchor + nuisance</text>
+  <text x="30" y="296" class="txt">• Primary <tspan class="cmd" style="fill:#1e446b">joint12-native</tspan> operator <tspan class="math">A(y)</tspan></text>
   <text x="30" y="315" class="txt">  retains converged sibling contrast REML</text>
-  <text x="30" y="335" class="txt">• Responds uniformly to BOTH typed</text>
-  <text x="30" y="352" class="txt">  causal variants and untyped rare /</text>
-  <text x="30" y="369" class="txt">  structural variants on IBD tracts</text>
+  <text x="30" y="335" class="txt">• Can capture sharing at sites outside</text>
+  <text x="30" y="352" class="txt">  the panel when their covariance is</text>
+  <text x="30" y="369" class="txt">  proportional to measured IBD</text>
   <text x="30" y="392" class="txt">• Plus shared-sibship <tspan class="math">F Fᵀ</tspan> &amp; residual <tspan class="math">I</tspan></text>
 
   <!-- Center: Calibration & Solvers -->
   <rect class="b-gls" x="354" y="40" width="312" height="186" rx="8"/>
-  <text x="368" y="64" class="ttl" fill="#6e5015">Response matrix D &amp; fitted GLS</text>
-  <text x="368" y="88" class="math">D_jk = tr(Ã_j K_k),   E[m] = D θ</text>
-  <text x="368" y="111" class="txt">• Accounts for cross-bin LD tagging and</text>
-  <text x="368" y="128" class="txt">  exact response of marker scores to IBD</text>
-  <text x="368" y="149" class="txt">• Fits NNLS working genomic covariance</text>
-  <text x="368" y="168" class="math">V_* = ∑ θ̂_k K_k + v̂_H F Fᵀ + v̂_E I</text>
-  <text x="368" y="191" class="txt">• Ratio-optimal GLS weights &amp; joint SEs</text>
+  <text x="368" y="64" class="ttl" style="fill:#6e5015">Response matrix D &amp; fitted GLS</text>
+  <text x="368" y="88" class="math">D(j,k) = tr(A(j) K(k)),  E[m] = Dθ</text>
+  <text x="368" y="111" class="txt">• Estimates responses to each marker</text>
+  <text x="368" y="128" class="txt">  matrix and to the IBD matrix</text>
+  <text x="368" y="149" class="txt">• Fits a working covariance with marker,</text>
+  <text x="368" y="168" class="txt">IBD, sibship and residual terms</text>
+  <text x="368" y="191" class="txt">• Uses this fit for SEs and optional weights</text>
 
   <rect class="b-snp" x="354" y="244" width="312" height="178" rx="8"/>
-  <text x="368" y="268" class="ttl" fill="#095959">Two mathematically matched engines</text>
-  <text x="368" y="291" class="cmd" fill="#095959">1. snp-fit (Exact Tiled SlabFit)</text>
-  <text x="368" y="309" class="txt">   Streams 512-MiB horizontal slabs of</text>
-  <text x="368" y="326" class="txt">   cached K.npy / Q.npy across traits.</text>
-  <text x="368" y="352" class="cmd" fill="#095959">2. snp-rhe (Matrix-Free Randomized)</text>
-  <text x="368" y="370" class="txt">   1–2 passes over VCF/BED; keeps all</text>
-  <text x="368" y="387" class="txt">   within-family blocks exact + Rademacher</text>
-  <text x="368" y="404" class="txt">   sketches off-block products in O(n R) RAM.</text>
+  <text x="368" y="268" class="ttl" style="fill:#095959">Two ways to fit the marker model</text>
+  <text x="368" y="291" class="cmd" style="fill:#095959">1. snp-fit (stored matrices)</text>
+  <text x="368" y="309" class="txt">Read blocks of the stored marker</text>
+  <text x="368" y="326" class="txt">matrices for each phenotype.</text>
+  <text x="368" y="352" class="cmd" style="fill:#095959">2. snp-rhe (randomized estimates)</text>
+  <text x="368" y="370" class="txt">Stream markers in one or two passes.</text>
+  <text x="368" y="387" class="txt">Use exact family blocks and probes</text>
+  <text x="368" y="404" class="txt">for products between families.</text>
 
   <!-- Right: Outputs -->
   <rect class="b-out" x="694" y="40" width="250" height="382" rx="8"/>
-  <text x="710" y="70" class="ttl" fill="#ffffff">Joint direct heritability</text>
+  <text x="710" y="70" class="ttl" style="fill:#ffffff">Joint estimates</text>
 
   <rect x="710" y="90" width="218" height="84" rx="6" fill="#1e494a"/>
-  <text x="722" y="113" class="cmd" fill="#8ce0dc">marker (h²_SNP)</text>
-  <text x="722" y="134" class="math" fill="#ffffff">∑ θ̂_b / V̂_P</text>
-  <text x="722" y="156" class="txt" fill="#cfe8e6">Direct variance tagged by panel</text>
+  <text x="722" y="113" class="cmd" style="fill:#8ce0dc">Measured variants</text>
+  <text x="722" y="134" class="math" style="fill:#ffffff">Σ θ(b) / V(P)</text>
+  <text x="722" y="156" class="txt" style="fill:#cfe8e6">Conditional on IBD</text>
 
   <rect x="710" y="188" width="218" height="84" rx="6" fill="#203f5e"/>
-  <text x="722" y="211" class="cmd" fill="#a6cef2">residual_ibd (h²_IBD⊥)</text>
-  <text x="722" y="232" class="math" fill="#ffffff">θ̂_IBD / V̂_P</text>
-  <text x="722" y="254" class="txt" fill="#d5e5f5">Untyped rare / structural effects</text>
+  <text x="722" y="211" class="cmd" style="fill:#a6cef2">Residual IBD</text>
+  <text x="722" y="232" class="math" style="fill:#ffffff">θ(IBD) / V(P)</text>
+  <text x="722" y="254" class="txt" style="fill:#d5e5f5">Conditional on markers</text>
 
   <rect x="710" y="286" width="218" height="118" rx="6" fill="#2c4457"/>
-  <text x="722" y="309" class="cmd" fill="#ffd98e">total (h²_total)</text>
-  <text x="722" y="330" class="math" fill="#ffffff">(θ̂_IBD + ∑ θ̂_b) / V̂_P</text>
-  <text x="722" y="353" class="txt" fill="#e6eef4">Includes paired sampling</text>
-  <text x="722" y="370" class="txt" fill="#e6eef4">Cov(h²_SNP, h²_total) on</text>
-  <text x="722" y="387" class="txt" fill="#e6eef4">shared full-roster V̂_P</text>
+  <text x="722" y="309" class="cmd" style="fill:#ffd98e">Total</text>
+  <text x="722" y="330" class="math" style="fill:#ffffff">[θ(IBD) + Σ θ(b)] / V(P)</text>
+  <text x="722" y="353" class="txt" style="fill:#e6eef4">Use the fitted sampling</text>
+  <text x="722" y="370" class="txt" style="fill:#e6eef4">covariance of the two</text>
+  <text x="722" y="387" class="txt" style="fill:#e6eef4">components for its SE.</text>
 
   <path class="ln" d="M326 135 H350"/>
   <path class="ln" d="M326 335 H340 V165 H350"/>

@@ -27,7 +27,7 @@
   <text x="16" y="24" class="stage">STAGE 0 · INPUTS &amp; SCREENING</text>
   <text x="272" y="24" class="stage">STAGE 1 · REUSABLE GENETIC CACHES</text>
   <text x="568" y="24" class="stage">STAGE 2 · ESTIMATION</text>
-  <text x="795" y="24" class="stage">STAGE 3 · FEDERATED OUTPUT</text>
+  <text x="795" y="24" class="stage">STAGE 3 · OUTPUT</text>
 
   <!-- Stage 0 boxes -->
   <rect class="box-in" x="14" y="38" width="228" height="150" rx="8"/>
@@ -40,8 +40,8 @@
   <text x="28" y="173" class="body">Traits &amp; pre-meiotic covariates</text>
 
   <rect class="box-qc" x="14" y="212" width="228" height="154" rx="8"/>
-  <text x="28" y="236" class="cmd" fill="#9a5011">snipar-rdr screen</text>
-  <text x="28" y="255" class="cmd" fill="#9a5011">snipar-rdr plan</text>
+  <text x="28" y="236" class="cmd" style="fill:#9a5011">snipar-rdr screen</text>
+  <text x="28" y="255" class="cmd" style="fill:#9a5011">snipar-rdr plan</text>
   <text x="28" y="277" class="body">• Counts 0-, 1-, 2-parent homes</text>
   <text x="28" y="295" class="body">• Trait &amp; pair N ≥ threshold</text>
   <text x="28" y="313" class="body">• Null precision &amp; RAM budget</text>
@@ -59,55 +59,55 @@
 
   <!-- Stage 1A: IBD cache -->
   <rect class="box-ibd" x="270" y="38" width="268" height="236" rx="8"/>
-  <text x="284" y="62" class="title" fill="#1e446b">IBD segregation design (once)</text>
-  <text x="284" y="84" class="cmd" fill="#1e446b">snipar-rdr design --pack-pairs</text>
+  <text x="284" y="62" class="title" style="fill:#1e446b">IBD segregation design (once)</text>
+  <text x="284" y="84" class="cmd" style="fill:#1e446b">snipar-rdr design --pack-pairs</text>
   <text x="284" y="105" class="body">• Builds observed Z_i across 0, 1, 2</text>
   <text x="284" y="122" class="body">  parents + partial origin intervals</text>
   <text x="284" y="140" class="body">• Attaches HBD f_i &amp; sibling states</text>
   <text x="284" y="158" class="body">• Packs 25-byte CRC32 pair blocks</text>
   <text x="284" y="179" class="file">design.sqlite (schema 2)</text>
   <line x1="284" y1="193" x2="522" y2="193" stroke="#b6cadf" stroke-width="1"/>
-  <text x="284" y="213" class="cmd" fill="#9a5011">snipar-rdr balance</text>
+  <text x="284" y="213" class="cmd" style="fill:#9a5011">snipar-rdr balance</text>
   <text x="284" y="231" class="body">Phenotype-free check of Q vs (B, C)</text>
-  <text x="284" y="253" class="cmd" fill="#1e446b">snipar-rdr reml-grm</text>
+  <text x="284" y="253" class="cmd" style="fill:#1e446b">snipar-rdr reml-grm</text>
   <text x="424" y="253" class="file">→ diploid.npz</text>
 
   <!-- Stage 1B: Marker cache -->
   <rect class="box-snp" x="270" y="302" width="268" height="252" rx="8"/>
-  <text x="284" y="326" class="title" fill="#095959">Typed array / WGS markers</text>
-  <text x="284" y="348" class="cmd" fill="#095959">snipar-rdr snp-grm</text>
+  <text x="284" y="326" class="title" style="fill:#095959">Typed array / WGS markers</text>
+  <text x="284" y="348" class="cmd" style="fill:#095959">snipar-rdr snp-grm</text>
   <text x="284" y="370" class="body">• Standardizes genotypes &amp; forms</text>
   <text x="284" y="387" class="body">  family-centered carriers Z_SNP</text>
   <text x="284" y="405" class="body">• 1-bin array or multi-bin MAF×LD</text>
   <text x="284" y="424" class="file">K.npy · Q.npy · manifest.json</text>
   <line x1="284" y1="440" x2="522" y2="440" stroke="#aad3cf" stroke-width="1"/>
-  <text x="284" y="462" class="title" fill="#095959">Or matrix-free biobank WGS:</text>
-  <text x="284" y="484" class="cmd" fill="#095959">snipar-rdr snp-rhe</text>
+  <text x="284" y="462" class="title" style="fill:#095959">Or matrix-free biobank WGS:</text>
+  <text x="284" y="484" class="cmd" style="fill:#095959">snipar-rdr snp-rhe</text>
   <text x="284" y="505" class="body">Streams genotypes in 1–2 passes</text>
   <text x="284" y="522" class="body">without O(n²) disk matrices;</text>
   <text x="284" y="539" class="body">keeps within-family blocks exact.</text>
 
   <!-- Stage 2: Estimation -->
   <rect class="box-ibd" x="566" y="38" width="202" height="156" rx="8"/>
-  <text x="580" y="62" class="cmd" fill="#1e446b">snipar-rdr joint12</text>
+  <text x="580" y="62" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
   <text x="580" y="83" class="body">Primary total IBD h²</text>
-  <text x="580" y="102" class="body">• 12 segregation &amp; REML</text>
-  <text x="580" y="119" class="body">  components + adjusted TT</text>
-  <text x="580" y="138" class="body">• --contrast-lanczos (SLQ)</text>
+  <text x="580" y="102" class="body">• Up to 12 components</text>
+  <text x="580" y="119" class="body">  with adjusted trio score</text>
+  <text x="580" y="138" class="body">• Optional Lanczos solver</text>
   <text x="580" y="157" class="file">&lt;out&gt;.estimates.tsv</text>
   <text x="580" y="174" class="file">&lt;out&gt;.qc.json</text>
 
   <rect class="box-snp" x="566" y="214" width="202" height="162" rx="8"/>
-  <text x="580" y="238" class="cmd" fill="#095959">snipar-rdr snp-fit</text>
-  <text x="580" y="257" class="body">(or <tspan class="cmd" fill="#095959">snp-rhe</tspan>)</text>
+  <text x="580" y="238" class="cmd" style="fill:#095959">snipar-rdr snp-fit</text>
+  <text x="580" y="257" class="body">(or <tspan class="cmd" style="fill:#095959">snp-rhe</tspan>)</text>
   <text x="580" y="278" class="body">• Marker-only direct h², or</text>
   <text x="580" y="297" class="body">• Joint marker + residual</text>
   <text x="580" y="314" class="body">  IBD with joint12-native</text>
-  <text x="580" y="333" class="body">• Fitted genomic SEs</text>
-  <text x="580" y="356" class="file">&lt;out&gt;.estimates.tsv</text>
+  <text x="580" y="333" class="body">• Request fitted SEs</text>
+  <text x="580" y="356" class="file">estimates.tsv</text>
 
   <rect class="box-snp" x="566" y="396" width="202" height="158" rx="8"/>
-  <text x="580" y="420" class="cmd" fill="#095959">snipar-rdr snp-rg</text>
+  <text x="580" y="420" class="cmd" style="fill:#095959">snipar-rdr snp-rg</text>
   <text x="580" y="441" class="body">Direct genetic correlation r_g</text>
   <text x="580" y="460" class="body">• Batches pairs by roster</text>
   <text x="580" y="479" class="body">• 3×3 covariance of</text>
@@ -117,28 +117,28 @@
 
   <!-- Stage 3: Reporting & Meta -->
   <rect class="box-out" x="794" y="38" width="152" height="236" rx="8"/>
-  <text x="808" y="64" class="title" fill="#ffffff">Single-trait review</text>
-  <text x="808" y="90" class="cmd" fill="#8ce0dc">snipar-rdr</text>
-  <text x="808" y="108" class="cmd" fill="#8ce0dc">  report</text>
-  <text x="808" y="134" class="body" fill="#dce8f0">Verifies roster,</text>
-  <text x="808" y="152" class="body" fill="#dce8f0">V_P, covariates &amp;</text>
-  <text x="808" y="170" class="body" fill="#dce8f0">joint covariances.</text>
-  <text x="808" y="198" class="body" fill="#dce8f0">Zero individual</text>
-  <text x="808" y="216" class="body" fill="#dce8f0">data exported.</text>
-  <text x="808" y="248" class="file" fill="#a8efe9">report.json</text>
+  <text x="808" y="64" class="title" style="fill:#ffffff">Single-trait review</text>
+  <text x="808" y="90" class="cmd" style="fill:#8ce0dc">snipar-rdr</text>
+  <text x="808" y="108" class="cmd" style="fill:#8ce0dc">  report</text>
+  <text x="808" y="134" class="body" style="fill:#dce8f0">Verifies roster,</text>
+  <text x="808" y="152" class="body" style="fill:#dce8f0">V_P, covariates &amp;</text>
+  <text x="808" y="170" class="body" style="fill:#dce8f0">joint covariances.</text>
+  <text x="808" y="198" class="body" style="fill:#dce8f0">Review locally</text>
+  <text x="808" y="216" class="body" style="fill:#dce8f0">before release.</text>
+  <text x="808" y="248" class="file" style="fill:#a8efe9">report.json</text>
 
   <rect class="box-out" x="794" y="302" width="152" height="252" rx="8"/>
-  <text x="808" y="328" class="title" fill="#ffffff">Bivariate &amp; meta</text>
-  <text x="808" y="354" class="cmd" fill="#8ce0dc">snp-rg-report</text>
-  <text x="808" y="376" class="body" fill="#dce8f0">Reviewed site</text>
-  <text x="808" y="394" class="body" fill="#dce8f0">signed triples.</text>
+  <text x="808" y="328" class="title" style="fill:#ffffff">Bivariate &amp; meta</text>
+  <text x="808" y="354" class="cmd" style="fill:#8ce0dc">snp-rg-report</text>
+  <text x="808" y="376" class="body" style="fill:#dce8f0">Reviewed site</text>
+  <text x="808" y="394" class="body" style="fill:#dce8f0">signed triples.</text>
   <line x1="808" y1="412" x2="932" y2="412" stroke="#456680" stroke-width="1"/>
-  <text x="808" y="436" class="cmd" fill="#8ce0dc">snp-rg-meta</text>
-  <text x="808" y="458" class="body" fill="#dce8f0">Pools 3×3 GLS</text>
-  <text x="808" y="476" class="body" fill="#dce8f0">across cohorts</text>
-  <text x="808" y="494" class="body" fill="#dce8f0">before forming r_g;</text>
-  <text x="808" y="512" class="body" fill="#dce8f0">Cochran Q test.</text>
-  <text x="808" y="538" class="file" fill="#a8efe9">pooled.tsv</text>
+  <text x="808" y="436" class="cmd" style="fill:#8ce0dc">snp-rg-meta</text>
+  <text x="808" y="458" class="body" style="fill:#dce8f0">Pools 3×3 GLS</text>
+  <text x="808" y="476" class="body" style="fill:#dce8f0">across cohorts</text>
+  <text x="808" y="494" class="body" style="fill:#dce8f0">before forming r_g;</text>
+  <text x="808" y="512" class="body" style="fill:#dce8f0">Cochran Q test.</text>
+  <text x="808" y="538" class="file" style="fill:#a8efe9">pooled.tsv</text>
 
   <!-- Arrows -->
   <path class="edge" d="M128 188 V208"/>

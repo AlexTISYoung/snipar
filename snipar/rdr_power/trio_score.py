@@ -20,7 +20,14 @@ LABEL = "trio_trio_adjusted"
 
 def _upper_nonzeros(mat, sel, m, blocked_codes):
     if sparse.issparse(mat):
-        sub = sparse.triu(mat[sel][:, sel], k=1, format="coo")
+        # Multiple contributions to one CSR coordinate must be summed
+        # before assigning a single value to its pair code. Work on the
+        # local slice only because deletion workers share read-only inputs.
+        local = mat.tocsr()[sel][:, sel]
+        if not local.has_canonical_format:
+            local.sum_duplicates()
+        sub = sparse.triu(local, k=1, format="coo")
+        sub.eliminate_zeros()
     else:
         sub = sparse.triu(sparse.coo_matrix(np.asarray(mat)[np.ix_(sel, sel)]), k=1, format="coo")
     if not sub.nnz:
