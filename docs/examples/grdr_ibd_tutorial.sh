@@ -78,6 +78,8 @@ def write_tsv(name, header, rows):
         w.writerows(rows)
 
 write_tsv("pedigree.tsv", "family_id child_id mother_id father_id block_id", ped)
+family_ids = sorted({row[0] for row in ped})
+write_tsv("families.tsv", "family_id exposure", [(f,rng.normal()) for f in family_ids])
 write_tsv("genotyped.tsv", "id", ((g,) for g in geno))
 write_tsv("phenotypes.tsv", "id trait_y age", phen)
 write_tsv("segments.tsv", "id1 hap1 id2 hap2 chrom start_cm end_cm", seg)
@@ -122,4 +124,43 @@ print(f"Primary IBD GRDR (joint12): h2 = {float(j12['h2']):.3f} "
 decision = qc["working_component_diagnostics"]["pair_evaluation"]["contrast_solver"]
 print("Sibling contrast solver:", decision["used"], decision["reason"])
 print("Active component weights:", {k: round(v, 3) for k, v in qc["weights"]["joint12"].items()})
+PY
+
+# 7. Replay the paired comparison, then test a measured family exposure.
+snipar-rdr sharing-test --ibd ibd_fit --out replay
+snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
+  --trait trait_y --covariates age --moderators families.tsv \
+  --moderator exposure --out exposed
+
+python - <<'PY'
+import csv, json, math
+
+with open("ibd_fit.sharing.tsv") as f:
+    r = next(csv.DictReader(f, delimiter="\t"))
+with open("replay.sharing.tsv") as f:
+    assert r == next(csv.DictReader(f, delimiter="\t"))
+v = float(r["within_se"])**2 + float(r["between_se"])**2 - 2*float(r["sampling_covariance"])
+assert math.isclose(v, float(r["working_se"])**2, rel_tol=1e-9)
+with open("review_summary.json") as f:
+    assert math.isclose(float(r["difference"]), json.load(f)["ibd"]["sharing"]["difference"])
+print("Comparison and paired SE verified. The randomly drawn exposure is a null example.")
+PY
+
+# 8. A separate illustration using two independent, invented studies.
+# The one-chromosome pilot above is ineligible for a genome-wide meta-analysis.
+printf 'cohort\tanalysis\tscale\twithin_h2\twithin_se\tbetween_h2\tbetween_se\tsampling_covariance\tcommon_h2\tcommon_se\n' > independent.tsv
+printf 'X\ttest-v1\tobserved\t0.30\t0.20\t0.10\t0.10\t0.01\t0.20\t0.10\n' >> independent.tsv
+printf 'Y\ttest-v1\tobserved\t0.90\t0.10\t0.70\t0.20\t-0.01\t0.80\t0.10\n' >> independent.tsv
+snipar-rdr ibd-meta --estimates independent.tsv --out check
+python - <<'PY'
+import csv, json, math
+with open("check.ibd_meta_matched.tsv") as f:
+    r, = csv.DictReader(f, delimiter="\t")
+    for key, expected in [("within_h2", .48), ("between_h2", .28), ("difference", .2)]:
+        assert math.isclose(float(r[key]), expected)
+with open("check.ibd_meta.json") as f:
+    x = json.load(f)["analysis"]["test-v1"]["estimates"]
+for k, ans in dict(common=.5, within=.78, between=.22, paired_difference=.2).items():
+    assert math.isclose(x[k]["estimate"], ans, rel_tol=1e-9)
+    print(f"{k}: {x[k]['estimate']:.3f}")
 PY

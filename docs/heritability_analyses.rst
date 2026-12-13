@@ -24,6 +24,14 @@ IBD, marker, joint and summary-statistic analyses.
    informative relatives, fit GRDR and check how the family comparisons
    contribute to the estimate. The script supplies the phased segments.
 
+:doc:`Compare sources of sharing and pool cohorts <rdr_sharing>`
+   Estimate heritability within and between families, test the paired
+   difference and combine independent studies under both models.
+
+:doc:`Test modification by a family characteristic <rdr_axc>`
+   Use a measured environment or a predicted parental score to test
+   whether genetic effects vary across families.
+
 :doc:`Combine SNPs and segment IBD <rdr_joint_tutorial>`
    Fit the same simulated phenotype with an array alone and jointly with
    IBD. Work through the total, the residual IBD coefficient and their
@@ -79,6 +87,8 @@ IBD, marker, joint and summary-statistic analyses.
    :maxdepth: 2
 
    First IBD analysis <rdr_ibd_tutorial>
+   Sharing and meta-analysis <rdr_sharing>
+   Family exposures and parental scores <rdr_axc>
    Array plus IBD example <rdr_joint_tutorial>
    WGS and marker matrices <rdr_snp>
    Without SNP matrices <rdr_randomized>

@@ -19,7 +19,7 @@ from .principal_kinship import CertifiedKinship
 from .quadratic import gram_terms, weighting
 from .sibship import SibshipDesign
 from .trio_design import TrioDesign
-from .trio_score import LABEL as ADJUSTED_TT, adjusted_score
+from .trio_score import DISJOINT, LABEL as ADJUSTED_TT, adjusted_score
 
 NAMES = [*BASIC, "sibship_fisher", "rdr_fisher"]
 EXISTING = ("within", "within_sum", "trio_rdr", "sibship_fisher", "rdr_fisher")
@@ -145,6 +145,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if binary_outcome is not None:
         from .binary import FamilyEntries
         blocks = FamilyEntries(n,(si,sj))
+        if joint12 and not ibd_working_weights:
+            blocks.prepare_pairs(e/np.sqrt(vp))
     notes={}
     sib=None
     if len(si):
@@ -190,6 +192,17 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     elif trio_score == "raw":
         notes["between_trios"] = dict(used=False, reason="legacy raw score, vulnerable to parental imbalance")
     reduced = None
+    # Preserve a pure between-trio score for the within/between comparison.
+    # It is deliberately excluded from every original fitting group and pilot.
+    if (joint12 and trio_score == "adjusted" and trios and ADJUSTED_TT not in component_names
+            and notes["between_trios"].get("reason") in {
+                "singleton design", "no measured sibships or complete trios",
+                "no measured complete-trio sibling pairs", "all measured sibling pairs are complete trios"}):
+        extra, report = adjusted_score(trios, ids, families, len(si), comparison_only=True)
+        notes["sharing_trios"] = report
+        if extra is not None:
+            kernels.append(extra)
+            component_names.append(DISJOINT)
     if "stream" in edges:
         if not joint12 or origin_resolved or ibd_working_se or ibd_working_weights:
             raise ValueError("Streamed pair summaries require pooled joint12 with sibling working covariance")
@@ -204,8 +217,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     else:
         available=[i for i,z in enumerate(kernels) if z is not None]
     labels=[component_names[i] for i in available]; scored=[kernels[i] for i in available]
-    baseline_count = len(scored)
-    response = np.ones(baseline_count)
+    baseline_count = len(scored) - int(DISJOINT in labels)
+    response = np.ones(len(scored))
     origin_stages = {}
     if origin_resolved:
         resolved = edges.get("origin_edges", edges)
@@ -494,6 +507,16 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                           pair_counts=dict(zip(BASIC,counts.tolist())),unavailable=[nm for nm in (NAMES + (['contrast_reml'] if joint12 else [])) if nm not in labels],
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
+    if joint12 and "joint12" in estimates:
+        from .sharing import component_summary, diagnostic
+        sharing_gram = traces / vp**2 if ibd_working_weights else totals
+        model = "fitted_ibd" if ibd_working_weights else "sibship"
+        diagnostics["sharing_test"] = diagnostic(labels, values, sharing_gram, h0, model=model)
+        diagnostics["component_summary"] = component_summary(
+            labels, values, sharing_gram, estimates["joint12"], model)
+    if DISJOINT in labels:
+        diagnostics["pair_counts"][DISJOINT] = notes["sharing_trios"]["pairs"]
+        diagnostics["derivatives"][DISJOINT] = notes["sharing_trios"]["sum_squares"]
     if ADJUSTED_TT in labels:
         diagnostics["pair_counts"][ADJUSTED_TT] = notes["between_trios"]["pairs"]
         diagnostics["derivatives"][ADJUSTED_TT] = notes["between_trios"]["sum_squares"]
@@ -535,6 +558,16 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         diagnostics["liability"] = blocks.summarize(
             binary_outcome,families,e/np.sqrt(vp),sibling[keep,2],rho,labels,estimates,
             gaussian=not ibd_working_weights)
+        test = diagnostics.get("sharing_test", {})
+        if test.get("weights"):
+            try:
+                if not ibd_working_weights and "between" in test["weights"]:
+                    blocks.collect_pairs(labels,scored,den,test["weights"]["between"])
+                test["liability"] = blocks.sharing(
+                    test, diagnostics["liability"], families, e/np.sqrt(vp), sibling[keep,2],
+                    rho, labels, gaussian=not ibd_working_weights)
+            except (ArithmeticError, ValueError, LinAlgError) as err:
+                test["liability_warning"] = str(err)
     return estimates, diagnostics
 
 
@@ -630,7 +663,15 @@ def main(argv=None, joint12=False):
                    help='Maximum concurrent delete-group refits (automatic from CPU, memory and group count).')
     p.add_argument('--jackknife-memory-gib', type=float,
                    help='Optional total process memory allowance in GiB for choosing delete-group concurrency.')
+    if joint12:
+        from .. import rdr_axc
+        rdr_axc.arguments(p.add_argument_group("Exploratory moderation of genetic effects"))
     args=p.parse_args(argv)
+    if joint12:
+        try:
+            rdr_axc.validate(args)
+        except ValueError as err:
+            p.error(str(err))
     interval_method = getattr(args, 'interval_se', 'jackknife')
     if args.jackknife_groups is None:
         args.jackknife_groups = 0 if interval_method == 'working' else 12
@@ -860,7 +901,16 @@ def main(argv=None, joint12=False):
     qc['weights']={k:v['weights'] for k,v in result.items()}
     if joint12:
         qc['interval_method'] = interval_method
+        if 'sharing_test' in qc:
+            from .sharing import write_components, write_summary
+            write_summary(args.out, args.trait, qc['sharing_test'])
+            write_components(args.out, qc)
     Path(str(args.out)+'.qc.json').write_text(json.dumps(qc,indent=2,allow_nan=False)+'\n')
+    if joint12 and (args.moderators or args.parental_pgs):
+        try:
+            rdr_axc.run(args, des, yy, xx)
+        except (ValueError, KeyError, OSError, TypeError, LinAlgError) as exc:
+            p.error(f"IBD estimates written. The requested AxC analysis failed. {exc}")
     primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")
 

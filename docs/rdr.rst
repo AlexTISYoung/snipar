@@ -743,6 +743,13 @@ covariance, including estimation of the common phenotype denominator.
 ``upper_95``. Working intervals use the normal multiplier. The default
 ``joint12`` run fits the full roster once.
 
+Read :doc:`rdr_sharing` to compare sharing **within sibships** with
+sharing **between families**. The standard fit writes ``*.sharing.tsv``,
+``*.components.tsv`` and ``*.component_covariance.tsv``. Use
+``snipar-rdr ibd-meta`` to pool the full and separate estimates from
+independent cohorts. For a direct test with a family exposure or parental
+score see :doc:`rdr_axc`.
+
 The QC JSON includes ``working_information`` when the comparison is
 identified. Its three groups are the between-family equations involving
 one-parent families, the remaining between-family equations and the

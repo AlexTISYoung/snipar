@@ -90,6 +90,54 @@ The 144 contrasts in this example use the exact solver.
 ``review_summary.json`` describes a pilot analysis. The command writes
 a local file. Apply your study's disclosure rules before sharing results.
 
+5. Compare the two sources of inheritance
+------------------------------------------
+
+.. literalinclude:: examples/grdr_ibd_tutorial.sh
+   :language: bash
+   :start-after: # 7. Replay the paired comparison, then test a measured family exposure.
+   :end-before: python -
+
+Open ``ibd_fit.sharing.tsv``. The sibling estimate is 0.322 (SE 0.536).
+The estimate from pairs of children in different families is 0.436
+(SE 0.638). Both use the same outcome and some of the same children.
+Subtract twice their sampling covariance (0.000675) from the sum of their
+sampling variances. Taking the square root gives the SE of 0.833 for the
+difference of −0.114. The test of equality gives *P* = 0.891.
+
+``sharing-test`` recovers this row from the saved fit. The estimate in
+``ibd_fit.estimates.tsv`` uses additional information, including contrasts
+whose likelihood uses both sources of sharing. Subtracting it from the
+sibling estimate would give a different comparison.
+
+The second command uses a simulated exposure shared by the siblings.
+Read the two-parameter test in ``exposed.axc.json``. Here the exposure has
+no effect by construction. This experimental analysis asks whether genetic
+effects vary with that particular exposure. The paired test above asks the
+broader question of whether the two estimates differ. See
+:doc:`rdr_axc` for the assumptions for imputed parental scores.
+
+6. Combine results across studies
+----------------------------------
+
+This pilot covers only one chromosome. Use two invented genome-wide
+studies to see how differences in precision affect the meta-analysis.
+
+.. literalinclude:: examples/grdr_ibd_tutorial.sh
+   :language: bash
+   :start-after: # 8. A separate illustration using two independent, invented studies.
+   :end-before: python -
+
+Inspect ``check.ibd_meta.tsv``. The common estimate is 0.50 (SE 0.071).
+The separate estimates are 0.78 (SE 0.089) and 0.22 (SE 0.089).
+Each study gives a difference of 0.20. The paired analysis therefore
+gives 0.20 (SE 0.145), even though the two separate meta-estimates
+differ by 0.56. Open ``check.ibd_meta_matched.tsv`` to see how this
+works. With the same weights of 0.70 for X and 0.30 for Y on each
+side, the estimates are 0.48 and 0.28. Check all four sets of weights
+in ``check.ibd_meta_weights.tsv``. For reviewed cohort reports and
+multiple outcomes see :doc:`rdr_sharing`.
+
 See the :doc:`IBD method guide <rdr>` for the input columns, the
 definition of each comparison and the whole-genome workflow. To see what
 an array adds, continue to :doc:`rdr_joint_tutorial`.

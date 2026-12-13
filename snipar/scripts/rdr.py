@@ -13,6 +13,15 @@ def main(argv=None):
     if argv[:1] == ["balance"]:
         from snipar.rdr_balance import main as balance
         return balance(argv[1:])
+    if argv[:1] == ["axc"]:
+        from snipar.rdr_axc import main as axc
+        return axc(argv[1:])
+    if argv[:1] == ["ibd-meta"]:
+        from snipar.rdr_ibd_meta import main as meta_ibd
+        return meta_ibd(argv[1:])
+    if argv[:1] == ["sharing-test"]:
+        from snipar.rdr_power.sharing import main as sharing_test
+        return sharing_test(argv[1:])
     if argv[:1] == ["report"]:
         from snipar.rdr_report import main as report
         return report(argv[1:])
@@ -92,6 +101,9 @@ def main(argv=None):
     f.add_argument("--min-first-stage-f",type=float,default=10.,
                    help="omit weak signed derivatives from GMM; squared block-based signal-to-noise threshold")
     commands.add_parser("balance",help="check signed IBD against parental sharing in a completed design, without phenotypes")
+    commands.add_parser("axc",help="test whether the IBD slope varies with a measured or imputed family exposure")
+    commands.add_parser("sharing-test",help="compare within-sibship and between-family IBD estimates from a saved joint12 fit")
+    commands.add_parser("ibd-meta",help="pool common, within-sibship and between-family IBD estimates across studies")
     commands.add_parser("report",help="check matching cohort outputs and prepare a local summary for review")
     commands.add_parser("standardize",help="adjust screened traits for ancestry-dependent means and variances in held-out pedigrees")
     commands.add_parser("screen",help="screen all available phenotypes and intersections for observed family information")

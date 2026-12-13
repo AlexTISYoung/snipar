@@ -167,4 +167,27 @@ If using the shell scripts, set `PHENOTYPES=results/adjusted/phenotypes.tsv` and
 - Keep participant lists, pedigree files, IBD files, genotype and phenotype records, logs and all intermediate matrices at the site. Traceback paths and local trait labels have no place in the shared summary.
 - Identify potentially overlapping studies, releases and published estimates. We will include one independent estimate per cohort and phenotype. Where overlap cannot be ruled out, choose one analysis. For a trait pair, the coordinating centre combines the three signed coefficients by generalized least squares and calculates the genetic correlation once. The site protocol code and marker target must agree. The name of a bin alone cannot establish equivalent tagging across studies.
 
+### Pool the genetic correlations
+
 See the [meta-analysis documentation](https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/docs/rdr_correlations.rst) for the two-column manifest of reviewed reports. For example, `snipar-rdr snp-rg-meta --sites sites.tsv --out pooled` accepts independent genome-wide studies. Evaluate heterogeneity and check the standardized covariance estimates before interpreting a pooled correlation.
+
+### Pool the IBD estimates
+
+For every outcome we will report the estimate under a common parameter and separate estimates from sharing within sibships and between families. A sibling estimate and a pooled estimate from the same people are dependent. Please retain the sampling covariance of the within and between estimates. The current `joint12` writes it in `*.sharing.tsv` automatically and `report` includes the signed estimates, their SEs and covariance in the reviewed JSON. No pedigree deletions are needed. Keep estimates below zero or above one.
+
+For binary outcomes, include the second scale with `--include-liability` when the model applies. The within and between estimates can have different responses to a change in liability sharing. The software propagates both responses. Review prevalence, ascertainment and trait definitions across sites before pooling. Use one scale per analysis.
+
+For an earlier result try `snipar-rdr sharing-test --ibd results/ibd --out results/recovered`. If the original score covariance is absent, also supply the original `--design` and `--phenotypes` and the trio file if used. Add `--sharing results/recovered.sharing.json` to the local `report` command. Keep this replay file and the original QC at the site.
+
+The coordinating analyst prepares a two-column tab-separated file. Each row pairs the agreed cohort code with the path to the approved genome-wide report. A cohort can contribute one report per outcome. For two or more outcomes add `--panel`. Each analysis code must mean the same phenotype, adjustment and protocol across sites.
+
+```bash
+printf 'cohort\treport\nSTUDY_A\ta.json\nSTUDY_B\tb.json\n' > sites.tsv
+snipar-rdr ibd-meta --sites sites.tsv --out combined
+# For eligible binary traits with a reviewed liability analysis
+snipar-rdr ibd-meta --sites binary_sites.tsv --scale liability --out binary_combined
+```
+
+Read `*.ibd_meta.tsv` alongside `*.ibd_meta_weights.tsv`. The `common` row pools the full GRDR estimate once per study. The `within` and `between` rows each use all independent studies with that estimate. The `paired_difference` row first subtracts the between estimate from the within estimate in each cohort providing both, then pools the differences. This keeps a change in study mix from masquerading as a difference between methods. `*.ibd_meta_matched.tsv` shows the within and between estimates on identical cohort weights, along with their difference, covariance and paired test. `*.ibd_meta.json` also gives the sampling covariance of the two separately pooled estimates. We will report heterogeneity for each row.
+
+Published sibling-only estimates can contribute to `within` and `common`. Classify other estimates according to the comparisons actually included. Use the pooled row alone when their components cannot be separated. Resolve sample overlap before inclusion. The [worked example](https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/docs/rdr_sharing.rst) gives the `--estimates` input for independent published estimates. No individual information or comparisons of families across cohorts are needed.

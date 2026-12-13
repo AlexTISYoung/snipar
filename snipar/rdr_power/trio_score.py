@@ -16,6 +16,7 @@ from scipy import sparse
 from .quadratic import Quadratic
 
 LABEL = "trio_trio_adjusted"
+DISJOINT = "trio_trio_disjoint"
 
 
 def _upper_nonzeros(mat, sel, m, blocked_codes):
@@ -135,7 +136,7 @@ def blocked_pairs(rows, lineage):
             for i in children[f] for j in children[g]]
 
 
-def adjusted_score(trios, ids, families, sibling_pairs, *, batch=128):
+def adjusted_score(trios, ids, families, sibling_pairs, *, batch=128, comparison_only=False):
     """Return a unit-response quadratic and diagnostics, or a reason to omit.
 
     Use R, B and C from the *same* trio matrices. Zero child-sharing pairs
@@ -143,8 +144,11 @@ def adjusted_score(trios, ids, families, sibling_pairs, *, batch=128):
     temporary storage. The fitted constant on eligible entries is stored as
     a rank-one correction with exceptions on the diagonal and blocked pairs.
     """
-    info = {"score": LABEL, "used": False}
-    if not trios or not sibling_pairs:
+    # The primary pooled estimator avoids a near-duplicate of ordinary RDR.
+    # A pure between-family estimate still needs disjoint trios when every
+    # measured sibship (or none of them) has both parents genotyped.
+    info = {"score": DISJOINT if comparison_only else LABEL, "used": False}
+    if not trios or (not comparison_only and not sibling_pairs):
         return None, {**info, "reason": "no measured sibships or complete trios"}
     lookup = {v: i for i, v in enumerate(ids)}
     mapped = np.fromiter((lookup.get(t, -1) for t in trios["ids"].astype(str)), dtype=np.int64)
@@ -154,9 +158,9 @@ def adjusted_score(trios, ids, families, sibling_pairs, *, batch=128):
     _, count = np.unique(fam, return_counts=True)
     inside = int(count @ (count - 1)) // 2
     info["complete_sibling_pairs"] = inside
-    if not inside:
+    if not comparison_only and not inside:
         return None, {**info, "reason": "no measured complete-trio sibling pairs"}
-    if inside == sibling_pairs:
+    if not comparison_only and inside == sibling_pairs:
         return None, {**info, "reason": "all measured sibling pairs are complete trios"}
     if trios.get("between_excluded", ()) is None:
         return None, {**info, "reason": "legacy design lacks the family overlap mask"}

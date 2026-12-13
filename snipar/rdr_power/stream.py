@@ -471,6 +471,7 @@ def reduce(
     matrix_free_anchor=False,
     lanczos=None,
     binary_blocks=None,
+    scores_only=False,
 ):
     """Accumulate exact traces with the phenotype denominator in the last row.
 
@@ -513,17 +514,18 @@ def reduce(
     stats = np.zeros((7, 5))
     overlap = _overlap(other, f, home)
     cross = np.zeros((3, 7, len(kernels) + 1))
-    cached = grm is None and not edges.get("singleton_parent_design", False)
+    cached = not scores_only and grm is None and not edges.get("singleton_parent_design", False)
     if cached and metadata.get("sibling_contrast_cache") != 1:
         raise ValueError(
             "Supply --grm for a previous design, or rebuild with design --hbd "
             "to fit joint12 directly from the new cache"
         )
-    t = contrast.sibling_basis(families)
+    # Replaying the pure sharing scores needs no sibling-contrast matrix.
+    t = sparse.csr_matrix((0, n)) if scores_only else contrast.sibling_basis(families)
     d = t.shape[0]
     ct = t.T.tocsr()
     columns = ct.indptr, ct.indices, ct.data
-    fixed_basis = contrast.fixed_space(t, x - x.mean(axis=0))
+    fixed_basis = np.empty((0,0)) if scores_only else contrast.fixed_space(t, x - x.mean(axis=0))
     upper = int(metadata.get("cross_pairs", n * n)) + int(metadata.get("contrast_extra_pairs", 0))
     plan = contrast_plan.choose(
         d, fixed_basis.shape[1], upper, 0 if grm is None else grm[0].nnz, request=lanczos
@@ -550,6 +552,8 @@ def reduce(
             if packed is not None:
                 _record_anchor(packed, i, j, q, c)
             _observe(i, j, c, q, r, home, stats, seen, sums, block, variables, act)
+            if binary_blocks is not None:
+                binary_blocks.observe_pairs(i,j,c,q)
             _trio_terms(overlap, cross, i, j, q, c, home)
             if parts is not None:
                 for chan in np.unique(c):
@@ -613,6 +617,9 @@ def reduce(
     if binary_blocks is not None:
         binary_blocks.collect_streamed(order,rest,u,ab)
     del act, ab, variables, P
+    if scores_only:
+        return Result(available, np.array([numerators[k] for k in available]), normal, None,
+                      dict(method="streamed_family_pairs", measured_pairs=total))
     if cached and parts is not None:
         reduced = reduced + parts.release(0)
 

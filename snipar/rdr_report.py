@@ -5,6 +5,7 @@ procedure. Keep the proposed summary local until the site reviews it.
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -63,8 +64,16 @@ def _inventory(row):
     return dict(groups=groups, measured=row["measured"], measured_pairs=row["measured_pairs"])
 
 
-def _ibd(prefix, trait):
+def _ibd(prefix, trait, replay=None):
     qc = _fit(prefix)
+    if replay is not None:
+        link = json.loads(replay.read_text())
+        digest = hashlib.sha256(Path(str(prefix)+".qc.json").read_bytes()).hexdigest()
+        if link["source_sha256"] != digest:
+            raise ValueError("Sharing results were recovered from a different IBD fit")
+        if "sharing_test" in qc and qc["sharing_test"] != link["sharing_test"]:
+            raise ValueError("Two different sharing summaries supplied for one fit")
+        qc["sharing_test"] = link["sharing_test"]
     if qc["trait"] != trait:
         raise ValueError("IBD trait does not match the requested trait")
     if qc["interval_method"] != "working":
@@ -97,6 +106,11 @@ def _ibd(prefix, trait):
         phenotype_variance=vp,
         estimates=estimates,
     )
+    # Exclude local identifiers, paths, score labels, weights and working trace matrices.
+    if qc.get("sharing_test", {}).get("weights") or ("sharing_test" not in qc and
+            "trace_gram" in qc.get("working_component_diagnostics",{}).get("ibd_working_weights",{})):
+        from .rdr_power.sharing import from_qc, reviewed
+        out["sharing"] = reviewed(from_qc(qc))
     if "existing" in estimates:
         out["precision_ratio"] = (
             estimates["existing"]["working_se"] / estimates["joint12"]["working_se"]
@@ -203,6 +217,9 @@ def _binary_summary(args, qc, out):
     )
     _match(info["population_prevalence"], r["population_prevalence"], "population prevalence")
     result = dict(prevalence_source=source, joint12=dict(h2=_num(r["liability_h2"]), se=e, method=method))
+    if qc.get("sharing_test",{}).get("liability"):
+        from .rdr_power.sharing import from_qc, reviewed
+        result["sharing"] = reviewed(from_qc(qc)["liability"])
     if source == "supplied":
         result["population_prevalence"] = _num(info["population_prevalence"], True)
     if args.markers:
@@ -264,8 +281,11 @@ def summarize(args):
         out["after_origin_policy"] = _inventory(row["after_origin_policy"])
         if row.get("one_parent_map_coverage") is not None:
             out["one_parent_map_coverage"] = _num(row["one_parent_map_coverage"])
+    replay = getattr(args, "sharing", None)
+    if replay and not args.ibd:
+        raise ValueError("Use --sharing with its original --ibd fit")
     if args.ibd:
-        qc, ibd = _ibd(args.ibd, args.trait)
+        qc, ibd = _ibd(args.ibd, args.trait, replay)
         target = out.get("after_origin_policy", out["inventory"])
         if (
             ibd["measured"] != target["measured"]
@@ -298,6 +318,7 @@ def main(argv=None):
     p.add_argument("--scope", choices=("inventory", "pilot", "genome"), required=True)
     p.add_argument("--plan", type=Path, required=True, help="JSON from snipar-rdr plan")
     p.add_argument("--ibd", type=Path, help="Prefix of joint12 output")
+    p.add_argument("--sharing",type=Path,help="Local .sharing.json replay of this older --ibd fit")
     p.add_argument("--markers", type=Path, help="Prefix of matched exact snp-fit output")
     p.add_argument(
         "--marker-weights",
