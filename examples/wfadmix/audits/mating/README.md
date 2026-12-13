@@ -2,6 +2,8 @@
 
 **Yes, in the first admixed generation in this model.** When the source means differ genetically by one phenotype SD, and mates are chosen on both phenotype and ancestry, the A founders in mixed couples have mean genetic value +0.379 and their B partners −0.378. The corresponding means across the entire founder population are about +0.5 and −0.5. The genetic contrast among the founders of mixed families is therefore about 24% smaller. Transmission remains Mendelian. Which genetic backgrounds make it into informative families has changed.
 
+For a derivation of the generation-20 reversal and a population model with continued rare mixed unions, see the [human-map study](../transmission/README.md) and its [mathematical note](../transmission/transmission.pdf).
+
 ## How much changed
 
 Each row averages 192 independent simulated populations of 4,096 couples. The genetic difference is one within-source founder phenotype SD and the environmental difference is zero. Spouse correlations refer to the founder generation. The last three columns are SD per full A-for-B replacement. Parentheses give Monte Carlo standard errors of means.

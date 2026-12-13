@@ -10,6 +10,10 @@ These simulations examine three different reasons why a fitted coefficient can d
 
 The PC result is about the difference between two predictors. The mating simulation assumes exact ancestry and tests how parents become informative. The screening example measures errors in inferred tracts. Their numerical results apply to the particular simulations. The source names identify reference pools.
 
+## Why the mating result can reverse
+
+The [mathematical follow-up](transmission/transmission.pdf) derives the transmission target and tracks source means under rare, phenotype-dependent mixing. At generation 20 the common-pool slope is 1.098 SD on a 22-autosome map. Recurrent rare mixing gives 0.658 SD on the same map. See the [LaTeX source, simulation and checks](transmission/README.md).
+
 ## Running the checks
 
 Install SNIPar from this checkout using the [example setup](../README.md), then work in `examples/wfadmix`. Use the same Python environment for SNIPar and the scripts. The mating simulation needs no external data. Its [numerical verification](mating/verify.py) also checks the packaged aggregate tables without regenerating all the populations.
