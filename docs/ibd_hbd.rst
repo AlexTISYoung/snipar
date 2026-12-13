@@ -546,6 +546,14 @@ new baseline run on it. Subsetting an old LD score file leaves contributions
 from markers outside the intersection. This comparison does not change
 parental imputations from ``family.py``. Refit those separately if needed.
 
+On the synthetic workbench example we replaced the reference frequencies
+and LD scores on the same 6,000 chromosome 22 markers. After rebuilding the
+design and the matrix, all 60 sibling summaries changed. The 84
+between-family design rows and 7,080 nonsibling entries of the relatedness
+matrix were identical. If using a relatedness matrix made with
+``reml-grm --sibling-design``, rebuild it from the new design so its
+sibling and diagonal entries agree with the current calls.
+
 .. _ibd_reference_validation:
 
 Validation and limits
@@ -692,3 +700,104 @@ small positive error in the joint estimate, sensitivity to the marker
 panel and limited empirical validation warrant checking both methods
 before adopting the joint caller in a new cohort. The GRDR estimator
 itself is unchanged.
+
+Checking the automatic screen in the cohort workflow
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+We ran the cohort scripts on 1,728 simulated sibling pairs. Half had
+parents who were cousins. We used the first four batches to compare
+screens and the last four to assess the selected rule. We statistically
+rephased the transmitted genotypes before calling IBD. In the 432
+held-out pairs born to cousins, the error in :math:`D` was as follows.
+Each value is the root mean squared error of chromosome averages.
+
+.. list-table:: Detecting sharing inherited through different parents
+   :class: estimator-options
+   :header-rows: 1
+   :widths: 48 24 28
+
+   * - Screen
+     - Pairs given full fit
+     - RMSE (simulation SE)
+   * - Homozygosity alone
+     - 201 of 432
+     - 0.01936 (0.00335)
+   * - Homozygosity or extra matches
+     - 223 of 432
+     - 0.00758 (0.00086)
+   * - Always fit the general model
+     - 432 of 432
+     - 0.00740 (0.00090)
+
+In all 864 held-out pairs the automatic procedure used the full model
+for 243 pairs. Across all eight rephased batches the relative change in
+GRDR information compared with always fitting the full model was +0.077%
+(95% simulation interval −0.015 to +0.168%). We measured information as
+the squared response of the mean estimate to a change in simulated
+heritability, divided by its sampling variance. The phenotype simulation
+used 432 offspring per fit and heritability 0.40. This is an estimate for
+the chromosome 22 experiment. The proportion of pairs needing the full
+model depends on the cohort and the marker grid.
+
+These results support automatic selection for the cohort workflow.
+Use the full model directly for a known inbred pedigree. With one parent
+masked, the general model reduced mean squared dosage error by 8.0%
+(95% interval 4.8 to 11.2%) among pairs born to cousins and by 0.07%
+(−0.35 to +0.49%) in other families. The two procedures also differed
+in how they predicted unseen alleles.
+
+.. _ibd_reference_transfer:
+
+Which errors matter when the reference comes from another population?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For sibling GRDR, compare chromosome averages of
+:math:`D = R - (F_1+F_2)/2` with known inheritance where possible.
+Check the mean error and the regression slope of truth on the estimate
+as well as their correlation. For imputation, mask a parent and compare
+the predicted allele dosage to the observed genotype. An untransmitted
+allele can remain unknown even when inheritance has been inferred exactly.
+
+We used public 1000 Genomes chromosome 22 haplotypes to simulate 840 sibling
+pairs with parents drawn from five African populations (AFR). The same
+8,357 SNPs passed filtering in both panels. Separate sets of 255 people
+from the African or European (EUR) populations supplied allele frequencies
+and LD weights. All comparisons used the same transmissions, calls of
+the genotypes, mask and analysis map. Intervals reflect eight independent
+draws of families and meioses from fixed pools of haplotypes.
+
+**Phased calls.** With automatic selection, the correlation with true
+:math:`D` was 0.998868 with AFR and 0.998875 with EUR. The relative change
+in squared correlation was +0.0015% (95% interval −0.0012 to +0.0043%).
+The effects on mean error partly cancelled. Replacing only allele
+frequencies increased mean error by 0.00195. Replacing only LD weights
+reduced it by 0.00155. Replacing both increased it by 0.00038. The
+corresponding increase in the reverse experiment, using AFR for European
+pairs, was 0.01052. Reference mismatches can have different consequences
+in different populations.
+
+**Unphased calls.** The general model was more sensitive to the
+frequencies. Correlation fell from 0.99885 to 0.99670 with EUR, a
+0.43% loss in squared correlation (95% interval 0.32 to 0.53%).
+RMSE rose from 0.0121 to 0.0230. The slope of true on estimated
+sharing increased from 1.0026 to 1.0245. In a sibling-difference
+regression on a known phenotype scale, that slope multiplies the
+genetic coefficient. The calculation concerns a single chromosome
+and one component of GRDR. A pooled panel of 514 people from both
+groups gave correlation 0.99890 and slope 1.0024.
+
+**Predicting an unseen allele.** We masked the two parents in 280 of
+the AFR families and one parent in another 280. All fits used the full
+phased model. Using EUR for both segment inference and unseen alleles
+increased mean squared dosage error by 47.6% (45.4 to 49.9%) for the
+mean genotype of two missing parents and by 30.9% (30.0 to 31.7%) for
+one missing parent. Using AFR frequencies for unseen copies while
+leaving the EUR segment calculation unchanged reduced these increases
+to 0.35% (0.11 to 0.60%) and 0.02% (−0.21 to 0.25%).
+
+For a mixed cohort use a representative panel. If predicting parental
+genotypes, consider ancestry adjustment separately. Using a pooled
+panel with ``family.py --pcs`` and a known parental ancestry coordinate
+gave excess errors of 0.87% and 0.28% in the same comparisons. This was
+an idealized covariate. Estimated PCs may perform differently. GRDR with
+observed segregation does not require predicting the unseen alleles.
