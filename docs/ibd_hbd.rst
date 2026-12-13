@@ -36,6 +36,8 @@ ancestral copies, but only **one** transmission of the same physical
 parental homolog to the two children. In the last family the siblings
 share an ancestral copy even though each received a different homolog
 from each parent. See :ref:`the calculation <two_kinds_of_ibd>` below.
+The final step adds their mother's genotypes and checks the
+:ref:`parental sharing and transmission probabilities <ibd_typed_parents>`.
 
 .. _ibd_reference_panel:
 
@@ -404,6 +406,89 @@ number of replacements per marker. ``robust_imputed_par_gts`` retains
 the physical-transmission construction. Supplying ``--ibd-reference``
 alone calibrates the caller, without changing the ordinary imputer's
 frequency model.
+
+.. _ibd_typed_parents:
+
+When both parents are genotyped
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Consider the last family in the example. The father's homologs are A
+and B, and the mother's are C and D. The first child inherited A and C,
+and the second inherited B and D. On the middle interval A and D share
+an ancestor. The parents therefore have one match out of four, giving
+a diploid relationship of 1/2. Neither parent transmitted the same
+physical homolog twice.
+
+Run the example at the top of the page, then work in the directory
+it created. The last command in the example is equivalent to::
+
+   ibd.py --vcf quad.vcf --pedigree ped.txt --phased-ibd \
+       --ibd-reference panel@.ibd.reference.tsv.gz --no-quality-filter \
+       --p_error 0.001 --hbd --family-posteriors --out quad@
+
+The full model uses the parents and children in one likelihood.
+``--family-posteriors`` writes selected probabilities from this calculation
+and implies ``--posterior``. It is also available with ``family.py --ibd``.
+Use ``--hbd`` for this export. Automatic selection can skip the full
+calculation even in a family with both parents genotyped.
+
+In Python, read the marker nearest 27.5 Mb::
+
+   import h5py
+   import numpy as np
+
+   with h5py.File("quad22.ibd.posterior.hdf5") as h:
+       g = h["hbd/typed"]
+       j = np.argmin(abs(h["positions"][:] - 27_500_000))
+       print(g["ids"][0].astype(str))
+       print(g["parents"][0, j].round(3))
+       print(g["matches"][0, j].round(3))
+       print(g["phase"][0, j, :2, :].round(3))
+
+The second match probability is close to one. The first child received
+the first homolog of each parent. The second received the second homolog
+of each. In both children the first input haplotype is paternal.
+
+.. list-table:: Entries in ``hbd/typed``
+   :header-rows: 1
+   :widths: 22 78
+
+   * - Dataset
+     - Interpretation
+   * - ``ids``
+     - Up to four sibling IDs followed by father and mother. Each row
+       indexes one fit with at least one genotyped parent. Locate the row
+       here, independently of the sibling ``pairs`` and imputation rows.
+   * - ``parents``
+     - For each fit and marker, the HBD probabilities of the father and
+       mother, their diploid relatedness and the probability of any
+       match between them. The last two require both parents.
+   * - ``matches``
+     - With phased data, the probabilities that paternal and maternal
+       input haplotypes 00, 01, 10 and 11 match by descent. Relatedness is
+       half their sum. More than one match is possible.
+   * - ``phase``
+     - With phased data, three probabilities per fit, marker and sibling
+       in ``ids`` order. They give the probability that the child's first
+       input haplotype is paternal, that the father transmitted his first
+       input haplotype, and that the mother transmitted her first input
+       haplotype.
+
+The marker axis follows ``positions``. Haplotype indices start at zero
+and refer to the **input order at each marker**. A change in a label
+can reflect a phase switch. A homozygous marker by itself cannot
+distinguish input order. A missing parent has a blank ID and unavailable
+quantities are NaN. With one typed parent the child's origin probability
+and the typed parent's copy probability are still available. Larger or
+incomplete sibships give one row per pairwise fit. Repeated appearances
+of a parent or child are dependent.
+
+These probabilities are useful for checking the fit. Check their
+calibration on informative sites before choosing a threshold. For
+GRDR keep the original chromosome-wide origin and segment files. The
+joint export covers retained sibling markers and does not reorient
+the haplotypes used by hap-IBD. The separate ``hbd/parental`` array is
+for genotype imputation.
 
 Using PCs for parental imputation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

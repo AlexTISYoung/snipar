@@ -26,6 +26,12 @@ def add_options(parser):
         "jointly and use pairwise fits in larger families. Enables HBD-aware imputation.",
     )
     parser.add_argument(
+        "--family-posteriors", action="store_true",
+        help="With --hbd, save parental IBD and, for phased input, parent-of-origin and "
+             "transmitted haplotype probabilities from the joint fit in the posterior HDF5. "
+             "Requires at least one typed parent for a family to contribute. Implies --posterior.",
+    )
+    parser.add_argument(
         "--hbd-tract-cm",
         type=float,
         help="Mean interval between parental identity renewals in cM (default 12.5).",
@@ -43,6 +49,9 @@ def add_options(parser):
 def options(args):
     prior = getattr(args, "hbd_prior", None)
     tract = getattr(args, "hbd_tract_cm", None)
+    family = getattr(args, "family_posteriors", False)
+    if family and getattr(args, "hbd", False) is not True:
+        raise ValueError("--family-posteriors requires --hbd to fit every family without screening")
     if not getattr(args, "hbd", False):
         if prior is not None or tract is not None:
             raise ValueError("HBD parameters require --hbd")
@@ -50,6 +59,8 @@ def options(args):
     if tract is not None and (not np.isfinite(tract) or tract <= 0.0):
         raise ValueError("--hbd-tract-cm must be positive and finite")
     result = dict(prior=partition_prior(*(prior or ())), tract_cm=tract or 12.5)
+    if family:
+        result["family_posteriors"] = True
     if args.hbd == 'auto':
         result['adaptive'] = True
     return result
@@ -80,6 +91,46 @@ class Batch:
     families: list
     model: object
     reason: object = None
+    typed: object = None
+
+    def _write_typed(self, group, m, layout):
+        """One row per typed family fit, with its own IDs, independent of imputation."""
+        if "typed" not in group:
+            g = group.create_group("typed")
+            g.attrs.update(version=1, phased=self.model.phased,
+                           definition="Families with a typed parent. Missing parents and unused sibling slots are NaN.")
+            g.create_dataset("ids", (0, 6), maxshape=(None, 6), dtype=self.model.name_dtype).attrs[
+                "columns"
+            ] = "sib1 sib2 sib3 sib4 father mother"
+
+            def create(key, shape, columns, definition):
+                g.create_dataset(
+                    key, (0, m, *shape), maxshape=(None, m, *shape), dtype="f4",
+                    fillvalue=np.nan, chunks=(1, min(m, 1024), *shape), **layout,
+                ).attrs.update(columns=columns, definition=definition)
+
+            create("parents", (4,), "F_father F_mother R P_any",
+                   "Parental HBD probabilities, half the expected cross-parent match count, "
+                   "and probability of any cross-parent match.")
+            if self.model.phased:
+                create("matches", (4,), "p00 p01 p10 p11",
+                       "Pr(father haplotype i and mother haplotype j are IBD), zero-based input order.")
+                create("phase", (4, 3), "paternal_first father_first mother_first",
+                       "Per sibling in ids order. Pr(first haplotype is paternal), "
+                       "Pr(father transmitted his first haplotype), Pr(mother transmitted her first haplotype).")
+        g = group["typed"]
+        rows = [v for v in self.typed if v is not None]
+        if not rows:
+            return
+        start = len(g["ids"])
+        for d in g.values():
+            d.resize(start + len(rows), axis=0)
+        g["ids"][start:] = encode_str_array([row[0] for row in rows])
+        for i, (_, post) in enumerate(rows, start):
+            g["parents"][i] = post.parents
+            if self.model.phased:
+                g["matches"][i] = post.matches
+                g["phase"][i, :, :post.phase.shape[1], :] = post.phase
 
     def write(self, output, start):
         n, m, _ = self.sharing.shape
@@ -115,6 +166,8 @@ class Batch:
                            "distinct physical parental homologs represented, including typed parents.",
             )
         g = output["hbd"]
+        if self.typed is not None:
+            self._write_typed(g, m, layout)
         if self.reason is not None:
             g["selection"].resize(start + n, axis=0)
             g["selection"][start : start + n] = self.reason
@@ -172,6 +225,10 @@ class FamilyHBDInference:
         self.meiosis_map = common if parental_maps is None else parental_maps
         self.ids, self.alleles, self.options, self.save = ids, alleles, dict(options), save
         self.adaptive = self.options.pop("adaptive", False)
+        self.family_posteriors = self.options.pop("family_posteriors", False)
+        if self.family_posteriors and (self.adaptive or not save):
+            raise ValueError("Family posterior output needs the full HBD model and a posterior file")
+        self.n_typed = 0
         self.ordinary = ordinary
         if self.adaptive:
             self.default_reason = (ibd_screen.UNPHASED if not phased else
@@ -193,8 +250,11 @@ class FamilyHBDInference:
             sizes.update((2, sum(p >= 0 for p in parents)) for parents in self.parents.values())
         for members in groups:
             sizes.add((len(members), sum(p >= 0 for p in self._parents(members))))
-        worker_bytes = max(workspace_bytes(n, m, phased, n_parents) for n, n_parents in sizes)
-        per_pair = (48 if save else 28) * m + 256
+        worker_bytes = max(workspace_bytes(n, m, phased, n_parents, self.family_posteriors)
+                           for n, n_parents in sizes)
+        # At most eight parental columns and four groups of three phase
+        # probabilities per marker, even if a sibship spans two batches.
+        per_pair = ((48 if save else 28) + 80 * self.family_posteriors) * m + 256
         workers, _ = plan_batches(
             len(pairs), per_pair, workers=threads, fixed_bytes_per_worker=worker_bytes
         )
@@ -248,6 +308,8 @@ class FamilyHBDInference:
                     post[candidates] = marginal
                     del initial, marginal
         detail = Batch(np.empty_like(post), [None] * len(tasks), self, reasons)
+        if self.family_posteriors:
+            detail.typed = [None] * len(tasks)
 
         def infer(index):
             rows, members = tasks[index]
@@ -274,6 +336,10 @@ class FamilyHBDInference:
             n = len(members)
             parent = iter(gt[n:])
             father, mother = (next(parent) if p >= 0 else None for p in role)
+            # A joint fit can be repeated over several internal batches.
+            # Export it only in the batch containing its first sibling edge.
+            write = self.save and np.any(np.all(np.sort(edges, axis=1) == [0, 1], axis=1))
+            export = self.family_posteriors and write and len(typed) > 0
             result = infer_hbd_family(
                 gt[:n],
                 edges,
@@ -286,21 +352,24 @@ class FamilyHBDInference:
                 switches=switches,
                 # Older ancestral tracts are not formed by the focal parents' meioses.
                 renewal_map=self.common,
+                family_posteriors=export,
                 **self.options,
             )
-            paths[rows] = result.hard_ibd
-            post[rows] = result.ibd_posterior
-            for j in (0, 1):
-                detail.sharing[rows, :, j] = result.autozygosity[edges[:, j]]
-            detail.sharing[rows, :, 2] = result.relatedness
-            # A family can straddle pair batches. Emit once at its first two
-            # members, even if a different dyad was listed first.
-            if self.save and len(typed) < 2 and np.any(np.all(np.sort(edges, axis=1) == [0, 1], axis=1)):
+            if write:
                 people = (
                     list(self.ids[members])
                     + [""] * (4 - n)
                     + [self.ids[p] if p >= 0 else "" for p in role]
                 )
+            if export:
+                result, parental = result
+                detail.typed[index] = (people, parental)
+            paths[rows] = result.hard_ibd
+            post[rows] = result.ibd_posterior
+            for j in (0, 1):
+                detail.sharing[rows, :, j] = result.autozygosity[edges[:, j]]
+            detail.sharing[rows, :, 2] = result.relatedness
+            if write and len(typed) < 2:
                 # Keep the coefficient of an unobserved ancestral allele
                 # separate for the imputation run's PC-adjusted frequency.
                 intercept = result.dosage - result.unobserved * self.freqs
@@ -317,9 +386,18 @@ class FamilyHBDInference:
             pass
         if self.adaptive:
             self.reasons += np.bincount(reasons, minlength=len(ibd_screen.REASONS))
+        if self.family_posteriors:
+            self.n_typed += sum(row is not None for row in detail.typed)
         return paths, post, detail
 
     def report(self):
+        if self.family_posteriors:
+            if not self.n_typed:
+                print("WARNING: No sibling fits had a genotyped parent. hbd/typed is empty.")
+            else:
+                print(f"Saved {self.n_typed:,} family fits in hbd/typed. "
+                      + ("Haplotype order follows the phased input." if self.phased
+                         else "Unphased data provide parental sharing only."))
         if self.adaptive:
             summary = dict(zip(ibd_screen.REASONS, self.reasons))
             print("Automatic sibling IBD selection (pairs): " +

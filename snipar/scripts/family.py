@@ -215,6 +215,8 @@ def _run(args):
     if (args.impute or args.parent_origin_out) and not (args.pedigree or args.agesex):
         raise ValueError('Imputation and origin export require --pedigree or both --king and --agesex')
     infer_ibd = args.ibd or (args.impute and args.ibd_input is None)
+    if getattr(args, "family_posteriors", False) and args.hbd is not True:
+        raise ValueError("--family-posteriors requires --hbd to fit every family without screening")
     if args.ibd_reference and not infer_ibd:
         raise ValueError('--ibd-reference is used when inferring new sibling states')
     if args.hbd and args.c:

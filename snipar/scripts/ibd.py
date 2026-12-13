@@ -273,7 +273,7 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
         from snipar.observed import open_observed
 
         if (args.king or args.pedigree or args.ibd_reference
-                or args.hbd or sex_maps.requested(args)):
+                or args.hbd or getattr(args, 'family_posteriors', False) or sex_maps.requested(args)):
             raise ValueError("Use --make-reference with an unrelated genotype panel and optional --reference-keep only")
         selected = ibd_reference.reference_ids(args.reference_keep)
         outputs = []
@@ -380,7 +380,8 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
             if args.batches > 1:
                 print(f"Inferring IBD on batch {j} of {len(batches)}")
                 outprefix += str(j)
-            posterior = outprefix if getattr(args, 'posterior', False) else None
+            save = getattr(args, 'posterior', False) or getattr(args, 'family_posteriors', False)
+            posterior = outprefix if save else None
             with relatedness.chromosome_batch(rows, posterior) as store:
                 files = snipar.ibd.infer_ibd_chr(
                     sibpairs[rows], chrom_error[i], error_probs[i], outprefix, bedfile=bedfiles[i],

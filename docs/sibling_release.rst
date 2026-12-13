@@ -47,12 +47,12 @@ parents. The separate duoHMM labels derived from these same genotypes
 are not counted as independent evidence. Complete sibships of two to
 four are fitted together. Larger or incomplete sets are fitted in pairs.
 
-Parental sharing and the phase of transmission are latent states in
-this fit. The current joint output reports the offspring results.
-It does not supply a file of parental IBD segments or marginal
-parent-of-origin probabilities from the joint model. The
-``hbd/parental`` dataset is for reconstructing missing genotypes.
-The origin sidecar comes from a separate parent–child calculation.
+Add ``--hbd --family-posteriors`` to ``ibd.py`` or ``family.py --ibd``
+to inspect :ref:`the joint probabilities <ibd_typed_parents>`.
+The ``hbd/typed`` group includes parental sharing and, with phased data,
+the probability of each child's parental origin and the transmitted
+copy from each typed parent. This is an optional marker-level export.
+The separate origin file still uses the parent–child calculation.
 Two typed parents alone do not force the full model in automatic mode.
 
 Evidence for the default
@@ -108,6 +108,39 @@ for 88 pairs and gave RMSE 0.00672, compared with 0.00658 for the full
 calculation. These are results for one chromosome, a particular marker
 panel and an enriched set of pedigrees. Check short tracts and unusual
 pedigrees separately. For the screen limits see :ref:`choose_sibling_model`.
+
+How reliable are the parental probabilities?
+---------------------------------------------
+
+We checked the optional export on the same rephased chromosome 22
+families using the bundled sex-specific crossover maps. We compared
+it with the separate parent–child calculations on retained markers.
+For the joint model we called a haplotype if its posterior probability
+was at least 0.99. For the separate calls, either parent could identify
+the child's origin. We left conflicting assignments unresolved.
+Only heterozygotes with known input phase after matching the true and
+observed genotypes entered the comparison.
+
+* **Parent of origin.** With both parents typed, the joint fit assigned
+  99.87% of informative child markers with 0.35% error among assignments.
+  The parent–child calls assigned 97.18% with 0.35% error. With one parent,
+  the joint fit assigned 98.88% with 1.82% error. The posterior threshold
+  alone therefore cannot guarantee a 1% error rate.
+* **Which copy a parent transmitted.** With both parents typed, the two
+  methods both called 97.73% of informative transmissions. Among these,
+  the joint fit reduced error from 1.58% to 0.28%, a difference of
+  1.30 percentage points (Monte Carlo SE 0.13, deleting one of the
+  eight simulation batches at a time). A heterozygous parent can tell
+  us which parental copy was transmitted even at a marker where the
+  child is homozygous.
+* **Parental sharing.** Across 576 parent pairs, chromosome relatedness
+  correlated 0.9955 with simulated descent for the full fit and 0.9941
+  for hap-IBD. Mean errors were +0.00174 and −0.00136. Half the parent
+  pairs were cousins. This distribution makes the correlation high and
+  is important when interpreting the result.
+
+These checks concern marker probabilities within a family. Keep the
+chromosome-wide segment and orientation steps for the cohort analysis.
 
 How do I update an existing run?
 --------------------------------

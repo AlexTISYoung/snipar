@@ -27,7 +27,8 @@ the standalone commands.
        ``--ibd-input family_@.ibd`` to reuse them.
    * - ``family_1.ibd.posterior.hdf5``
      - Marker-level IBD probabilities. Written for sibling IBD with
-       ``--posterior``, or automatically when inferring IBD for imputation.
+       ``--posterior``, ``--family-posteriors`` or automatically when
+       inferring IBD for imputation.
    * - ``family_1.ibd.origin.hdf5``
      - Transmitted haplotype labels and phase evidence when duoHMM is run
        on genotyped parent–child pairs.
@@ -119,6 +120,11 @@ The ``quantity`` attributes distinguish ``shared_parental_homologs``
 (``probabilities``), ``ancestral_copy_matches`` (``hbd/sharing``) and
 ``parental_homolog_dosage`` (``hbd/parental``). Earlier version-1 archives
 without these attributes remain readable.
+
+With ``--hbd --family-posteriors``, ``hbd/typed`` holds the
+:ref:`parental IBD and phase probabilities <ibd_typed_parents>`
+from the joint family model. Use its own ``ids`` to identify the
+family. The marker probabilities supplement the separate origin file.
 
 .. _family_origin_output:
 

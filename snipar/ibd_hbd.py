@@ -58,6 +58,23 @@ class HBDResult(NamedTuple):
     observed: np.ndarray
 
 
+class FamilyPosteriors(NamedTuple):
+    """Joint-fit marginals, in input haplotype order, for a family with a typed parent.
+
+    parents[marker] gives F_father, F_mother, R_father_mother and the
+    probability of at least one cross-parent match. matches[marker] gives
+    each match probability in father-major order (00, 01, 10, 11).
+    phase[marker, child] gives Pr(first child haplotype is paternal),
+    Pr(father transmitted his first haplotype), and the same for mother.
+    Missing parents produce NaN for the corresponding fields. Unphased
+    input has no haplotype coordinates, so matches and phase have zero rows.
+    """
+
+    parents: np.ndarray
+    matches: np.ndarray
+    phase: np.ndarray
+
+
 class _Structure(NamedTuple):
     picks: np.ndarray
     moves: np.ndarray
@@ -169,10 +186,37 @@ def _structure(n, phased, typed):
     )
 
 
-def workspace_bytes(n, m, phased=True, n_parents=0):
+def workspace_bytes(n, m, phased=True, n_parents=0, family_posteriors=False):
     """Conservative per-worker scratch, including trace, local calls and output."""
     states = N_PART << (2 * (n - 1) + (n + n_parents if phased else 0))
-    return states * (8 * (2 * math.isqrt(m) + 16) + 160) + m * (192 + 32 * math.comb(n, 2)) + 65536
+    extra = 32 * states + m * (32 + 12 * n) if family_posteriors else 0
+    return states * (8 * (2 * math.isqrt(m) + 16) + 160) + m * (192 + 32 * math.comb(n, 2)) + 65536 + extra
+
+
+def _family_indicators(s, n, phased, typed):
+    """Express each event in observed haplotype slots, never the anchor's labels."""
+    # The two relative transmission bits per non-anchor child and the n
+    # child phase bits precede the typed parents' phase bits in h. Only
+    # the last bits are needed to put ancestral matches in input order.
+    offset = 3 * n - 2
+    parent_slots = s.picks[::(1 << offset)]
+    table = np.empty((len(parent_slots), N_PART, 8), np.uint8)
+    phase = np.zeros((len(s.picks) if phased else 0, n, 3), np.uint8)
+    for slot, row in enumerate(parent_slots):
+        paternal = row[2*n:2*n+2] if typed[0] else [0, 1]
+        maternal = row[-2:] if typed[1] else [2, 3]
+        for p, part in enumerate(PARTITIONS):
+            a, b, c, d = part
+            matched = [part[i] == part[j] for i in paternal for j in maternal]
+            table[slot, p] = [a == b, c == d, sum(matched), any(matched), *matched]
+    if phased:
+        kids = s.picks[:, :2*n].reshape(-1, n, 2)
+        phase[:, :, 0] = kids[:, :, 0] < 2
+        if typed[0]:
+            phase[:, :, 1] = kids.min(axis=2) == s.picks[:, 2*n, None]
+        if typed[1]:
+            phase[:, :, 2] = kids.max(axis=2) == s.picks[:, -2, None]
+    return table, phase
 
 
 @njit(cache=True)
@@ -372,7 +416,8 @@ def _step(
 
 
 @njit(cache=True, nogil=True)
-def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, block, log_space=False):
+def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, block,
+            parent_events, child_events, log_space=False):
     m = len(calls)
     states = len(s.r)
     blocks = (m + block - 1) // block
@@ -419,6 +464,14 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
     auto = np.empty((s.f.shape[1], m), np.float32)
     cross = np.empty((len(edges), m), np.float32)
     moments = np.empty((3, m), np.float32)
+    # Accumulate on the existing smoothed state probabilities. This adds
+    # no HMM states and needs no chromosome-length state history.
+    export = len(parent_events) > 0
+    shift = 3 * len(auto) - 2
+    ancestry = np.empty((m if export else 0, 8), np.float32)
+    orientation = np.empty((m if export and phased else 0, len(auto), 3), np.float32)
+    mass = np.empty((len(parent_events), N_PART))
+    origin = np.empty((len(auto), 3))
     class_mass = np.empty(len(s.transmissions))
     f = np.empty(len(auto))
     r = np.empty(len(edges))
@@ -456,6 +509,9 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
             r[:] = 0.0
             tx[:] = 0.0
             class_mass[:] = 0.0
+            if export:
+                mass[:] = 0.
+                origin[:] = 0.
             z = zback = d = u = count = 0.0
             peak = -np.inf
             if log_space:
@@ -469,6 +525,8 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                     w = (np.exp(trace[t - start, i] + back[i] - peak) if log_space
                          else trace[t - start, i] * back[i])
                     total += w
+                    if export:
+                        mass[h >> shift, p] += w
                     d += w * dosage[i]
                     u += w * s.missing[h, p]
                     for j in range(len(f)):
@@ -484,6 +542,10 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                         back[i] = back[i] * emission[i] if pi[p] > 0.0 else 0.0
                         zback += back[i]
                 count += total * s.observed[h]
+                if export and phased:
+                    for child in range(len(auto)):
+                        for k in range(3):
+                            origin[child, k] += total * child_events[h, child, k]
                 class_mass[s.classes[h]] += total
                 z += total
             if log_space:
@@ -501,6 +563,17 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                     post[j, t, k] = tx[j, k] / z
             for j in range(len(f)):
                 auto[j, t] = f[j] / z
+            if export:
+                for k in range(8):
+                    value = 0.
+                    for slot in range(len(mass)):
+                        for p in range(N_PART):
+                            value += mass[slot, p] * parent_events[slot, p, k]
+                    ancestry[t, k] = value / z
+                if phased:
+                    for child in range(len(auto)):
+                        for k in range(3):
+                            orientation[t, child, k] = origin[child, k] / z
             moments[0, t], moments[1, t], moments[2, t] = d / z, u / z, count / z
             if t:
                 if log_space:
@@ -510,7 +583,7 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                     for i in range(states):
                         back[i] /= zback
                     _move(back, scratch, s.moves, changes[t - 1], renewal[t - 1], pi, True)
-    return hard, post, auto, cross, moments
+    return hard, post, auto, cross, moments, ancestry, orientation
 
 
 def infer_hbd_family(
@@ -528,6 +601,7 @@ def infer_hbd_family(
     tract_cm=12.5,
     renewal_map=None,
     block_size=None,
+    family_posteriors=False,
 ):
     """Joint HBD and inheritance for two to four full siblings.
 
@@ -537,7 +611,9 @@ def infer_hbd_family(
     two (paternal and maternal). switches is a probability per interval
     for each child, then each typed parent, father first. renewal_map
     is the scale for changes in older parental identity, distinct from
-    the current meioses. It defaults to the mean parental map.
+    the current meioses. It defaults to the mean parental map. Returns
+    HBDResult, or (HBDResult, FamilyPosteriors) when family_posteriors=True
+    and at least one parent is genotyped.
     """
     children = np.asarray(children)
     if children.ndim not in (2, 3) or children.ndim == 3 and children.shape[2] != 2:
@@ -547,6 +623,8 @@ def infer_hbd_family(
         raise ValueError("The exact family HBD model takes two to four siblings and at least one marker")
     phased = children.ndim == 3
     typed = tuple(p is not None for p in (father, mother))
+    if family_posteriors and not any(typed):
+        raise ValueError("Family posteriors require at least one genotyped parent")
     people = n + sum(typed)
     all_calls = np.stack([*children, *(p for p in (father, mother) if p is not None)])
     if not np.isin(all_calls, (-1, 0, 1) if phased else (-1, 0, 1, 2)).all():
@@ -617,6 +695,8 @@ def infer_hbd_family(
     if block <= 0:
         raise ValueError("Expected a positive HBD checkpoint block length")
     design = _structure(n, phased, typed)
+    events = (_family_indicators(design, n, phased, typed) if family_posteriors
+              else (np.empty((0, 0, 0), np.uint8), np.empty((0, 0, 0), np.uint8)))
     inputs = (
         design,
         calls,
@@ -629,6 +709,7 @@ def infer_hbd_family(
         pi,
         edges,
         block,
+        *events,
     )
     try:
         result = _smooth(*inputs, False)
@@ -636,10 +717,20 @@ def infer_hbd_family(
         # Preserve exact zero transition rates. A small artificial crossover
         # rate can turn a long identity tract into several false breakpoints.
         result = _smooth(*inputs, True)
-    hard, post, auto, cross, moments = result
+    hard, post, auto, cross, moments, ancestry, phase = result
     if all(typed):
         moments[0] = np.nan
     # A missing family observation requires the usual site-specific imputation
     # fallback. It still contributes its available alleles to IBD inference.
     moments[:, (calls < 0).any(axis=1)] = np.nan
-    return HBDResult(hard, post, auto, cross, *moments)
+    result = HBDResult(hard, post, auto, cross, *moments)
+    if not family_posteriors:
+        return result
+    ancestry[:, 2] *= .5
+    for side, present in enumerate(typed):
+        if not present:
+            ancestry[:, side] = np.nan
+            ancestry[:, 2:] = np.nan
+            phase[:, :, 1 + side] = np.nan
+    matches = ancestry[:, 4:] if phased else ancestry[:0, 4:]
+    return result, FamilyPosteriors(ancestry[:, :4], matches, phase)
