@@ -76,6 +76,16 @@ def fake_caller(args, src, meta, monkeypatch, bad=None):
         new = dict(meta, caller="snipar_hbd", state_intervals=None)
         assert ("--sex-averaged" in command) == args.sex_averaged
         new.update(recall.crossover_settings(args, "2"))
+        if args.replace_reference:
+            assert command[command.index("--ibd-reference")+1] == args.replace_reference
+            panel = str(args.replace_reference).replace("@", "2")
+            new.update(ibd_reference=True, calibration_sha256={
+                "ibd_reference": "wrong" if bad == "digest" else recall.digest(panel)
+            })
+            with gzip.open(tmp/"native_siblings/chr2.l2.ldscore.gz", "wt") as f:
+                f.write("CHR SNP BP L2\n2 X 100 4\n")
+                if bad != "short":
+                    f.write("2 Q 900 2\n" if bad == "swap" else "2 Y 900 2\n")
         if bad == "maps":
             new["crossover_sha256"] = {}
         new.pop("model_selection", None)
@@ -202,3 +212,37 @@ def test_custom_map_change_is_recorded(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="map settings"):
         recall.run(args)
     assert not args.out.exists()
+
+
+@pytest.mark.parametrize("external", [False, True])
+@pytest.mark.parametrize("issue", [None, "digest", "swap", "short"])
+def test_fixed_marker_reference_comparison(tmp_path, monkeypatch, external, issue):
+    args, src, meta = original(tmp_path, monkeypatch)
+    # The model and maps can be identical. Only the calibration is changed.
+    meta.update(caller="snipar_hbd", ibd_reference=external, **recall.crossover_settings(args, "2"))
+    if external:
+        meta["calibration_sha256"] = {"ibd_reference": "a"*64}
+    (args.run/"joined/sibling_qc.json").write_text(json.dumps([meta]))
+    (src/"chr2.sibling_ibd.json").write_text(json.dumps(meta))
+    path = tmp_path/"reference2"
+    path.write_text("new frequencies and weights")
+    monkeypatch.setenv("IBD_REFERENCE", str(tmp_path/"old@"))
+    command = ["--run", str(args.run), "--out", str(args.out), "--allow-subset",
+               "--replace-reference", str(tmp_path/"reference@")]
+    args = recall.parser().parse_args(command)
+    before = {p: p.read_bytes() for p in args.run.rglob("*") if p.is_file()}
+    fake_caller(args, src, meta, monkeypatch, bad=issue)
+    if issue:
+        with pytest.raises(ValueError, match="calibration"):
+            recall.run(args)
+        assert not args.out.exists()
+    else:
+        recall.run(args)
+        qc, = json.loads((args.out/"sibling_qc.json").read_text())
+        assert qc["reference_comparison"] == dict(previous_external=external,
+                  previous_sha256="a"*64 if external else None, same_markers=True)
+        assert qc["calibration_sha256"]["ibd_reference"] == recall.digest(path)
+    assert not list(tmp_path.rglob("*posterior*"))
+    assert before == {p: p.read_bytes() for p in args.run.rglob("*") if p.is_file()}
+    with pytest.raises(SystemExit):
+        recall.parser().parse_args(command + ["--ibd-reference", "other"])

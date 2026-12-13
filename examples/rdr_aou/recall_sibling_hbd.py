@@ -8,6 +8,7 @@ import argparse
 import filecmp
 import gzip
 import json
+from itertools import zip_longest
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ import sys
 import tempfile
 
 from join_chromosomes import join_sibling_states
-from sibling_ibd import crossover_settings, integrate
+from sibling_ibd import crossover_settings, digest, integrate
 
 
 def plans(args):
@@ -53,14 +54,19 @@ def plans(args):
         if changed:
             print(f"{c}: changing sibling crossover maps from {old_source} to {settings['crossover_maps']}. "
                   "Reusing the common reporting map.", file=sys.stderr)
-        elif old["caller"] == "snipar_hbd" and ("model_selection" in old) == args.auto_hbd:
+        elif (not args.replace_reference and old["caller"] == "snipar_hbd"
+              and ("model_selection" in old) == args.auto_hbd):
             raise ValueError("This model was already fitted. Start with an ordinary phased run "
-                             "or change the model or crossover maps.")
+                             "or change the model, crossover maps or reference.")
         if not old["sibling_pairs"]:
             raise ValueError(f"{c}: no genotyped sibling pairs to recall")
-        if bool(args.ibd_reference) != old.get("ibd_reference", False):
+        if args.replace_reference:
+            source = Path(str(args.replace_reference).replace("@", c.removeprefix("chr")))
+            if not source.is_file():
+                raise ValueError(f"{c}: replacement reference is missing")
+        elif bool(args.ibd_reference) != old.get("ibd_reference", False):
             raise ValueError("Match the original run's --ibd-reference setting")
-        if args.ibd_reference and not old.get("calibration_sha256", {}).get("ibd_reference"):
+        if old.get("ibd_reference") and not old.get("calibration_sha256", {}).get("ibd_reference"):
             print(f"WARNING: {c} has no calibration fingerprint. Verify the original reference "
                   "frequencies before comparing the estimates.", file=sys.stderr)
         m = mask_and_origins(src / f"{c}.mask.tsv", None)[0]
@@ -77,9 +83,18 @@ def plans(args):
     return ch, qc, sibling, ids
 
 
-def same_ld(left, right):
-    """Ignore gzip timestamps, compare every decompressed marker and LD weight."""
+def same_ld(left, right, *, markers_only=False):
+    """Changing calibration can change L2, never marker identity, count or order."""
     with gzip.open(left, "rb") as a, gzip.open(right, "rb") as b:
+        if markers_only:
+            header = b"CHR SNP BP L2".split()
+            if a.readline().split() != header or b.readline().split() != header:
+                return False
+            for first, second in zip_longest(a, b, fillvalue=b""):
+                x, y = first.split(), second.split()
+                if len(x) != 4 or len(y) != 4 or x[:3] != y[:3]:
+                    return False
+            return True
         while True:
             chunk = a.read(1 << 20)
             if chunk != b.read(1 << 20):
@@ -113,7 +128,10 @@ def one_chromosome(args, old, ids, destination):
                "--out", tmp / c]
         if args.sex_averaged:
             cmd.append("--sex-averaged")
-        for name in ("ibd_reference", "paternal_map", "maternal_map"):
+        panel = args.replace_reference or args.ibd_reference
+        if panel:
+            cmd.extend(["--ibd-reference", panel])
+        for name in ("paternal_map", "maternal_map"):
             item = getattr(args, name)
             if item:
                 cmd.extend(["--" + name.replace("_", "-"), item])
@@ -122,7 +140,16 @@ def one_chromosome(args, old, ids, destination):
         if new.get("caller") != "snipar_hbd" or ("model_selection" in new) != args.auto_hbd:
             raise ValueError(f"{c}: repeated sibling call used a different model")
         previous = old.get("calibration_sha256", {}).get("ibd_reference")
-        if previous and previous != new.get("calibration_sha256", {}).get("ibd_reference"):
+        current = new.get("calibration_sha256", {}).get("ibd_reference")
+        if args.replace_reference:
+            source = str(args.replace_reference).replace("@", c.removeprefix("chr"))
+            if not new.get("ibd_reference") or current != digest(source):
+                raise ValueError(f"{c}: replacement calibration was not applied")
+            new["reference_comparison"] = {
+                "previous_external": old.get("ibd_reference", False),
+                "previous_sha256": previous, "same_markers": True,
+            }
+        elif previous and previous != current:
             raise ValueError(f"{c}: reference calibration changed")
         settings = crossover_settings(args, c.removeprefix("chr"))
         if any(new.get(k) != v for k, v in settings.items()):
@@ -135,8 +162,11 @@ def one_chromosome(args, old, ids, destination):
             if not filecmp.cmp(src / f, tmp / f, shallow=False):
                 raise ValueError(f"{c}: new and original {f} differ")
         ld = f"chr{c.removeprefix('chr')}.l2.ldscore.gz"
-        if not same_ld(raw / ld, tmp / "native_siblings" / ld):
-            raise ValueError(f"{c}: marker or LD calibration changed")
+        if not same_ld(raw / ld, tmp / "native_siblings" / ld, markers_only=bool(args.replace_reference)):
+            raise ValueError(f"{c}: marker or LD calibration changed. Reference comparisons "
+                             "require the same markers in the same order.")
+        if args.replace_reference:
+            (tmp / f"{c}.sibling_ibd.json").write_text(json.dumps(new, indent=2) + "\n")
         shutil.copyfile(src / f"{c}.mask.tsv", tmp / f"{c}.mask.tsv")
         integrate(c, tmp / c)
         destination.mkdir()
@@ -182,9 +212,15 @@ def parser():
         p.error("SIBLING_SEX_AVERAGED must be 0 or 1")
     p.add_argument("--sex-averaged", action="store_true", default=averaged == "1",
                    help="Use the common map for both parents. By default use the bundled deCODE curves.")
-    for key in ("IBD_REFERENCE", "PATERNAL_MAP", "MATERNAL_MAP"):
+    refs = p.add_mutually_exclusive_group()
+    refs.add_argument("--ibd-reference", type=Path, default=os.environ.get("IBD_REFERENCE") or None,
+                      help="Original AF and LD reference")
+    refs.add_argument("--replace-reference", type=Path, metavar="PATH",
+                      help="Repeat with alternate frequencies or LD weights on the same markers. "
+                           "Overrides IBD_REFERENCE. Use @ for the autosome number.")
+    for key in ("PATERNAL_MAP", "MATERNAL_MAP"):
         p.add_argument("--" + key.lower().replace("_", "-"), type=Path, default=os.environ.get(key) or None,
-                       help="Original AF and LD reference" if key == "IBD_REFERENCE" else "Custom crossover map")
+                       help="Custom crossover map")
     return p
 
 

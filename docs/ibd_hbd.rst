@@ -475,14 +475,38 @@ The script needs each saved filtered release VCF, native pedigree, map,
 marker and LD file, and quality checks. It checks the masks, sample order,
 sibling pairs, marker support and LD values. New runs also record SHA-256
 digests for the external calibration panel and crossover maps.
-A change to the reference panel stops the rerun. You can repeat the
-sibling analysis with different crossover maps. If an older run lacks
-reference digests, check the panel against your original records. Keep the original filtered VCFs unchanged.
+By default a change of calibration stops the rerun. If an older run lacks
+reference digests, check the panel against your original records.
+Keep the original filtered VCFs unchanged.
 The script checks their sample order. It does not verify every genotype. Temporary
 family posteriors are removed after integration. Keep the new summaries
 inside the same secure environment.
 If you retained only the final design or the hard-state intervals,
 recompute sibling inference from the phased genotypes.
+
+Comparing references on the same SNPs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+To test the effect of a different panel on a completed automatic run,
+keep the caller and crossover maps unchanged. Supply the alternative
+frequencies and LD weights explicitly::
+
+   python examples/rdr_aou/recall_sibling_hbd.py --run "$old" --auto-hbd \
+       --replace-reference 'calibration/alt_chr@.ibd.reference.tsv.gz' \
+       --out results/alternative_reference --threads 1
+
+This overrides ``IBD_REFERENCE`` for this invocation only. The script checks
+the identity and order of all retained SNPs, the map, support and mask.
+It records the previous reference checksum where available and the new
+checksum in ``sibling_qc.json``. Continue from ``snipar-rdr design`` as
+above. Only the sibling measurements change. The cached origins for
+between-family sharing and the hap-IBD calls are reused.
+
+If the reference MAF filters select different markers, construct both
+references on the intersection, recalculate LD on that set, and start a
+new baseline run on it. Subsetting an old LD score file leaves contributions
+from markers outside the intersection. This comparison does not change
+parental imputations from ``family.py``. Refit those separately if needed.
 
 .. _ibd_reference_validation:
 
