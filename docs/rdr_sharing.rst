@@ -14,7 +14,10 @@ Run the comparison
 
 Run the :doc:`simulated pedigree example <rdr_ibd_tutorial>`. The script fits
 the main model once and reads the sharing comparison back from its output.
-For a new study the ordinary fit is sufficient.
+For a quantitative trait, the ordinary fit also compares measured sibling
+differences across families when this supplies a distinct equation. The extra
+equation enters the between-family estimate and its paired comparison. The
+common heritability estimate keeps the usual joint12 weights.
 
 .. code-block:: bash
 
@@ -81,12 +84,15 @@ Which scores enter?
 
 The within-sibship estimate pools the squared sibling difference, the
 squared sum and the whole-sibship covariance score. The second estimate pools
-the six available combinations of families with zero, one or two genotyped
-parents. In the last combination we adjust for parental and child–parent
+the available combinations of families with zero, one or two genotyped
+parents. With all three types there are six combinations. For two
+complete families we adjust for parental and child–parent
 sharing *on eligible pairs of distinct families*. Only one such complete-trio
 score enters. A mixed design can call this ``trio_trio_adjusted``. When this
 score would be redundant in the pooled estimator, ``trio_trio_disjoint``
 retains it solely for the comparison if the trio matrices support it.
+The :ref:`comparison of sibling differences <rdr_sibling_differences>`
+can add a seventh equation.
 
 Whole-genome contrast REML can use sharing both within and across sibships.
 Ordinary trio RDR can include siblings from complete families. Both stay
@@ -162,22 +168,35 @@ Do the same for a second pair. When the two taller children and the two shorter 
 in total than the two tall–short comparisons, the contribution is positive. Reversing the order of either pair changes the signs
 of both differences in the regression and gives the same estimate.
 
-This comparison uses products **between** families. It can be useful
-even when parents are genotyped. A height difference removes the part of
-height shared by the two siblings. For highly correlated siblings the difference can also have lower
-variance than either height. To add this comparison to the usual between-family
-equations for a quantitative trait, use a separate output prefix.
+This comparison uses products **between** families. A height difference
+removes the part shared by the siblings. When sibling heights are highly
+correlated, this can give a precise comparison even if we also know the
+parents' genotypes.
+
+For quantitative traits with sibship working weights, look for
+``measured_siblings`` in ``between_scores`` and
+``model=sibship_measured_siblings``. The default calculation uses the
+same pass through the pair data. The result file includes the original
+comparison. To write the earlier version separately from the saved traces,
+or to add the equation to a pre-existing fit, use distinct output prefixes.
 
 .. code-block:: bash
 
-   snipar-rdr sharing-test --ibd ibd_fit --design design.sqlite \
+   # Current results already contain all the traces for both comparisons.
+   snipar-rdr sharing-test --ibd ibd_fit --no-sibling-differences --out original
+
+   # An older quantitative fit requires the original files once.
+   snipar-rdr sharing-test --ibd old_fit --design design.sqlite \
        --phenotypes phenotypes.tsv --sibling-differences --out extra
 
-Use the original design, phenotype file and, if applicable, ``--trio-grms``.
-The command reads the original trait and covariates from the QC file.
-It uses the sibship working covariance for both versions of the test.
-If you used fitted IBD weights initially, compare ``difference`` to
-``original_difference`` in ``extra.sharing.tsv`` to hold the weighting model fixed.
+For older fits, supply ``--trio-grms`` if the original analysis used it.
+To retain the earlier comparison in a new analysis, give
+``--no-sibling-differences`` to ``joint12``. Binary outcomes retain the
+existing test because the liability response and fourth moments require
+a separate calculation. Fitted IBD weights also retain the original test.
+A separate quantitative replay with ``--sibling-differences`` uses the
+sibship working covariance for both versions. For that replay compare
+``difference`` with ``original_difference`` in the same file.
 
 .. list-table::
    :header-rows: 1
@@ -198,13 +217,13 @@ If you used fitted IBD weights initially, compare ``difference`` to
      - Extended minus original difference and the SE of the change.
        The within-sibship estimate cancels.
 
-Use ``report --ibd ibd_fit --sharing extra.sharing.json`` with the usual
+Use ``report --ibd old_fit --sharing extra.sharing.json`` with the usual
 report options to release an explicitly labelled alternative after local
 review. This retains the same common estimate. For meta-analysis, specify
 the comparison in advance and use one version per cohort. Keep both
 analyses out of the same manifest if they reuse participants.
 
-**How the replay works.** For sibling pairs 1, 2 and 3, 4, define
+**How the comparison works.** For sibling pairs 1, 2 and 3, 4, define
 
 .. math::
 
@@ -226,10 +245,78 @@ The additional calculation streams the same ordered pairs and accounts
 for overlap among all equations. It requires informative sharing between
 at least two measured sibships. In a sample of complete sibling pairs
 without parents or other genotyped siblings the equation duplicates the
-ordinary sibling–sibling comparison. Rank reduction handles this case.
-The calculation is exploratory. It leaves the ordinary ``joint12`` fit
-and the default test unchanged. It has not been calibrated for binary
-outcomes.
+ordinary sibling–sibling comparison. The automatic calculation retains the
+original comparison if the extra equation is uninformative, duplicates
+another equation or has unreliable numerical covariance. Check
+``working_component_diagnostics.sibling_differences`` in the QC file
+for the reason when a requested extra score could not be used.
+
+Why is its weight zero in the common estimate?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+With two measured children per family, form the difference divided by
+the square root of two. In the covariance of these differences the
+diagonal measures sharing within the family. Each off-diagonal entry
+contains the double difference in IBD above. The sibling-contrast REML
+fit uses both. With no omitted family pairs or covariates apart from an
+intercept, its first scoring update at zero additive variance is exactly
+a weighted mean of the squared-difference slope and the new slope.
+The weights are proportional to the sums of squares of the centered
+diagonal and off-diagonal entries of the contrast relatedness matrix.
+
+At convergence REML can weight these directions differently. The extra
+slope can still help the **separate** between-family comparison because
+that comparison excludes the REML fit. The full covariance is available
+for checking other prespecified combinations. Treating the extra estimate
+as independent would count the same transmissions twice.
+
+How much information does the equation add?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+We generated new transmissions to the same 9,518 offspring 32 times.
+For each transmission we used the same 32 quantitative phenotypes in
+all four fits and recomputed every set of weights. The numbers are the
+percentage gain in inverse sampling variance on adding the comparison
+of measured sibling differences. Intervals describe Monte Carlo error
+in the gain. The first two columns address a common heritability. The
+last column addresses a difference between two heritabilities.
+
+.. list-table:: Gain in information from comparing measured sibling differences
+   :class: estimator-options
+   :header-rows: 1
+   :widths: 22 26 26 26
+
+   * - Model
+     - Common, without contrast REML
+     - Common, with contrast REML
+     - Within minus between
+   * - Additive
+     - 0.9% (−0.9 to 2.7)
+     - 0.5% (−0.7 to 1.7)
+     - 4.3% (1.6 to 7.0)
+   * - District effect
+     - 4.3% (0.9 to 7.9)
+     - 0.3% (−1.1 to 1.7)
+     - 22.0% (15.0 to 29.4)
+   * - Genetic nurture
+     - 9.5% (4.1 to 15.2)
+     - 0.3% (−1.3 to 1.9)
+     - 55.3% (44.1 to 67.4)
+
+The last column compares six with seven between-family equations,
+keeping the within-family equations fixed. In these three models the
+two-sided test rejected equality in 5.4%, 5.8% and 6.0% of draws at a
+nominal 5% level. This is a working test and calibration can vary.
+
+We also drew 144 phenotypes per transmission for each of two architectures
+with additive heritability 0.40. With 5,316 common causal variants the
+within-minus-between estimate averaged −0.006. With 5,316 unmeasured
+rare variants on the same founder chromosomes it averaged −0.008.
+The paired change was −0.002 (95% Monte Carlo interval −0.014 to 0.010).
+Rejection rates were 4.6% and 4.8%. An effect arising after an ancestral
+haplotype has split into several lines of descent can be shared by
+siblings and absent in a distant relative sharing the same haplotype.
+Frequency alone does not determine that pattern of sharing.
 
 .. _rdr_ibd_meta:
 

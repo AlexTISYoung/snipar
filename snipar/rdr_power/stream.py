@@ -452,6 +452,7 @@ class Result:
     contrast: dict | None
     diagnostics: dict
     packed: np.ndarray | None = None
+    sharing_addition: object | None = None
 
 
 def reduce(
@@ -500,10 +501,8 @@ def reduce(
         raise ValueError("Expected streamed observations in place of transmission matrices")
     f, u = gram.projection(home, x if x.shape[1] > 1 else None)
     measured = None
-    if sibling_differences:
-        if not scores_only:
-            raise ValueError("The extra comparison is for the separate sharing test only")
-        from .measured import MeasuredSiblings
+    if sibling_differences and (scores_only or np.count_nonzero(sizes > 1) >= 2):
+        from .measured import Addition, MeasuredSiblings, NoInformation
 
         measured = MeasuredSiblings(f, home, sizes, u, e, other)
     rank = u.shape[1]
@@ -524,7 +523,7 @@ def reduce(
     sums = np.zeros(n)
     stats = np.zeros((7, 5))
     overlap = _overlap(other, f, home)
-    vp = len(kernels) + int(sibling_differences)
+    vp = len(kernels) + int(measured is not None)
     cross = np.zeros((3, 7, vp + 1))
     cached = not scores_only and grm is None and not edges.get("singleton_parent_design", False)
     if cached and metadata.get("sibling_contrast_cache") != 1:
@@ -599,10 +598,7 @@ def reduce(
     available = sorted([*channels, *other])
     if not available:
         raise ValueError("No informative sibling, complete-trio or cross-family scores")
-    if measured is not None:
-        available.append(len(kernels))
     rest = {**other, vp: Quadratic(sparse.eye(n, format="csr") / n)}
-    order = available + [vp]
     raw = np.zeros((3, vp + 1, vp + 1))
     indices = np.ix_(list(rest), list(rest))
     sub = gram.unprojected(list(rest.values()), f)
@@ -627,7 +623,23 @@ def reduce(
         raw[:, j, :] = raw[:, :, j] = cross[:, j, :] / scale
         raw[:, j, j] = stats[j, 2:] * np.array([2.0, 1.0, 2.0]) / (scale * scale)
     if measured is not None:
-        measured.finish(raw, ab, numerators, e, other, channels, denominators, len(kernels))
+        try:
+            measured_den = measured.finish(raw, ab, numerators, e, other, channels, denominators, len(kernels))
+        except NoInformation:
+            if scores_only:
+                raise
+            measured = None
+        else:
+            # A raw channel with a vanishing overall first stage can still
+            # have centered information but lacks an overlap trace for REML.
+            # The pure-score replay can use it without that trace.
+            unresolved = any(denominators[k] == 0 and measured.norm[k, 0] > 1.e-11 * measured.norm[k, 2]
+                             for k in range(1, 7))
+            if not scores_only and unresolved:
+                measured = None
+            else:
+                available.append(len(kernels))
+    order = available + [vp]
     # Correct the raw overlap for fixed effects *jointly* with all other
     # estimates and the denominator. Remove unidentified columns as usual.
     normal = gram.project_gram(raw[:, order][:, :, order], f, u, [ab[k] for k in order])
@@ -637,6 +649,15 @@ def reduce(
     if scores_only:
         return Result(available, np.array([numerators[k] for k in available]), normal, None,
                       dict(method="streamed_family_pairs", measured_pairs=total))
+    addition = None
+    if measured is not None:
+        # Remove the separate comparison *before* evaluating the likelihood.
+        # The main score bank, its pilots and any SNP anchor are unchanged.
+        slot = available.pop()
+        addition = Addition(numerators.pop(slot), measured_den, normal[:, -2, :].copy())
+        take = [*range(len(available)), len(available) + 1]
+        normal = normal[:, take][:, :, take]
+        del measured
     if cached and parts is not None:
         reduced = reduced + parts.release(0)
 
@@ -673,4 +694,5 @@ def reduce(
             contrast_solver=decision,
         ),
         packed,
+        addition,
     )

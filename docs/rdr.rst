@@ -233,6 +233,13 @@ common phenotype variance. In a pure full-sibling-pair cohort, five components
 can contribute. Check the actual names, weights and unavailable components in
 the QC file for your phenotype.
 
+For the separate :doc:`test of equality <rdr_sharing>`, the quantitative
+fit also uses measured sibling differences between eligible families.
+This extra slope can appear in ``*.components.tsv`` with a zero
+``joint12_weight``. The sibling-contrast likelihood already uses
+between-family information from these differences. Use
+``--no-sibling-differences`` to reproduce the earlier test.
+
 A cohort of parent–child duos and complete trios with exactly one genotyped
 offspring per home requires a different choice of scores. In two complete
 trios the transmission instrument equals child IBD minus the symmetric

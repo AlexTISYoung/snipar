@@ -9,7 +9,8 @@ from scipy import sparse
 
 from snipar import rdr
 from snipar.rdr_power import cli, sharing, stream
-from snipar.rdr_power.measured import MeasuredSiblings
+from snipar.rdr_power.measured import Addition, MeasuredSiblings
+from snipar.rdr_power.contrast import fit_contrast
 from snipar.rdr_power.projected_gram import gram_terms
 from snipar.rdr_power.quadratic import Quadratic
 from snipar.rdr_reml_grm import load
@@ -30,6 +31,15 @@ def test_matches_complete_ibd_with_projection(tmp_path, monkeypatch):
     signed[edges["i"], edges["j"]] = edges["q"]
     signed = signed + signed.T
     monkeypatch.setattr(stream, "BATCH", 3)
+    original = Addition.append
+    check = []
+
+    def capture(self, *args):
+        result = original(self, *args)
+        check.append(result)
+        return result
+
+    monkeypatch.setattr(Addition, "append", capture)
     for missing, stage in ((False, "qr"), (True, "q2")):
         sel = np.arange(len(yy)) % 7 != 2 if missing else np.ones(len(fam), bool)
         ids, f, x, y = des.ids[sel], fam[sel], xx[sel], yy[sel]
@@ -41,6 +51,7 @@ def test_matches_complete_ibd_with_projection(tmp_path, monkeypatch):
         # A child of c0f0 is a parent of c0f5. Mask both rectangles.
         overlap = (f[:, None] == "c0f0") & (f[None, :] == "c0f5")
         mask |= overlap | overlap.T
+        full_kin = sparse.csr_matrix(R)
         R[mask] = 0.0
         M = C @ R @ C
         np.testing.assert_allclose(M, C @ signed[sel][:, sel] @ C, atol=1e-13)
@@ -66,6 +77,25 @@ def test_matches_complete_ibd_with_projection(tmp_path, monkeypatch):
         cov = (1 - r)**2 * g[0] + 2 * r * (1 - r) * g[1] + r**2 * g[2]
         np.testing.assert_allclose(val, expected, atol=3.e-10)
         np.testing.assert_allclose(trace, cov, atol=3.e-10)
+        # The production score never forms M. Its overlap with contrast
+        # REML must include the raw trio transmission, even when the joint
+        # fit reports the adjusted trio equation. Check against direct
+        # products in the restricted eigenspace with a covariate and a
+        # pair of families excluded from Q but present in the GRM.
+        fit = fit_contrast(full_kin, f, e, X, [ops[-1]])
+        cross = fit["traces"][0] * (1-r)**2
+        for data, grm in ((lazy, None), (edges, (kin, pos))):
+            _, qc = cli.estimate(
+                d.out, data, f, trio, ids, y, x, [0.4, 0.1, 0.5], [0.4, 0., 0., 0.6],
+                grm=grm, joint12=True, duo_trio_denominator=stage, sibling_differences=True,
+            )
+            assert qc["sharing_test"]["model"] == sharing.MEASURED_MODEL
+            names, estimates, gram = check.pop()
+            ix = [names.index(k) for k in labels]
+            cols = [*ix, len(names)]
+            np.testing.assert_allclose(estimates[ix], expected, atol=3.e-10)
+            np.testing.assert_allclose(gram[np.ix_(cols, cols)], cov, atol=3.e-10)
+            np.testing.assert_allclose(gram[-2, names.index("contrast_reml")], cross, atol=2e-10)
         direct = sharing.sharing_test(labels, expected, cov, 0.4)
         recovered = sharing._with_sibling_differences(labels, val, trace, 0.4)
         np.testing.assert_allclose([recovered[k] for k in sharing.COLUMNS],
@@ -113,7 +143,8 @@ def test_replay_keeps_the_original_fit(tmp_path):
     d = design_at(tmp_path, complete_pairs=True)
     files = ["--design", str(d.out), "--phenotypes", str(tmp_path / "ph")]
     prefix = tmp_path / "original"
-    cli.main([*files, "--covariates", "age", "--out", str(prefix), "--jackknife-groups", "0"], joint12=True)
+    cli.main([*files, "--covariates", "age", "--out", str(prefix), "--jackknife-groups", "0",
+              "--no-sibling-differences"], joint12=True)
     original = (tmp_path / "original.sharing.tsv").read_bytes()
     replay = ["sharing-test", "--ibd", str(prefix), "--sibling-differences"]
     out = ["--out", str(tmp_path / "alt")]
@@ -196,3 +227,91 @@ def test_sibling_only_rank_reduction():
     assert extended["rank"]["between"] == 1
     np.testing.assert_allclose([extended[k] for k in sharing.COLUMNS], [basic[k] for k in sharing.COLUMNS])
     assert extended["difference_change_se"] < 1e-9
+
+@pytest.mark.parametrize("solver", ["exact", "lanczos", "explicit"])
+def test_automatic_joint12_preserves_primary_fit(tmp_path, solver):
+    d = design_at(tmp_path, complete_pairs=True)
+    args = ["--design", str(d.out), "--phenotypes", str(tmp_path / "ph"),
+            "--covariates", "age", "--jackknife-groups", "0"]
+    if solver == "explicit":
+        args += ["--materialize-scores", "--grm", str(tmp_path / "king.npz")]
+    else:
+        args += ["--contrast-solver", solver]
+    for key, flags in (("auto", []), ("legacy", ["--no-sibling-differences"])):
+        cli.main([*args, *flags, "--out", str(tmp_path / key)], joint12=True)
+    a, b = (json.loads((tmp_path / (key + ".qc.json")).read_text()) for key in ("auto", "legacy"))
+    assert a["sharing_test"]["model"] == sharing.MEASURED_MODEL
+    assert b["sharing_test"]["model"] == "sibship"
+    assert sharing.from_qc(a) == a["sharing_test"]
+    assert (tmp_path / "auto.estimates.tsv").read_bytes() == (tmp_path / "legacy.estimates.tsv").read_bytes()
+    assert a["sharing_test"]["original_difference"] == pytest.approx(b["sharing_test"]["difference"])
+    assert a["sharing_test"]["original_working_se"] == pytest.approx(b["sharing_test"]["working_se"])
+    recovered = sharing.recover(b, d.out, tmp_path/"ph", sibling_differences=True)
+    for k in (*sharing.COLUMNS, *sharing.MEASURED_FIELDS):
+        assert a["sharing_test"][k] == pytest.approx(recovered[k], abs=1e-9)
+    with (tmp_path / "auto.components.tsv").open() as f:
+        extra = next(r for r in csv.DictReader(f, delimiter="\t") if r["component"] == sharing.MEASURED)
+    assert float(extra["joint12_weight"]) == float(extra["within_weight"]) == 0
+    assert float(extra["between_weight"]) == pytest.approx(recovered["measured_siblings_weight"])
+
+
+def test_extra_unavailable_does_not_remove_existing_estimates(tmp_path, monkeypatch):
+    d = design_at(tmp_path, complete_pairs=True)
+    def no_support(*args):
+        from snipar.rdr_power.measured import NoInformation
+        raise NoInformation("No informative between-family sharing of measured sibling differences")
+    monkeypatch.setattr(MeasuredSiblings, "finish", no_support)
+    cli.main(["--design", str(d.out), "--phenotypes", str(tmp_path/"ph"), "--out", str(tmp_path/"a"),
+              "--jackknife-groups", "0"], joint12=True)
+    qc = json.loads((tmp_path / "a.qc.json").read_text())
+    assert qc["sharing_test"]["model"] == "sibship"
+    assert qc["sharing_test"]["available"]
+    assert not qc["working_component_diagnostics"]["sibling_differences"]["used"]
+    assert sharing.MEASURED not in qc["components"]
+
+
+def test_both_comparisons_from_new_qc_only(tmp_path):
+    from snipar.rdr_report import _ibd
+    d = design_at(tmp_path, complete_pairs=True)
+    path = tmp_path / "auto"
+    cli.main(["--design", str(d.out), "--phenotypes", str(tmp_path/"ph"), "--out", str(path),
+              "--jackknife-groups", "0"], joint12=True)
+    qc = json.loads((tmp_path/"auto.qc.json").read_text())
+    original = qc["sharing_test"]
+    for switch, tag in (("--sibling-differences", "extended"), ("--no-sibling-differences", "base")):
+        main(["sharing-test", "--ibd", str(path), switch, "--out", str(tmp_path/tag)])
+        replay = tmp_path/(tag+".sharing.json")
+        record = json.loads(replay.read_text())
+        test = record["sharing_test"]
+        if tag == "base":
+            assert test["model"] == "sibship"
+            assert test["difference"] == pytest.approx(original["original_difference"])
+            assert test["working_se"] == pytest.approx(original["original_working_se"])
+        else:
+            assert test == original
+        report = _ibd(path, qc["trait"], replay)[1]
+        assert report["sharing"]["difference"] == pytest.approx(test["difference"])
+        assert report["estimates"] == _ibd(path, qc["trait"])[1]["estimates"]
+        test["difference"] += .1
+        replay.write_text(json.dumps(record))
+        with pytest.raises(ValueError, match="disagree"):
+            _ibd(path, qc["trait"], replay)
+
+
+def test_explicit_budget_does_not_disable_streamed_comparison(tmp_path, monkeypatch):
+    from snipar.rdr_power import measured
+    d = design_at(tmp_path, complete_pairs=True)
+    args = ["--design", str(d.out), "--phenotypes", str(tmp_path / "ph"), "--jackknife-groups", "0",
+            "--contrast-solver", "exact"]
+    monkeypatch.setattr(measured, "explicit_bytes", lambda *_: 2**62)
+    cli.main([*args, "--materialize-scores", "--grm", str(tmp_path/"king.npz"),
+              "--out", str(tmp_path/"explicit")], joint12=True)
+    q = json.loads((tmp_path/"explicit.qc.json").read_text())
+    assert "Insufficient memory" in q["working_component_diagnostics"]["sibling_differences"]["reason"]
+    assert q["sharing_test"]["model"] == "sibship"
+    cli.main([*args, "--out", str(tmp_path/"stream")], joint12=True)
+    s = json.loads((tmp_path/"stream.qc.json").read_text())
+    assert s["sharing_test"]["model"] == sharing.MEASURED_MODEL
+    assert s["sharing_test"]["original_difference"] == pytest.approx(q["sharing_test"]["difference"])
+    np.testing.assert_allclose(list(q["weights"]["joint12"].values()),
+                               list(s["weights"]["joint12"].values()), atol=1.e-9)

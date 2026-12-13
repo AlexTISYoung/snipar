@@ -101,7 +101,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
              native_anchor=False, matrix_free_anchor=False, lanczos="auto",
              he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
-             trio_score='adjusted', trio_solver='auto', binary_outcome=None):
+             trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False):
     if trio_score not in {'adjusted', 'omit', 'raw'}:
         raise ValueError('trio_score must be adjusted, omit or raw')
     if lanczos == "auto" and ("stream" not in edges or return_fixed_anchor):
@@ -141,6 +141,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     kernels,den,counts,(si,sj)=bank(edges,trios,ids,strict=False,
                                    duo_trio_denominator=duo_trio_denominator,
                                    duo_trio_summary=duo_trio_stage)
+    include_measured = bool(sibling_differences and joint12 and not ibd_working_weights
+                            and binary_outcome is None and len(si) >= 2 and not return_fixed_anchor)
     blocks = None
     if binary_outcome is not None:
         from .binary import FamilyEntries
@@ -210,7 +212,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         reduced = reduce(edges, ids, families, x, e, kernels, den, counts, si, sj, grm,
                          duo_trio_denominator, duo_trio_stage,
                          fixed_pilot=anchor_pilot, native_anchor=native_anchor,
-                         matrix_free_anchor=matrix_free_anchor, lanczos=lanczos, binary_blocks=blocks)
+                         matrix_free_anchor=matrix_free_anchor, lanczos=lanczos, binary_blocks=blocks,
+                         sibling_differences=include_measured)
         available = reduced.available
         notes["pair_evaluation"] = reduced.diagnostics
         notes["working_gram_evaluation"] = "streamed_projection"
@@ -264,8 +267,33 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if compressed_working_gram and reduced is None:
         from .projected_gram import gram_terms as evaluate_gram
         notes["working_gram_evaluation"] = "compressed_projection"
-    g=(reduced.gram if reduced is not None else
-       evaluate_gram(scored,np.unique(families,return_inverse=True)[1],None if x.shape[1]==1 else x))
+    addition = None
+    comparison_skip = None
+    if reduced is not None:
+        g = reduced.gram
+        addition = reduced.sharing_addition
+    else:
+        home = np.unique(families, return_inverse=True)[1]
+        extended = None
+        if include_measured:
+            from .measured import Addition, explicit_bytes, materialize
+            from snipar.resources import get_memory_budget
+            # Only relevant with explicit kernels, e.g. --ibd-working-se.
+            # Keep the main fit available if the extra sparse matrix could
+            # expand beyond the remaining memory. A replay can stream it.
+            if explicit_bytes(home, len(edges["i"])) <= get_memory_budget():
+                extended = materialize(edges, ids, home, den)
+            else:
+                comparison_skip = ("Insufficient memory for the explicit sibling comparison. "
+                                   "Use sharing-test --sibling-differences with the original design and phenotypes.")
+        ops = scored if extended is None else [*scored, extended[0]]
+        g = evaluate_gram(ops, home, None if x.shape[1] == 1 else x)
+        if extended is not None:
+            extra, first = extended
+            addition = Addition(extra.values(e), first, g[:, -2, :].copy())
+            keep = [*range(len(scored)), len(scored) + 1]
+            g = g[:, keep][:, :, keep]
+            del ops, extended, extra
     rho=float(np.clip((e[si]@e[sj]/len(si))/vp,0,.95)) if len(si) else 0.
     pilot_value = values[labels.index('within')] if 'within' in labels else (np.median(pilot_values[:baseline_count]) if baseline_count else 0.)
     h0=float(np.clip(pilot_value,0,1))
@@ -508,12 +536,18 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
     if joint12 and "joint12" in estimates:
-        from .sharing import component_summary, diagnostic
+        from .sharing import sharing_diagnostics, MEASURED
         sharing_gram = traces / vp**2 if ibd_working_weights else totals
         model = "fitted_ibd" if ibd_working_weights else "sibship"
-        diagnostics["sharing_test"] = diagnostic(labels, values, sharing_gram, h0, model=model)
-        diagnostics["component_summary"] = component_summary(
-            labels, values, sharing_gram, estimates["joint12"], model)
+        test, summary, reason = sharing_diagnostics(
+            labels, values, sharing_gram, h0, estimates["joint12"], model, addition, rho, vp, den)
+        diagnostics["sharing_test"] = test
+        diagnostics["component_summary"] = summary
+        if "measured_siblings_h2" in test:
+            diagnostics["components"][MEASURED] = test["measured_siblings_h2"]
+            diagnostics["derivatives"][MEASURED] = addition.denominator
+        elif sibling_differences:
+            notes["sibling_differences"] = dict(used=False, reason=comparison_skip or reason)
     if DISJOINT in labels:
         diagnostics["pair_counts"][DISJOINT] = notes["sharing_trios"]["pairs"]
         diagnostics["derivatives"][DISJOINT] = notes["sharing_trios"]["sum_squares"]
@@ -614,6 +648,10 @@ def main(argv=None, joint12=False):
                        help='Also report model-based SEs from fitted genome-wide diploid IBD, shared sibship and residual covariance.')
         p.add_argument('--interval-se', choices=('working', 'jackknife'), default='working',
                        help='SE for the reported interval (default: working). Request jackknife intervals with at least three groups.')
+        p.add_argument('--sibling-differences', action=argparse.BooleanOptionalAction, default=None,
+                       help='Compare measured sibling differences across families in the sharing test. '
+                            'Automatic for quantitative traits with sibship weights. '
+                            'Use --no-sibling-differences to reproduce the original comparison.')
         p.add_argument('--materialize-scores', action='store_true',
                        help='Use explicit sparse score matrices and --grm for a numerical comparison. '
                             'By default pooled joint12 streams family pairs from the design.')
@@ -773,6 +811,9 @@ def main(argv=None, joint12=False):
         if certified is not None:
             grm = certified
             del kin
+    use_measured = joint12 and not binary_counts and not args.ibd_working_weights
+    if joint12 and args.sibling_differences is True and not use_measured:
+        p.error("--sibling-differences requires a quantitative trait and sibship working weights")
     def run(mask, full=False):
         return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
                         grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"),
@@ -781,7 +822,9 @@ def main(argv=None, joint12=False):
                         ibd_working_weights=getattr(args,"ibd_working_weights",False),
                         ibd_working_se=full and getattr(args,"ibd_working_se",False),
                         ibd_se_probes=getattr(args,"ibd_se_probes",128),ibd_se_seed=getattr(args,"ibd_se_seed",87131),
-                        binary_outcome=binary if full else None, **optional_fit)
+                        binary_outcome=binary if full else None,
+                        sibling_differences=bool(full and use_measured and args.sibling_differences is not False),
+                        **optional_fit)
     def roster_fit(name, mask, full=False):
         if checkpoints is None:
             return run(mask, full)

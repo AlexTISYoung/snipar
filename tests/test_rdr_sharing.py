@@ -110,7 +110,8 @@ def test_sharing_replay_and_cache(tmp_path, option):
     old = qc.pop("sharing_test")
     assert new == old
     assert set(new["weights"]["within"]) == set(sharing.WITHIN)
-    assert set(new["weights"]["between"]).issubset((*sharing.BETWEEN, sharing.DISJOINT))
+    assert set(new["weights"]["between"]).issubset((*sharing.BETWEEN, sharing.DISJOINT, sharing.MEASURED))
+    assert (sharing.MEASURED in new["weights"]["between"]) == (option != "fitted")
     (tmp_path / "old.qc.json").write_text(json.dumps(qc))
     replay = ["sharing-test", "--ibd", str(tmp_path / "old"), "--out", str(tmp_path / "again")]
     if option != "fitted":
@@ -132,7 +133,7 @@ def test_sharing_replay_and_cache(tmp_path, option):
         _ibd(tmp_path / "input", qc["trait"], replay)
     for k in sharing.COLUMNS:
         assert float(row[k]) == pytest.approx(float(base[k]), abs=1e-8)
-    assert old["model"] == ("fitted_ibd" if option == "fitted" else "sibship")
+    assert old["model"] == ("fitted_ibd" if option == "fitted" else sharing.MEASURED_MODEL)
     if option == "standard":
         qc["components"]["within"] += 0.01
         with pytest.raises(ValueError, match="Cannot reproduce"):

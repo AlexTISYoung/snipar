@@ -82,11 +82,21 @@ def _ibd(prefix, trait, replay=None):
                 raise ValueError("Expected the measured-sibling comparison")
             new = from_qc(dict(qc, sharing_test=replay_fit))
             old = qc.get("sharing_test", {})
-            if old.get("model") == "sibship" and old.get("available"):
+            if old.get("model") == MEASURED_MODEL:
+                existing = from_qc(qc)
+                for k in ("within_h2", "between_h2", "difference", "working_se", "measured_siblings_h2"):
+                    if not math.isclose(new[k], existing[k], abs_tol=2e-8, rel_tol=2e-6):
+                        raise ValueError("Replayed sharing comparison disagrees with the saved comparison")
+            elif old.get("model") == "sibship" and old.get("available"):
                 for k, original in (("within_h2", "within_h2"), ("within_se", "within_se"),
                                     ("original_difference", "difference"), ("original_working_se", "working_se")):
                     if not math.isclose(new[k], old[original], abs_tol=2e-8, rel_tol=2e-6):
                         raise ValueError("Extended comparison disagrees with the original sharing test")
+        elif link.get("analysis") == "original_comparison":
+            from .rdr_power.sharing import original_comparison
+
+            if link["sharing_test"] != original_comparison(qc):
+                raise ValueError("Replayed sharing comparison disagrees with the saved components")
         elif "sharing_test" in qc and qc["sharing_test"] != link["sharing_test"]:
             raise ValueError("Two different sharing summaries supplied for one fit")
         qc["sharing_test"] = link["sharing_test"]
