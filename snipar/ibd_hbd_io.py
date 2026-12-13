@@ -1,17 +1,25 @@
 """Family IBD/HBD inference on bounded genotype blocks and versioned posterior output."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from itertools import chain
 
 import numpy as np
 
+from snipar import ibd_screen
+from snipar.ibd_semantics import ANCESTRAL, PARENTAL
 from snipar.ibd_hbd import infer_hbd_family, partition_prior, workspace_bytes
 from snipar.resources import plan_batches
 from snipar.utilities import encode_str_array
 
 
 def add_options(parser):
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--auto-hbd", dest="hbd", action="store_const", const="auto",
+        help="Select the sibling caller automatically for each family and chromosome. "
+        "Check phased pairs for runs of homozygosity and unexpected sharing. "
+        "Use the full HBD model for unphased data, larger sibships and unsupported scaffolds.",
+    )
+    mode.add_argument(
         "--hbd",
         action="store_true",
         help="Model autozygosity jointly with sibling sharing. Fit complete sets of 2–4 siblings "
@@ -41,7 +49,10 @@ def options(args):
         return None
     if tract is not None and (not np.isfinite(tract) or tract <= 0.0):
         raise ValueError("--hbd-tract-cm must be positive and finite")
-    return dict(prior=partition_prior(*(prior or ())), tract_cm=tract or 12.5)
+    result = dict(prior=partition_prior(*(prior or ())), tract_cm=tract or 12.5)
+    if args.hbd == 'auto':
+        result['adaptive'] = True
+    return result
 
 
 def call_codes(calls):
@@ -68,6 +79,7 @@ class Batch:
     sharing: np.ndarray
     families: list
     model: object
+    reason: object = None
 
     def write(self, output, start):
         n, m, _ = self.sharing.shape
@@ -76,20 +88,36 @@ class Batch:
         if "hbd" not in output:
             g = output.create_group("hbd")
             g.attrs.update(version=1, phased=self.model.phased, **self.model.options)
+            if self.reason is not None:
+                g.attrs["automatic"] = True
+                g.create_dataset("selection", (0,), maxshape=(None,), dtype="u1").attrs["codes"] = (
+                    " ".join(ibd_screen.REASONS)
+                )
             g["alleles"] = encode_str_array(self.model.alleles)
             if self.model.external_freq:
                 g["reference_frequency"] = self.model.freqs
             g.create_dataset(
                 "sharing", (0, m, 3), maxshape=(None, m, 3), dtype="f4", chunks=(*chunk, 3), **layout
-            ).attrs["columns"] = "F1 F2 R"
+            ).attrs.update(
+                columns="F1 F2 R", quantity=ANCESTRAL,
+                definition="F1 and F2 are autozygosity probabilities. R is half the expected number "
+                           "of ancestral matches across all four copy pairs.",
+            )
             g.create_dataset("families", (0, 6), maxshape=(None, 6), dtype=self.model.name_dtype).attrs[
                 "columns"
             ] = "sib1 sib2 sib3 sib4 father mother"
             g.create_dataset("calls", (0, m), maxshape=(None, m), dtype="u4", chunks=chunk, **layout)
             g.create_dataset(
                 "parental", (0, m, 3), maxshape=(None, m, 3), dtype="f4", chunks=(*chunk, 3), **layout
-            ).attrs["columns"] = "intercept unobserved observed"
+            ).attrs.update(
+                columns="intercept unobserved observed", quantity=PARENTAL,
+                definition="Dosage = intercept + unobserved * allele frequency. Observed counts "
+                           "distinct physical parental homologs represented, including typed parents.",
+            )
         g = output["hbd"]
+        if self.reason is not None:
+            g["selection"].resize(start + n, axis=0)
+            g["selection"][start : start + n] = self.reason
         g["sharing"].resize(start + n, axis=0)
         g["sharing"][start : start + n] = self.sharing
         rows = [row for row in self.families if row is not None]
@@ -126,10 +154,11 @@ class FamilyHBDInference:
         phased,
         duos,
         roles,
-        ancestry,
+        parental_maps,
         options,
         save,
         external_freq=False,
+        ordinary=None,
     ):
         self.genotypes, self.layout = genotypes, layout
         self.markers, self.freqs = markers, freqs
@@ -139,8 +168,21 @@ class FamilyHBDInference:
         self.common, self.weights, self.errors = common, np.minimum(weights, 1.0), errors / 2
         if np.any(weights > 1.0):
             print(f"Capped {np.sum(weights > 1.)} inverse LD weights at 1 for the HBD model.")
-        self.phased, self.switch_rate, self.grid = phased, switch_rate, ancestry
-        self.ids, self.alleles, self.options, self.save = ids, alleles, options, save
+        self.phased, self.switch_rate = phased, switch_rate
+        self.meiosis_map = common if parental_maps is None else parental_maps
+        self.ids, self.alleles, self.options, self.save = ids, alleles, dict(options), save
+        self.adaptive = self.options.pop("adaptive", False)
+        self.ordinary = ordinary
+        if self.adaptive:
+            self.default_reason = (ibd_screen.UNPHASED if not phased else
+                                   ibd_screen.SCAFFOLD if ordinary is None else ibd_screen.SIBSHIP)
+            degree = np.bincount(pairs.ravel(), minlength=len(ids))
+            self.simple = degree == 1
+            # Even a partial batch may be part of a larger sibship.
+            excluded = self.options.pop("screen_excluded", None)
+            if excluded is not None:
+                self.simple[np.isin(ids, excluded)] = False
+            self.reasons = np.zeros(len(ibd_screen.REASONS), dtype=np.int64)
         self.name_dtype = encode_str_array(ids).dtype
         self.parents = {}
         for (parent, child), side in zip(duos, roles):
@@ -160,6 +202,10 @@ class FamilyHBDInference:
         _, self.batch_size = plan_batches(
             len(pairs), per_pair, batch_size=cap, fixed_bytes=workers * worker_bytes
         )
+        if ordinary is not None:
+            # The models use the same workspace in sequence. Reserve space
+            # for copying the preliminary paths and marginals for screening.
+            self.batch_size = min(self.batch_size, max(1, ordinary.batch_size // 2))
         self.executor = (
             stack.enter_context(ThreadPoolExecutor(max_workers=workers)) if workers > 1 else None
         )
@@ -186,12 +232,22 @@ class FamilyHBDInference:
             else:
                 tasks.append((np.array([i]), np.sort([a, b])))
         tasks.extend((np.asarray(loc), groups[group]) for group, loc in pending.items())
-        if self.grid is not None:
-            self.grid.prepare(chain.from_iterable(self.grid.parents(members) for _, members in tasks))
         m = len(self.markers)
         paths = np.empty((len(pairs), m), dtype=np.int8)
         post = np.empty((len(pairs), m, 3), dtype=np.float32)
-        detail = Batch(np.empty_like(post), [None] * len(tasks), self)
+        # Run the ordinary model only for isolated pairs. Preserve joint
+        # inference for every edge of a larger or incomplete sibship.
+        reasons = None
+        if self.adaptive:
+            reasons = np.full(len(pairs), self.default_reason, dtype=np.uint8)
+            if self.ordinary is not None:
+                candidates = np.flatnonzero(self.simple[pairs].all(axis=1))
+                if len(candidates):
+                    initial, marginal = self.ordinary(pairs[candidates])
+                    paths[candidates] = initial
+                    post[candidates] = marginal
+                    del initial, marginal
+        detail = Batch(np.empty_like(post), [None] * len(tasks), self, reasons)
 
         def infer(index):
             rows, members = tasks[index]
@@ -199,12 +255,18 @@ class FamilyHBDInference:
             role = self._parents(members)
             typed = np.asarray([p for p in role if p >= 0], dtype=np.intp)
             all_rows = np.concatenate((members, typed))
-            cm = self.common
-            if self.grid is not None:
-                cm = [self.grid.coordinates(k) for k in self.grid.parents(members)]
             switches = None
             if self.phased:
                 gt = _unpack(self.genotypes, all_rows, self.markers, -1)
+                if self.ordinary is not None and len(members) == 2 and self.simple[members].all():
+                    row = rows[0]
+                    reasons[row] = ibd_screen.choose(self.common, paths[row], gt)
+                    if reasons[row] == ibd_screen.ORDINARY:
+                        # With four distinct parental lineages the relationship
+                        # is half the expected number of shared homologs.
+                        detail.sharing[row, :, :2] = 0.
+                        detail.sharing[row, :, 2] = .5 * post[row, :, 1] + post[row, :, 2]
+                        return
                 nxt = gt[:, 1:]
                 switches = self.switch_rate * ((nxt >= 0).all(axis=2) & (nxt[:, :, 0] != nxt[:, :, 1]))
             else:
@@ -216,12 +278,14 @@ class FamilyHBDInference:
                 gt[:n],
                 edges,
                 self.freqs,
-                cm,
+                self.meiosis_map,
                 father=father,
                 mother=mother,
                 allele_error=self.errors,
                 weights=self.weights,
                 switches=switches,
+                # Older ancestral tracts are not formed by the focal parents' meioses.
+                renewal_map=self.common,
                 **self.options,
             )
             paths[rows] = result.hard_ibd
@@ -251,4 +315,12 @@ class FamilyHBDInference:
             else map(infer, range(len(tasks)))
         ):
             pass
+        if self.adaptive:
+            self.reasons += np.bincount(reasons, minlength=len(ibd_screen.REASONS))
         return paths, post, detail
+
+    def report(self):
+        if self.adaptive:
+            summary = dict(zip(ibd_screen.REASONS, self.reasons))
+            print("Automatic sibling IBD selection (pairs): " +
+                  ", ".join(f"{name}={count:,}" for name, count in summary.items() if count))

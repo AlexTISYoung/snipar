@@ -205,6 +205,42 @@ def _move(v, temp, moves, change, renew, prior, backward):
 
 
 @njit(cache=True)
+def _move_log(v, temp, moves, change, renew, log_pi, backward):
+    """The same sparse transition and its transpose in log probabilities.
+
+    On a flat map one parent may have no possible crossover for a long
+    stretch. Normalizing within markers alone can then lose a state that
+    is unlikely on the left but strongly supported by data on the right.
+    """
+    keep = np.log1p(-renew)
+    replace = np.log(renew) if renew > 0. else -np.inf
+    if backward and renew > 0.:
+        for offset in range(0, len(v), N_PART):
+            total = -np.inf
+            for p in range(N_PART):
+                total = np.logaddexp(total, log_pi[p] + v[offset + p])
+            for p in range(N_PART):
+                v[offset + p] = np.logaddexp(keep + v[offset + p], replace + total)
+    a, b = v, temp
+    for j in range(len(change)):
+        k = len(change) - j - 1 if backward else j
+        x = change[k]
+        if x > 0.:
+            stay, flip = np.log1p(-x), np.log(x)
+            for i in range(len(v)):
+                b[i] = np.logaddexp(stay + a[i], flip + a[moves[k, i]])
+            a, b = b, a
+    if not backward and renew > 0.:
+        for offset in range(0, len(v), N_PART):
+            total = -np.inf
+            for p in range(N_PART):
+                total = np.logaddexp(total, a[offset + p])
+            for p in range(N_PART):
+                a[offset + p] = np.logaddexp(keep + a[offset + p], replace + total + log_pi[p])
+    v[:] = a
+
+
+@njit(cache=True)
 def _phased_emission(s, gt, freq, err, weight, likelihood, dosage, compute_mean):
     # Encode counts of zeros and ones as n0 + 16*n1. Each partition
     # factors over its distinct ancestral chromosomes, including missing
@@ -305,25 +341,38 @@ def _step(
     likelihood,
     dosage,
     compute_mean,
+    log_space,
+    log_pi,
 ):
     if t:
-        _move(alpha, tmp, s.moves, changes[t - 1], renewal[t - 1], pi, False)
+        if log_space:
+            _move_log(alpha, tmp, s.moves, changes[t - 1], renewal[t - 1], log_pi, False)
+        else:
+            _move(alpha, tmp, s.moves, changes[t - 1], renewal[t - 1], pi, False)
     if phased:
         _phased_emission(s, calls[t], freq[t], err[t], weight[t], likelihood, dosage, compute_mean)
     else:
         _dosage_emission(s, calls[t], freq[t], err[t], weight[t], likelihood, dosage, compute_mean)
+    if log_space:
+        for i in range(len(alpha)):
+            alpha[i] += np.log(likelihood[i])
+        peak = alpha.max()
+        if not np.isfinite(peak):
+            raise ValueError("No possible state in the family HBD model")
+        alpha -= peak
+        return
     z = 0.0
     for i in range(len(alpha)):
         alpha[i] *= likelihood[i]
         z += alpha[i]
     if not np.isfinite(z) or z <= 0:
-        raise ValueError("Zero forward probability in the family HBD model")
+        raise FloatingPointError("Lost forward mass in the family HBD model")
     for i in range(len(alpha)):
         alpha[i] /= z
 
 
 @njit(cache=True, nogil=True)
-def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, block):
+def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, block, log_space=False):
     m = len(calls)
     states = len(s.r)
     blocks = (m + block - 1) // block
@@ -334,8 +383,13 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
     back = np.ones(states)
     emission = np.empty(states)
     dosage = np.empty(states)
+    log_pi = np.empty(N_PART)
+    for p in range(N_PART):
+        log_pi[p] = np.log(pi[p]) if pi[p] > 0. else -np.inf
+    if log_space:
+        back[:] = 0.
     for i in range(states):
-        alpha[i] = pi[i % N_PART] / len(s.picks)
+        alpha[i] = log_pi[i % N_PART] if log_space else pi[i % N_PART] / len(s.picks)
     for t in range((blocks - 1) * block):
         if t % block == 0:
             checkpoints[t // block] = alpha
@@ -355,6 +409,8 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
             emission,
             dosage,
             False,
+            log_space,
+            log_pi,
         )
     checkpoints[-1] = alpha
 
@@ -387,6 +443,8 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                 emission,
                 dosage,
                 False,
+                log_space,
+                log_pi,
             )
             trace[t - start] = alpha
         for t in range(stop - 1, start - 1, -1):
@@ -399,11 +457,17 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
             tx[:] = 0.0
             class_mass[:] = 0.0
             z = zback = d = u = count = 0.0
+            peak = -np.inf
+            if log_space:
+                for i in range(states):
+                    peak = max(peak, trace[t - start, i] + back[i])
+                zback = -np.inf
             for h in range(len(s.picks)):
                 total = 0.0
                 for p in range(N_PART):
                     i = N_PART * h + p
-                    w = trace[t - start, i] * back[i]
+                    w = (np.exp(trace[t - start, i] + back[i] - peak) if log_space
+                         else trace[t - start, i] * back[i])
                     total += w
                     d += w * dosage[i]
                     u += w * s.missing[h, p]
@@ -413,13 +477,20 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                     for j in range(len(edges)):
                         r[j] += w * s.r[i, edges[j]]
                     # Exclude unreachable partitions in the outbred limit.
-                    back[i] = back[i] * emission[i] if pi[p] > 0.0 else 0.0
-                    zback += back[i]
+                    if log_space:
+                        back[i] = back[i] + np.log(emission[i]) if pi[p] > 0.0 else -np.inf
+                        zback = max(zback, back[i])
+                    else:
+                        back[i] = back[i] * emission[i] if pi[p] > 0.0 else 0.0
+                        zback += back[i]
                 count += total * s.observed[h]
                 class_mass[s.classes[h]] += total
                 z += total
-            if not (z > 0 and zback > 0):
-                raise ValueError("Zero backward probability in the family HBD model")
+            if log_space:
+                if not (np.isfinite(zback) and z > 0.):
+                    raise ValueError("No supported posterior state in the family HBD model")
+            elif not (z > 1.e-180 and zback > 0.):
+                raise FloatingPointError("Poor overlap of forward and backward probabilities")
             best = class_mass.argmax()
             for j in range(len(edges)):
                 for k in range(len(class_mass)):
@@ -432,9 +503,13 @@ def _smooth(s, calls, phased, freq, err, weight, changes, renewal, pi, edges, bl
                 auto[j, t] = f[j] / z
             moments[0, t], moments[1, t], moments[2, t] = d / z, u / z, count / z
             if t:
-                for i in range(states):
-                    back[i] /= zback
-                _move(back, scratch, s.moves, changes[t - 1], renewal[t - 1], pi, True)
+                if log_space:
+                    back -= zback
+                    _move_log(back, scratch, s.moves, changes[t - 1], renewal[t - 1], log_pi, True)
+                else:
+                    for i in range(states):
+                        back[i] /= zback
+                    _move(back, scratch, s.moves, changes[t - 1], renewal[t - 1], pi, True)
     return hard, post, auto, cross, moments
 
 
@@ -451,6 +526,7 @@ def infer_hbd_family(
     weights=None,
     prior=None,
     tract_cm=12.5,
+    renewal_map=None,
     block_size=None,
 ):
     """Joint HBD and inheritance for two to four full siblings.
@@ -459,7 +535,9 @@ def infer_hbd_family(
     markers) for dosages, with -1 for missing. Parents have the same axes
     except the first. pairs indexes the child rows. Use one cM vector or
     two (paternal and maternal). switches is a probability per interval
-    for each child, then each typed parent, father first.
+    for each child, then each typed parent, father first. renewal_map
+    is the scale for changes in older parental identity, distinct from
+    the current meioses. It defaults to the mean parental map.
     """
     children = np.asarray(children)
     if children.ndim not in (2, 3) or children.ndim == 3 and children.shape[2] != 2:
@@ -514,6 +592,14 @@ def infer_hbd_family(
             if pi[i] != pi[PARTITIONS.index(_canonical(v))]:
                 raise ValueError("The partition prior must be invariant to a parent's homolog labels")
     gap = np.diff(cm)
+    if renewal_map is None:
+        renewal_gap = gap.mean(axis=0)
+    else:
+        reference = np.asarray(renewal_map, dtype=float)
+        if (reference.shape != (m,) or not np.isfinite(reference).all()
+                or np.any(np.diff(reference) < 0)):
+            raise ValueError("Parental renewal map must have one ordered cM value per marker")
+        renewal_gap = np.diff(reference)
     rates = np.tile(-0.5 * np.expm1(-gap / 50.0), (n, 1))
     if phased:
         if switches is None:
@@ -531,7 +617,7 @@ def infer_hbd_family(
     if block <= 0:
         raise ValueError("Expected a positive HBD checkpoint block length")
     design = _structure(n, phased, typed)
-    result = _smooth(
+    inputs = (
         design,
         calls,
         phased,
@@ -539,11 +625,17 @@ def infer_hbd_family(
         np.maximum(error, 1e-9),
         np.ascontiguousarray(w),
         np.ascontiguousarray(rates.T),
-        -np.expm1(-gap.mean(axis=0) / tract_cm),
+        -np.expm1(-renewal_gap / tract_cm),
         pi,
         edges,
         block,
     )
+    try:
+        result = _smooth(*inputs, False)
+    except FloatingPointError:
+        # Preserve exact zero transition rates. A small artificial crossover
+        # rate can turn a long identity tract into several false breakpoints.
+        result = _smooth(*inputs, True)
     hard, post, auto, cross, moments = result
     if all(typed):
         moments[0] = np.nan

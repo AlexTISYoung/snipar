@@ -13,7 +13,9 @@ def join_sibling_states(chromosomes, shards, joined, chromosome_qc, ids):
     """Count and check the states while copying; hold just the dyad roster in memory."""
     header = b"id1\tid2\tchrom\tstart_cm\tend_cm\tstate\n"
     first = chromosomes[0]
-    caller = json.loads((shards/first/f"{first}.sibling_ibd.json").read_text()).get("caller")
+    first_qc = json.loads((shards/first/f"{first}.sibling_ibd.json").read_text())
+    caller = first_qc.get("caller")
+    automatic = "model_selection" in first_qc
     native = caller=="snipar_hbd"
     if native:
         from snipar.rdr_ibd import mask_and_origins
@@ -35,6 +37,17 @@ def join_sibling_states(chromosomes, shards, joined, chromosome_qc, ids):
                     any(type(x) is not int or x < 0 for x in (n, markers, intervals)) or
                     markers > summary["markers"]):
                 raise ValueError(f"{chrom}: invalid phased sibling caller QC")
+            if reports and qc.get("crossover_maps", "legacy") != reports[0].get("crossover_maps", "legacy"):
+                raise ValueError("Use the same crossover map setting for every chromosome")
+            if automatic != ("model_selection" in qc):
+                raise ValueError("Use the same sibling model setting for every chromosome")
+            if automatic:
+                from snipar.ibd_screen import REASONS
+                choices = qc["model_selection"]
+                if (not native or not isinstance(choices, dict) or set(choices) != set(REASONS)
+                        or any(type(v) is not int or v < 0 for v in choices.values())
+                        or sum(choices.values()) != n):
+                    raise ValueError(f"{chrom}: invalid automatic model counts")
             if n == 0:
                 if markers != 0 or intervals != 0 or support is not None:
                     raise ValueError(f"{chrom}: empty sibling roster has nonempty native calls")

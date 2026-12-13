@@ -47,7 +47,8 @@ def _labeled_reference(haplotypes, freqs, genetic_map, switches, errors, weights
 
     changes = states[:, None] != states
     rate = (1 - np.exp(-np.diff(genetic_map) / 25)) / 2
-    all_rates = np.column_stack((switches.T, rate, rate))
+    rates = np.broadcast_to(rate, (2, markers-1))
+    all_rates = np.column_stack((switches.T, rates.T))
     transition = np.prod(np.where(changes, all_rates[:, None, None, :], 1 - all_rates[:, None, None, :]), axis=3)
     alpha = np.empty_like(emission)
     alpha[0] = emission[0] / 16
@@ -143,12 +144,17 @@ def test_missing_haplotypes_retain_initial_ibd_prior():
     assert result.phase_switch_posterior.shape == (2, 0)
 
 
-def test_duo_evidence_matches_labeled_reference_with_uneven_calls():
+@pytest.mark.parametrize("split", [False, True])
+def test_duo_evidence_matches_labeled_reference_with_uneven_calls(split):
     rng = np.random.default_rng(21268)
     markers = 15
     haplotypes = rng.integers(-1, 2, (2, markers, 2))
     freqs = rng.uniform(.1, .49, markers)
     genetic_map = np.cumsum(rng.uniform(0, 2, markers))
+    if split:
+        genetic_map = np.vstack((genetic_map, np.cumsum(rng.uniform(0, 8, markers))))
+        genetic_map[0, 4] = genetic_map[0, 3]
+        genetic_map[1, 8] = genetic_map[1, 7]
     switches = rng.uniform(.01, .25, (2, markers - 1))
     errors = rng.uniform(.001, .02, (2, markers))
     weights = rng.uniform(.25, 1, markers)

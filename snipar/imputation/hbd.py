@@ -4,6 +4,7 @@ import logging
 import numpy as np
 
 from snipar.ibd_hbd_io import call_codes
+from snipar.ibd_semantics import PARENTAL, require_quantity
 from snipar.utilities import encode_str_array
 
 
@@ -36,6 +37,7 @@ class FamilyHBDImputation:
             or source.variant_ids is None
         ):
             raise ValueError("Malformed family HBD posterior")
+        require_quantity(group["parental"], PARENTAL)
         # Do not expose a masked parent through a posterior conditioned on
         # that parent's genotype. A different set of children also changes
         # the conditioning information.

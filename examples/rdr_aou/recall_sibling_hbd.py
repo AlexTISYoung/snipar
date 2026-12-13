@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 from join_chromosomes import join_sibling_states
-from sibling_ibd import integrate
+from sibling_ibd import crossover_settings, integrate
 
 
 def plans(args):
@@ -34,8 +34,6 @@ def plans(args):
         raise ValueError("Expected one saved shard and one mask per autosome")
     if not args.allow_subset and len(ch) != 22:
         raise ValueError("Expected all autosomes. Use --allow-subset for a chromosome pilot")
-    if bool(args.ancestry) != bool(args.ancestry_maps):
-        raise ValueError("Supply both --ancestry and --ancestry-maps")
     if not args.pedigree.is_file():
         raise ValueError("Supply the original families.tsv with --pedigree")
     ids = None
@@ -45,14 +43,26 @@ def plans(args):
                 or summary != json.loads((src / f"{c}.qc.json").read_text())
                 or old["chromosome"] != c):
             raise ValueError(f"{c}: shard QC differs from the completed run")
-        if old["caller"] != "snipar_phased" or old.get("input_phase") != "filtered_release":
-            raise ValueError("Start with an ordinary phased sibling run on the filtered release VCF")
+        if old["caller"] not in ("snipar_phased", "snipar_hbd") or old.get("input_phase") != "filtered_release":
+            raise ValueError("Use a phased sibling run on the filtered release VCF")
+        settings = crossover_settings(args, c.removeprefix("chr"))
+        old_source = old.get("crossover_maps", "legacy" if old.get("ancestry_maps")
+                             or old.get("sex_specific_maps") else "common")
+        changed = (old_source != settings["crossover_maps"]
+                   or old.get("crossover_sha256", {}) != settings["crossover_sha256"])
+        if changed:
+            print(f"{c}: changing sibling crossover maps from {old_source} to {settings['crossover_maps']}. "
+                  "Reusing the common reporting map.", file=sys.stderr)
+        elif old["caller"] == "snipar_hbd" and ("model_selection" in old) == args.auto_hbd:
+            raise ValueError("This model was already fitted. Start with an ordinary phased run "
+                             "or change the model or crossover maps.")
         if not old["sibling_pairs"]:
             raise ValueError(f"{c}: no genotyped sibling pairs to recall")
         if bool(args.ibd_reference) != old.get("ibd_reference", False):
             raise ValueError("Match the original run's --ibd-reference setting")
-        if bool(args.ancestry) != old.get("ancestry_maps", False):
-            raise ValueError("Match the original run's --ancestry and --ancestry-maps settings")
+        if args.ibd_reference and not old.get("calibration_sha256", {}).get("ibd_reference"):
+            print(f"WARNING: {c} has no calibration fingerprint. Verify the original reference "
+                  "frequencies before comparing the estimates.", file=sys.stderr)
         m = mask_and_origins(src / f"{c}.mask.tsv", None)[0]
         if set(m) != {c} or m[c].ranges != masks[c].ranges:
             raise ValueError(f"{c}: saved chromosome and joined masks disagree")
@@ -98,15 +108,25 @@ def one_chromosome(args, old, ids, destination):
                 print(c, ".", cm, bp, sep="\t", file=target)
         cmd = [sys.executable, Path(__file__).with_name("sibling_ibd.py"),
                "--vcf", vcf, "--pedigree", args.pedigree, "--map", gmap, "--chrom", c,
-               "--hbd", "--threads", str(args.threads), "--bcftools", args.bcftools,
+               "--auto-hbd" if args.auto_hbd else "--hbd", "--threads", str(args.threads), "--bcftools", args.bcftools,
                "--min-maf", str(old["min_maf"]), "--max-gap-cm", str(old["max_marker_gap_cm"]),
                "--out", tmp / c]
-        for name in ("ibd_reference", "ancestry", "ancestry_maps"):
+        if args.sex_averaged:
+            cmd.append("--sex-averaged")
+        for name in ("ibd_reference", "paternal_map", "maternal_map"):
             item = getattr(args, name)
             if item:
                 cmd.extend(["--" + name.replace("_", "-"), item])
         subprocess.run(cmd, check=True)
         new = json.loads((tmp / f"{c}.sibling_ibd.json").read_text())
+        if new.get("caller") != "snipar_hbd" or ("model_selection" in new) != args.auto_hbd:
+            raise ValueError(f"{c}: repeated sibling call used a different model")
+        previous = old.get("calibration_sha256", {}).get("ibd_reference")
+        if previous and previous != new.get("calibration_sha256", {}).get("ibd_reference"):
+            raise ValueError(f"{c}: reference calibration changed")
+        settings = crossover_settings(args, c.removeprefix("chr"))
+        if any(new.get(k) != v for k, v in settings.items()):
+            raise ValueError(f"{c}: unexpected crossover map settings in repeated call")
         for key in ("sibling_pairs", "retained_markers", "genotype_error", "ld_sampling_seed",
                     "input_phase", "internal_parent_phasing"):
             if new.get(key) != old.get(key):
@@ -152,12 +172,19 @@ def parser():
     p.add_argument("--run", type=Path, required=True, help="Original folder containing shards/ and joined/")
     p.add_argument("--out", type=Path, required=True, help="New folder for sibling summaries and QC")
     p.add_argument("--pedigree", type=Path, help="Original families.tsv if outside --run")
+    p.add_argument("--auto-hbd", action="store_true",
+                   help="Apply automatic model selection instead of fitting the full model to every pair.")
     p.add_argument("--allow-subset", action="store_true", help="Allow a pilot on fewer than 22 autosomes")
     p.add_argument("--threads", type=int, default=int(os.environ.get("THREADS", "1")))
     p.add_argument("--bcftools", default=os.environ.get("BCFTOOLS", "bcftools"))
-    for key in ("IBD_REFERENCE", "ANCESTRY", "ANCESTRY_MAPS"):
+    averaged = os.environ.get("SIBLING_SEX_AVERAGED", "0")
+    if averaged not in ("0", "1"):
+        p.error("SIBLING_SEX_AVERAGED must be 0 or 1")
+    p.add_argument("--sex-averaged", action="store_true", default=averaged == "1",
+                   help="Use the common map for both parents. By default use the bundled deCODE curves.")
+    for key in ("IBD_REFERENCE", "PATERNAL_MAP", "MATERNAL_MAP"):
         p.add_argument("--" + key.lower().replace("_", "-"), type=Path, default=os.environ.get(key) or None,
-                       help="Same input as the original " + key + " setting")
+                       help="Original AF and LD reference" if key == "IBD_REFERENCE" else "Custom crossover map")
     return p
 
 

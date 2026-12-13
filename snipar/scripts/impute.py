@@ -112,6 +112,8 @@ def _write_block(file, values, target, total, bim_dtype, filters, order=None, th
             else:
                 dtype = bim_dtype if key == "bim_values" else source.dtype
                 file.create_dataset(key, shape, dtype=dtype, **metadata_options(key, shape, dtype, filters))
+            if key in ("num_observed_parental_alleles", "num_expected_observed_parental_alleles"):
+                file[key].attrs["quantity"] = "observed_physical_parental_homologs"
         dest = file[key]
         if axis == 0:
             dest[target] = source if order is None else source[order]

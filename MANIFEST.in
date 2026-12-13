@@ -1,4 +1,6 @@
 include README.md
+include tools/prepare_decode_crossovers.py
+include snipar/util_data/decode_map/crossovers.tsv
 include docs/coherent_correlations.md
 include docs/pgs_binary.md
 include docs/scripts.rst

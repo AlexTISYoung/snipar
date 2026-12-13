@@ -23,8 +23,8 @@ def decode_map_from_pos(chrom, pos, *, extrapolate=False):
     return output
 
 
-def get_map_positions(mapfile, gts, min_map_prop=0.5, *, extrapolate=False):
-    """Interpolate cM positions, using all map anchors if min_map_prop is None."""
+def read_map_anchors(mapfile):
+    """Read increasing physical anchors and nondecreasing cM, including plateaus."""
     opener = gzip_open if str(mapfile).endswith('.gz') else open
     with opener(mapfile, 'rt') as stream:
         header = stream.readline().split()
@@ -45,11 +45,17 @@ def get_map_positions(mapfile, gts, min_map_prop=0.5, *, extrapolate=False):
         raise ValueError("Map file cannot have negative values")
     if (np.diff(cm_pos) < 0).any():
         raise ValueError("Map not monotonic. Please make sure input is ordered correctly")
-    if min_map_prop is not None and cm_pos.size > 1 and cm_pos[0] == cm_pos[-1]:
-        raise ValueError("Map file has no variation")
     if cm_pos[-1] > 5000:
         raise ValueError("Maximum value of map too large")
 
+    return bp_pos, cm_pos
+
+
+def get_map_positions(mapfile, gts, min_map_prop=0.5, *, extrapolate=False):
+    """Interpolate cM positions, using all map anchors if min_map_prop is None."""
+    bp_pos, cm_pos = read_map_anchors(mapfile)
+    if min_map_prop is not None and cm_pos.size > 1 and cm_pos[0] == cm_pos[-1]:
+        raise ValueError("Map file has no variation")
     if min_map_prop is None:
         output = np.interp(gts.pos, bp_pos, cm_pos)
         if extrapolate:

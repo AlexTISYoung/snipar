@@ -18,6 +18,7 @@ import h5py
 import numpy as np
 
 from . import rdr_hbd, rdr_ibd as ibd
+from .ibd_semantics import ANCESTRAL, require_quantity
 
 
 FIELDS = ("id1", "id2", "chrom", "mask_sha256", "span_cm", "F1", "F2", "R")
@@ -29,7 +30,11 @@ def is_summary(path):
         return False
     opener = gzip.open if str(path).endswith(".gz") else open
     with opener(path, "rt") as stream:
-        return "mask_sha256" in stream.readline().strip().split("\t")
+        fields = stream.readline().strip().split("\t")
+        if "PropIBD_cM" in fields:
+            raise ValueError("The relatedness report is not mask-matched. Run snipar-rdr sibling-hbd "
+                             "on the marker posteriors and pass its output to --sibling-states.")
+        return "mask_sha256" in fields
 
 
 def signature(chrom, mask):
@@ -120,6 +125,7 @@ def summarize(posteriors, mask, out, *, allow_empty=False):
                     w = marker_weights(h["genetic_map_cm"][:], masks[chrom])
                     pairs = h["pairs"].asstr()[:]
                     shares = h["hbd/sharing"]
+                    require_quantity(shares, ANCESTRAL)
                     if pairs.shape != (len(pairs), 2) or shares.shape != (len(pairs), len(w), 3):
                         raise ValueError("HBD posterior and sibling marker grid disagree")
                     for j, (a, b) in enumerate(pairs):
@@ -196,6 +202,7 @@ def integrate(path, idx, homes, groups, masks, frac, genome, sharing):
                 frac[i] = min(1.0, totals[i] / (len(kids) - 1))
     return dict(
         sibling_ibd_source="snipar_hbd",
+        sibling_relatedness=ANCESTRAL,
         sibling_states_signature=digest.hexdigest(),
         sibling_pair_cm=required * genome,
         sibling_native_pair_cm=required * genome,

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import NamedTuple
 from numba import get_num_threads, njit, prange
-from snipar.map import decode_map_from_pos, get_map_positions
+from snipar.map import get_map_positions
 from snipar.ld import compute_ld_scores_packed, pack_ld_hardcalls
 import numpy as np
 from snipar.observed import allele_stats, open_observed
@@ -691,42 +691,6 @@ def _infer_joint_block(row_pairs, labels, groups, genotypes, markers, transition
     return paths, posterior
 
 
-@njit(cache=True)
-def _map_transitions(cm):
-    transitions = np.zeros((len(cm), 3, 3))
-    for m in range(1, len(cm)):
-        transitions[m] = transition_matrix(cm[m] - cm[m-1])
-    return transitions
-
-
-def _mapped_dosage(pairs, labels, groups, genotypes, markers, emissions, layout, tables,
-                   freqs, weights, errors, grid):
-    """Batch identical map mixtures, reusing genotype likelihoods for all maps."""
-    batches = {}
-    for i, pair in enumerate(pairs):
-        members = pair if labels is None or labels[i] < 0 else groups[labels[i]]
-        batches.setdefault(grid.averaged(members), []).append(i)
-    grid.prepare(batches)
-    paths = np.empty((len(pairs), len(markers)), dtype=np.int8)
-    posterior = None if tables is None else np.empty((*paths.shape, 3), dtype=np.float32)
-    for key, indices in batches.items():
-        cm = grid.coordinates(key)
-        transitions = _map_transitions(cm)
-        mapped = None if tables is None else (np.exp(transitions[:, 0, :2]), tables[1])
-        if labels is not None and np.any(labels[indices] >= 0):
-            hard, marginal = _infer_joint_block(
-                pairs[indices], labels[indices], groups, genotypes, markers, transitions, emissions,
-                layout, mapped, freqs, cm, weights, errors,
-            )
-        else:
-            hard, marginal = _infer_block(pairs[indices], genotypes, markers, transitions, emissions,
-                                          layout, mapped)
-        paths[indices] = hard
-        if tables is not None:
-            posterior[indices] = marginal
-    return paths, posterior
-
-
 def _pair_ranges(n_pairs, batch_size, labels):
     start = 0
     while start < n_pairs:
@@ -746,7 +710,7 @@ def _pair_ranges(n_pairs, batch_size, labels):
 def _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions, emissions,
                        snps, positions, genetic_map, min_length, chrom, outprefix, ibdmatrix,
                        pair_batch, pair_indices, posterior_callback, tables, joint_families,
-                       freqs, weights, error_probs, phased_inference=None, map_grid=None):
+                       freqs, weights, error_probs, phased_inference=None):
     labels, groups = joint_families
     if groups:
         print(f'Using joint IBD inference for {len(groups)} complete three- or four-sibling families')
@@ -766,11 +730,6 @@ def _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions
                 paths, posterior, *extra = phased_inference(row_pairs[start:end], joint_labels, groups)
                 if extra:
                     details["hbd"] = extra[0]
-            elif map_grid is not None:
-                paths, posterior = _mapped_dosage(
-                    row_pairs[start:end], joint_labels, groups, genotypes, markers, emissions, layout, tables,
-                    freqs, weights, error_probs, map_grid,
-                )
             elif joint_labels is not None and np.any(joint_labels >= 0):
                 paths, posterior = _infer_joint_block(
                     row_pairs[start:end], joint_labels, groups, genotypes, markers, transitions, emissions,
@@ -811,7 +770,7 @@ def _input_chromosome(source, chrom):
 
 
 def _save_origin_sidecar(source, chrom, mapfile, outprefix, duos, positions, packed=None, read_rows=None,
-                         *, ancestry=None, genome_build=None):
+                         *, duo_roles, crossover_anchors=None, genome_build=None):
     from snipar.ibd_prephase import origin_grid, pack_phased, read_phased_calls, write_parent_origins
 
     markers, ids, alleles = origin_grid(source.reader, positions)
@@ -845,9 +804,11 @@ def _save_origin_sidecar(source, chrom, mapfile, outprefix, duos, positions, pac
                 del calls
             packed_markers = np.arange(m, dtype=np.intp)
         local_duos = np.searchsorted(read_rows, duos)
-        grid = None if ancestry is None else ancestry.grid(chrom, source.ids[read_rows], origin_pos, origin_map)
+        from snipar.sex_maps import coordinates
+        role_maps = coordinates(origin_pos, crossover_anchors)
         write_parent_origins(path, chrom, local_duos, source.ids[read_rows], packed, packed_markers, origin_pos,
-                             ids, alleles, origin_map, source.threads, ancestry=grid)
+                             ids, alleles, origin_map, source.threads, duo_roles=duo_roles,
+                             parental_maps=role_maps)
     return path, markers, local_duos
 
 
@@ -856,7 +817,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
                   max_missing=5, max_error=0.01, num_threads=None, *, posterior_callback=None, joint=False,
                   joint_pair_mask=None, phased_ibd=None, phase_switch_rate=.002, pedigree=None,
                   all_parental_origin=False, allow_no_siblings=False, origin_only=False,
-                  ancestry=None, genome_build=None, hbd=None, hbd_pedigree=None, reference_path=None):
+                  crossover_maps=None, genome_build=None, hbd=None, hbd_pedigree=None, reference_path=None):
     """Decode one chromosome in bounded pair batches and optionally report marginal probabilities.
 
     ``posterior_callback`` receives chromosome, pair IDs, marker IDs, physical
@@ -881,12 +842,17 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         if phased_ibd and not has_phase:
             raise ValueError('Phased IBD requires phased BGEN or phased VCF genotypes')
         phased = has_phase and (phased_ibd is None or phased_ibd) and not origin_only
+        if crossover_maps and not (phased or (origin_only and has_phase)):
+            raise ValueError("Sex-specific crossover maps require phased IBD or phased parental-origin export")
         make_origins = has_phase and pedigree is not None and (phased or all_parental_origin or origin_only)
         if phased and not 0 <= phase_switch_rate <= .5:
             raise ValueError('Phase switch probability must be between 0 and 0.5')
         reader = source.reader
         positions = reader.bp_position if source.bed else np.asarray(reader.positions)
         chrom = _input_chromosome(source, chrom)
+        from snipar import sex_maps
+        crossover_anchors = (sex_maps.resolve(chrom, crossover_maps, genome_build)
+                             if phased or make_origins else None)
         if mapfile is not None:
             mapfile = str(mapfile).replace('@', str(chrom))
         sample_index = IdIndex(source.ids)
@@ -913,7 +879,8 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         del sample_index
         if len(duos) and (not has_pairs or not phased):
             origin_path, _, _ = _save_origin_sidecar(
-                source, chrom, mapfile, outprefix, duos, positions, ancestry=ancestry, genome_build=genome_build,
+                source, chrom, mapfile, outprefix, duos, positions, duo_roles=duo_roles,
+                crossover_anchors=crossover_anchors, genome_build=genome_build,
             )
         if not has_pairs:
             return IBDChromosomeFiles(chrom, None, origin_path)
@@ -1048,15 +1015,13 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         ld_source = f'{len(ld_rows):,} siblings' if need_ld else 'reference'
         print(f'IBD calibration on {len(markers):,} retained SNPs. Allele frequencies from '
               f'{frequency_source}. LD weights from {ld_source}.')
-        map_grid = None
-        if ancestry is not None:
-            ids = source.ids[read_rows] if layout == 1 else source.ids
-            map_grid = ancestry.grid(chrom, ids, pos, genetic_map)
+        parental_maps = sex_maps.coordinates(pos, crossover_anchors) if phased else None
         joint_families = _joint_families(row_pairs, joint_pair_mask) if joint else (None, [])
         if phased and len(duos):
             origin_path, origin_markers, duos = _save_origin_sidecar(
                 source, chrom, mapfile, outprefix, duos, positions, genotypes, read_rows,
-                ancestry=ancestry, genome_build=genome_build,
+                duo_roles=duo_roles,
+                crossover_anchors=crossover_anchors, genome_build=genome_build,
             )
         if hbd is not None:
             from snipar.ibd_hbd_io import FamilyHBDInference, marker_alleles
@@ -1071,11 +1036,20 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
                       "The GRDR summary averages repeated F estimates. Joint parental dosages "
                       "are available for complete families with two to four siblings.")
             parent_rows = np.searchsorted(read_rows, hbd_duos) if layout == 1 else hbd_duos
+            from snipar import ibd_screen
+            ordinary = None
+            if hbd.get("adaptive", False) and phased and ibd_screen.support(genetic_map):
+                ordinary = PhasedPairInference(
+                    stack, genotypes, markers, marker_freqs, genetic_map, weights, marker_errors,
+                    phase_switch_rate, len(pairs), threads, duos=duos, duo_roles=duo_roles,
+                    origin_path=origin_path, origin_markers=origin_markers, posterior=True,
+                    parental_maps=parental_maps,
+                )
             phased_inference = FamilyHBDInference(
                 stack, genotypes, layout, markers, marker_freqs, genetic_map, weights, marker_errors,
                 phase_switch_rate, row_pairs, joint_families[1], threads, ids=ids,
                 alleles=marker_alleles(source, markers), phased=phased, duos=parent_rows,
-                roles=hbd_roles, ancestry=map_grid, options=hbd,
+                roles=hbd_roles, parental_maps=parental_maps, options=hbd, ordinary=ordinary,
                 save=getattr(posterior_callback, "retain_family_evidence", posterior_callback is not None),
                 external_freq=reference is not None and reference.freq is not None,
             )
@@ -1086,7 +1060,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
                 stack, genotypes, markers, marker_freqs, genetic_map, weights, marker_errors, phase_switch_rate,
                 len(pairs), threads, duos=duos, duo_roles=duo_roles, origin_path=origin_path,
                 origin_markers=origin_markers, max_sibship=max(map(len, joint_families[1]), default=2),
-                posterior=posterior_callback is not None, ancestry=map_grid,
+                posterior=posterior_callback is not None, parental_maps=parental_maps,
             )
             pair_batch = phased_inference.batch_size
             transitions = emissions = tables = None
@@ -1103,7 +1077,7 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
                 worker_bytes += 24 * ((nmarkers + _LOG_BLOCK - 1) // _LOG_BLOCK + _LOG_BLOCK)
             fixed_bytes = min(get_num_threads(), len(pairs)) * worker_bytes
             # Projection needs an extra batch when inference mixes the two models.
-            if joint_families[1] or map_grid is not None:
+            if joint_families[1]:
                 pair_bytes *= 2
                 fixed_bytes += (4 + 6 * output_bytes) * nmarkers
             batch_cap = 10000 if tables is None else max(1, min(10000, 64 * 1024**2 // pair_bytes))
@@ -1112,7 +1086,9 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions, emissions,
                            snps, pos, genetic_map, min_length, chrom, outprefix, ibdmatrix,
                            pair_batch, pair_indices, posterior_callback, tables, joint_families,
-                           marker_freqs, weights, marker_errors, phased_inference, map_grid)
+                           marker_freqs, weights, marker_errors, phased_inference)
+        if hbd is not None:
+            phased_inference.report()
         if ld_out:
             filename = outfile_name(outprefix, '.l2.ldscore.gz', chrom)
             with gzip.open(filename, 'wt', compresslevel=3) as output:

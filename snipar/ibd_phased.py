@@ -294,9 +294,12 @@ def _mix_max(values, sources, bit, stay, toggle):
 
 
 @njit(cache=True, inline="always")
-def _interval_logs(distance, first_switch, second_switch, stay, toggle):
-    q = -.5 * np.expm1(-distance / 25)
-    for bit, change in enumerate((q, q, second_switch, first_switch)):
+def _interval_logs(cm, j, first_switch, second_switch, stay, toggle):
+    # Bit 0 is maternal and bit 1 paternal. Either of two independent
+    # meioses can change whether the siblings carry the same homolog.
+    paternal = -.5 * np.expm1(-(cm[0, j+1] - cm[0, j]) / 25.)
+    maternal = -.5 * np.expm1(-(cm[1, j+1] - cm[1, j]) / 25.)
+    for bit, change in enumerate((maternal, paternal, second_switch, first_switch)):
         stay[bit] = np.log1p(-change)
         toggle[bit] = np.log(change)
 
@@ -326,7 +329,7 @@ def _infer_labeled_haplotypes(haplotypes, freqs, genetic_map, switches, errors, 
                                   pair_log_likelihood):
             return t
         if t:
-            _interval_logs(genetic_map[t] - genetic_map[t - 1], switches[0, t - 1], switches[1, t - 1], stay, toggle)
+            _interval_logs(genetic_map, t - 1, switches[0, t - 1], switches[1, t - 1], stay, toggle)
             for state in range(16):
                 pointer[t, state] = state
             for bit in range(4):
@@ -369,7 +372,7 @@ def _infer_labeled_haplotypes(haplotypes, freqs, genetic_map, switches, errors, 
         _labeled_emissions(haplotypes[:, t, :], freqs[t], errors[:, t], weights[t], origins[:, t], copies[:, t],
                            other_copies[:, t], origin_errors[:, t], copy_errors[:, t], log_emission,
                            pair_likelihood, pair_log_likelihood)
-        _interval_logs(genetic_map[t] - genetic_map[t - 1], switches[0, t - 1], switches[1, t - 1], stay, toggle)
+        _interval_logs(genetic_map, t - 1, switches[0, t - 1], switches[1, t - 1], stay, toggle)
         beta += log_emission
         _mix_sum(beta, 1, stay[0], toggle[0])
         _mix_sum(beta, 2, stay[1], toggle[1])
@@ -419,6 +422,9 @@ def infer_phased_pair(haplotypes, freqs, genetic_map, phase_switch, allele_error
     first axis selects the sibling. Supply 0.5 for a switch rate at a boundary
     where the next input phase block has arbitrary orientation.
 
+    Give cumulative cM as a single vector or two rows (father, mother).
+    With different maps the decoder retains parental orientation in the
+    hidden state even across stretches with no parent-of-origin evidence.
     Optional ``parent_origin`` and ``parent_haplotype`` arrays contain the
     integer labels 0 or 1 or -1 for unresolved, with shape (2, markers).
     Both rows describe transmission from the same observed parent.
@@ -478,7 +484,8 @@ def _decode_phased_pair(haplotypes, freqs, genetic_map, phase_switch, allele_err
     freqs = np.asarray(freqs, dtype=float)
     genetic_map = np.asarray(genetic_map, dtype=float)
     weights = np.ones(markers) if weights is None else np.asarray(weights, dtype=float)
-    if any(x.shape != (markers,) or not np.all(np.isfinite(x)) for x in (freqs, genetic_map, weights)):
+    if (genetic_map.shape not in ((markers,), (2, markers)) or not np.isfinite(genetic_map).all()
+            or any(x.shape != (markers,) or not np.all(np.isfinite(x)) for x in (freqs, weights))):
         raise ValueError("Marker vectors must be finite and match the phased alleles")
     if np.any(np.diff(genetic_map) < 0):
         raise ValueError("Genetic coordinates must be nondecreasing")
@@ -492,17 +499,19 @@ def _decode_phased_pair(haplotypes, freqs, genetic_map, phase_switch, allele_err
     if any(not np.all(np.isfinite(x) & (x >= 0) & (x <= 1)) for x in (freqs, phase_switch, allele_error)):
         raise ValueError("Allele frequencies, phase switch and allele error probabilities must be in [0, 1]")
 
+    split = genetic_map.ndim == 2 and not np.array_equal(genetic_map[0], genetic_map[1])
+    cm = np.broadcast_to(genetic_map, (2, markers))
     origins = _parent_labels(parent_origin, markers, 'parent_origin')
     copies = _parent_labels(parent_haplotype, markers, 'parent_haplotype')
     other = _parent_labels(other_parent_haplotype, markers, 'other_parent_haplotype')
     origin_errors = copies_errors = None
-    if origins is not None or copies is not None or other is not None:
+    if split or origins is not None or copies is not None or other is not None:
         origin_errors = _parent_label_errors(parent_origin_error, markers, 'parent_origin_error')
         copies_errors = _parent_label_errors(parent_haplotype_error, markers, 'parent_haplotype_error')
         has_origins = origins is not None and np.any((origins >= 0) & (origin_errors < .5))
         has_copies = any(label is not None and np.any(np.all((label >= 0) & (copies_errors < .5), axis=0))
                          for label in (copies, other))
-        if has_origins or has_copies:
+        if split or has_origins or has_copies:
             if origins is None:
                 origins = np.full((2, markers), -1, dtype=np.int8)
             if copies is None:
@@ -515,10 +524,10 @@ def _decode_phased_pair(haplotypes, freqs, genetic_map, phase_switch, allele_err
     probabilities = np.empty((markers, 8 if full else 3), np.float32) if posterior else None
     switches = np.empty((2, markers - 1), np.float32) if full else None
     if origins is None:
-        failed = _infer_haplotypes(haps, freqs, genetic_map, phase_switch, allele_error, weights, path,
+        failed = _infer_haplotypes(haps, freqs, cm[0], phase_switch, allele_error, weights, path,
                                   probabilities, switches)
     else:
-        failed = _infer_labeled_haplotypes(haps, freqs, genetic_map, phase_switch, allele_error, weights, path,
+        failed = _infer_labeled_haplotypes(haps, freqs, cm, phase_switch, allele_error, weights, path,
                                           probabilities, switches, origins, copies, other, origin_errors, copies_errors)
     if failed >= 0:
         raise ValueError(f"No phased IBD path through marker {failed + 1}; check error rates and allele frequencies")

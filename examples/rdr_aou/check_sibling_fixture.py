@@ -70,8 +70,21 @@ def check_sibling_truth(fixture, run):
             affected = union(auto.get((i,ch),[]) + auto.get((j,ch),[]))
             corrected[i,j] += sum(b-a for a,b in span_intersections(pieces,affected))/(2*genome)
     calls, coverage, r, delta2 = defaultdict(list),Counter(),Counter(),Counter()
+    native = "R" in next(records(joined / "sibling_states.tsv.gz"))
+    native_f, weight = Counter(), Counter()
     for row in records(joined / "sibling_states.tsv.gz"):
-        key=pair(row); i,j=key; ch=row["chrom"]; k=int(row["state"])
+        key=pair(row); i,j=key; ch=row["chrom"]
+        if native:
+            assert key in cached and ch in mask
+            span = sum(b-a for a,b in mask[ch])
+            np.testing.assert_allclose(span, float(row["span_cm"]), rtol=1.e-10)
+            coverage[key] += span
+            r[key] += span * float(row["R"]) / genome
+            for member, name in ((row["id1"], "F1"), (row["id2"], "F2")):
+                native_f[member] += span * float(row[name])
+                weight[member] += span
+            continue
+        k=int(row["state"])
         assert key in cached and k in (0,1,2)
         pieces = list(span_intersections([(float(row["start_cm"]),float(row["end_cm"]))],mask[ch]))
         hbd_region = union(auto.get((i,ch),[]) + auto.get((j,ch),[]))
@@ -81,13 +94,24 @@ def check_sibling_truth(fixture, run):
         r[key]+=(width-affected)*k/(2*genome)
         delta2[key]+=(width-affected)*(k==2)/genome
         calls[key,ch].extend((a,b,k) for a,b in pieces)
+    if native:
+        # These posteriors replace the segment correction for covered pairs.
+        corrected.clear()
+        # Preserve hap-IBD estimates for people outside these pairs.
+        for who, span in weight.items():
+            hbd[who] = native_f[who] / span
+        with sqlite3.connect(run / "design.sqlite") as db:
+            for who, estimate in db.execute("SELECT id,f FROM people JOIN self_relatedness USING(person)"):
+                np.testing.assert_allclose(estimate, hbd[who], rtol=0, atol=1.e-9)
+            for who, estimate in db.execute("SELECT id,f FROM trio_members"):
+                np.testing.assert_allclose(estimate, hbd[who], rtol=0, atol=1.e-9)
     assert set(coverage)==set(cached)
     for key,(expected_r,expected_delta2) in cached.items():
         i,j=key
         np.testing.assert_allclose(coverage[key],genome,atol=1e-7,rtol=0)
         np.testing.assert_allclose([matrix[ids[i],ids[j]],r[key]+corrected[key]],
                                    [expected_r,expected_r],atol=1e-8,rtol=0)
-        if hbd[i] or hbd[j]:
+        if native or hbd[i] or hbd[j]:
             assert expected_delta2 is None
         else:
             np.testing.assert_allclose(delta2[key], expected_delta2, atol=1e-8,rtol=0)
@@ -112,7 +136,8 @@ def check_sibling_truth(fixture, run):
                 matrix_cm[k,pred]+=sum(v-u for u,v in span_intersections([(a,b)],pieces))
     assert set(cached)=={k for k,g in kind.items() if g=="sibling"}
     np.testing.assert_allclose(list(truth_coverage.values()),genome,atol=1e-7,rtol=0)
-    np.testing.assert_allclose(matrix_cm.sum(),len(cached)*genome,atol=1e-6,rtol=0)
+    if not native:
+        np.testing.assert_allclose(matrix_cm.sum(),len(cached)*genome,atol=1e-6,rtol=0)
     summary={}
     for name in ("sibling","cousin"):
         pairs=[k for k,v in kind.items() if v==name]
@@ -126,8 +151,8 @@ def check_sibling_truth(fixture, run):
     assert all(x["mean_absolute_error_R"] < .025 for x in summary.values())
     return dict(mask_cm=genome,truth_checks=summary,checked_hbd_diagonals=len(ids),
                 checked_nonsibling_grm_entries=unchanged,checked_sibling_grm_and_design_entries=len(cached),
-                correct_sibling_state_fraction_cm=float(np.trace(matrix_cm)/matrix_cm.sum()),
-                true_by_called_sibling_state_cm=matrix_cm.tolist())
+                correct_sibling_state_fraction_cm=None if native else float(np.trace(matrix_cm)/matrix_cm.sum()),
+                true_by_called_sibling_state_cm=None if native else matrix_cm.tolist())
 
 
 def compare_hap_only(run, control):
@@ -151,8 +176,10 @@ def compare_hap_only(run, control):
             baseline = baseline[np.ix_(rows,rows)]
         else:
             np.testing.assert_array_equal(ids, old_ids)
+        native = "R" in next(records(run / "joined/sibling_states.tsv.gz"))
         for table in ("people","trio_members","trio_offspring","trio_lineage","self_relatedness"):
-            query = f"SELECT * FROM {table}"
+            columns = {"trio_members":"k,id", "self_relatedness":"person"}.get(table,"*") if native else "*"
+            query = f"SELECT {columns} FROM {table}"
             assert set(new.execute(query)) == set(old.execute(query)), table
         # This check uses very small synthetic designs only. A prior
         # control may use unpacked SQL rows in a different pair order.
@@ -177,7 +204,12 @@ def compare_hap_only(run, control):
                  if abs(old_trio.get(k,0.)-new_trio.get(k,0.))>1e-12}
         for k in changes:
             np.testing.assert_allclose(new_trio.get(k,0.), siblings[k], rtol=0, atol=1e-12)
-    np.testing.assert_array_equal(combined.diagonal(), baseline.diagonal())
+    changed_diagonal = np.flatnonzero(abs(combined.diagonal() - baseline.diagonal()) > 1.e-12)
+    if native:
+        typed_siblings = {person for key in siblings for person in key}
+        assert all(ids[k] in typed_siblings for k in changed_diagonal)
+    else:
+        np.testing.assert_array_equal(combined.diagonal(), baseline.diagonal())
     i,j = np.where(np.triu(abs(combined-baseline)>1e-12,1))
     assert all(tuple(sorted((ids[a],ids[b]))) in siblings for a,b in zip(i,j))
 
@@ -186,5 +218,6 @@ def compare_hap_only(run, control):
         return dict(h2=float(item["h2"]), working_se=float(item["working_se"]),
                     jackknife_se=float(item["jackknife_se"]) if item["jackknife_se"] else None)
     return dict(cross_pair_rows_unchanged=cross_rows,complete_trio_kin_changes_all_verified_siblings=len(changes),
-                changed_grm_dyads_all_verified_siblings=len(i),all_hbd_diagonals_identical=True,
+                changed_grm_dyads_all_verified_siblings=len(i),all_hbd_diagonals_identical=not len(changed_diagonal),
+                updated_sibling_diagonals=len(changed_diagonal),
                 new_synthetic_height_fit=fit(run),hap_only_synthetic_height_fit=fit(control))

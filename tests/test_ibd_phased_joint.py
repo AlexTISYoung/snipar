@@ -40,11 +40,11 @@ def dense_reference(calls, pairs, freqs, genetic_map, switch, errors, weights, l
     emission = np.array(emission)
 
     transitions = []
-    for t, gap in enumerate(np.diff(genetic_map)):
-        r = -np.expm1(-gap/50) / 2
+    for t, gaps in enumerate(np.diff(np.broadcast_to(genetic_map, (2, m))).T):
         orient_diff = orientation[:, None, :] != orientation
         kernel = np.where(orient_diff, switch[:, t], 1-switch[:, t]).prod(axis=2)
-        for coordinate in (father, mother):
+        for coordinate, gap in zip((father, mother), gaps):
+            r = -np.expm1(-gap/50) / 2
             diff = coordinate[:, None, :] != coordinate
             keep = np.where(diff, r, 1-r).prod(axis=2)
             reverse = np.where(diff, 1-r, r).prod(axis=2)
@@ -72,13 +72,16 @@ def best_joint_path_weight(emission, transitions, allowed):
 
 
 @pytest.mark.parametrize('guided', (False, True))
-def test_dense_family_marginals_and_joint_path(guided):
+@pytest.mark.parametrize("split", [False, True])
+def test_dense_family_marginals_and_joint_path(guided, split):
     rng = np.random.default_rng(231)
     n, m = 3, 7
     calls = rng.integers(2, size=(n, m, 2), dtype=np.int8)
     calls[1, 1, 0] = -1
     calls[:, 4] = -1
     genetic_map = np.array([0, 3, 3, 10, 13, 20, 34.])
+    if split:
+        genetic_map = np.vstack((genetic_map, [0, 12, 14, 14, 32, 34, 34]))
     pairs = np.array([(2, 0), (0, 1), (2, 1)])
     freqs = np.linspace(.1, .7, m)
     switch = rng.uniform(.02, .24, (n, m-1))

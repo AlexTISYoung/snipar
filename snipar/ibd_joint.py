@@ -100,7 +100,7 @@ def _emission(calls, frequency, weight, error, allele_counts, true_dosage, evide
 
 @njit(cache=True, inline="always")
 def _transition(distance_cm, n_sibs, distances, kernel, log_kernel):
-    # Haldane recombination in each meiosis, on the sex-averaged map.
+    # Haldane recombination in each meiosis on the supplied map.
     r = -.5 * np.expm1(-distance_cm / 50.)
     q = 1. - r
     probabilities = np.empty(n_sibs)

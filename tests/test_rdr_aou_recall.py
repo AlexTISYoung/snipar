@@ -14,7 +14,7 @@ import recall_sibling_hbd as recall
 
 
 def original(root, monkeypatch):
-    for name in ("IBD_REFERENCE", "ANCESTRY", "ANCESTRY_MAPS", "THREADS"):
+    for name in ("IBD_REFERENCE", "PATERNAL_MAP", "MATERNAL_MAP", "SIBLING_SEX_AVERAGED", "THREADS"):
         monkeypatch.delenv(name, raising=False)
     folder = root / "previous"
     src = folder / "shards" / "chr2"
@@ -51,7 +51,9 @@ def fake_caller(args, src, meta, monkeypatch, bad=None):
         return "b\na\n" if bad=="ids" else "a\nb\n"
 
     def execute(command, **kw):
-        assert Path(command[1]).name=="sibling_ibd.py" and "--hbd" in command
+        assert Path(command[1]).name=="sibling_ibd.py"
+        assert ("--auto-hbd" in command) == args.auto_hbd
+        assert ("--hbd" in command) != args.auto_hbd
         assert command[command.index("--pedigree")+1] == args.run / "families.tsv"
         assert command[command.index("--vcf")+1] == src / "chr2.vcf.gz"
         assert command[command.index("--map")+1].read_text()=="chr2\t.\t0\t100\nchr2\t.\t10\t900\n"
@@ -71,14 +73,25 @@ def fake_caller(args, src, meta, monkeypatch, bad=None):
             g.attrs["version"]=1
             g["sharing"]=np.array([[[0.,0.,.5],[1.,0.,0.]]])
             g["sharing"].attrs["columns"]="F1 F2 R"
-        (tmp/"chr2.sibling_ibd.json").write_text(json.dumps(dict(meta,caller="snipar_hbd",state_intervals=None)))
+        new = dict(meta, caller="snipar_hbd", state_intervals=None)
+        assert ("--sex-averaged" in command) == args.sex_averaged
+        new.update(recall.crossover_settings(args, "2"))
+        if bad == "maps":
+            new["crossover_sha256"] = {}
+        new.pop("model_selection", None)
+        if args.auto_hbd and bad != "no_selection":
+            from snipar.ibd_screen import counts
+            new["model_selection"] = counts([1] if bad != "counts" else [1, 0])
+        (tmp/"chr2.sibling_ibd.json").write_text(json.dumps(new))
 
     monkeypatch.setattr(recall.subprocess,"check_output",names)
     monkeypatch.setattr(recall.subprocess,"run",execute)
 
 
-def test_sibling_recall_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("auto", [False, True])
+def test_sibling_recall_only(tmp_path, monkeypatch, auto):
     args, src, meta=original(tmp_path,monkeypatch)
+    args.auto_hbd=auto
     before={p:p.read_bytes() for p in args.run.rglob("*") if p.is_file()}
     fake_caller(args,src,meta,monkeypatch)
     recall.run(args)
@@ -89,7 +102,11 @@ def test_sibling_recall_only(tmp_path, monkeypatch):
         header,row=f.read().splitlines()
         assert header.endswith("F1\tF2\tR")
         assert list(map(float,row.split()[-3:]))==[.5,0.,.25]
-    assert json.loads((args.out/"sibling_qc.json").read_text())[0]["caller"]=="snipar_hbd"
+    record=json.loads((args.out/"sibling_qc.json").read_text())[0]
+    assert record["caller"]=="snipar_hbd"
+    assert ("model_selection" in record)==auto
+    if auto:
+        assert record["model_selection"]["homozygosity"]==1
     with pytest.raises(ValueError, match="new output"):
         recall.run(args)
 
@@ -108,7 +125,7 @@ def test_mismatched_cache_is_not_published(tmp_path, monkeypatch, key, expected)
     if key=="reference":
         args.ibd_reference=tmp_path/"panel"
     if key=="precalled":
-        m=dict(meta,caller="snipar_hbd")
+        m=dict(meta,caller="snipar_hbd",**recall.crossover_settings(args, "2"))
         (args.run/"joined/sibling_qc.json").write_text(json.dumps([m]))
         (src/"chr2.sibling_ibd.json").write_text(json.dumps(m))
     if key=="missing":
@@ -116,3 +133,72 @@ def test_mismatched_cache_is_not_published(tmp_path, monkeypatch, key, expected)
     with pytest.raises(ValueError, match=expected):
         recall.run(args)
     assert not args.out.exists() and not list(tmp_path.rglob("*posterior*"))
+
+
+def test_change_in_reference_frequency_is_detected(tmp_path, monkeypatch):
+    from sibling_ibd import calibration_digests
+
+    args, src, meta = original(tmp_path, monkeypatch)
+    args.ibd_reference = tmp_path / "panel_@.tsv.gz"
+    ref = tmp_path / "panel_2.tsv.gz"
+    with gzip.open(ref, "wt") as f:
+        f.write("CHR POS AF L2\n2 1234 0.1 3\n")
+    old = calibration_digests(args, "2")
+    assert set(old) == {"ibd_reference"} and len(old["ibd_reference"]) == 64
+    meta.update(ibd_reference=True, calibration_sha256=old)
+    (args.run / "joined/sibling_qc.json").write_text(json.dumps([meta]))
+    (src / "chr2.sibling_ibd.json").write_text(json.dumps(meta))
+    with gzip.open(ref, "wt") as f:
+        f.write("CHR POS AF L2\n2 1234 0.2 3\n")
+    fake_caller(args, src, dict(meta, calibration_sha256=calibration_digests(args,"2")), monkeypatch)
+    with pytest.raises(ValueError, match="calibration"):
+        recall.run(args)
+    assert not args.out.exists()
+
+
+def test_recall_existing_hbd_run_with_new_default_maps(tmp_path, monkeypatch):
+    args, src, meta = original(tmp_path, monkeypatch)
+    meta["caller"] = "snipar_hbd"  # legacy common map run
+    (args.run/"joined/sibling_qc.json").write_text(json.dumps([meta]))
+    (src/"chr2.sibling_ibd.json").write_text(json.dumps(meta))
+    fake_caller(args, src, meta, monkeypatch)
+    recall.run(args)
+    result = json.loads((args.out/"sibling_qc.json").read_text())[0]
+    assert result["crossover_maps"] == "decode_grch38"
+    assert set(result["crossover_sha256"]) == {"paternal", "maternal"}
+
+
+def test_recall_common_map(tmp_path, monkeypatch):
+    args, src, meta = original(tmp_path, monkeypatch)
+    args.sex_averaged = True
+    fake_caller(args, src, meta, monkeypatch)
+    recall.run(args)
+    result = json.loads((args.out/"sibling_qc.json").read_text())[0]
+    assert result["crossover_maps"] == "common"
+
+
+@pytest.mark.parametrize("issue,match",[("no_selection","model"), ("counts","counts")])
+def test_incomplete_automatic_calls(tmp_path, monkeypatch, issue, match):
+    args, src, meta = original(tmp_path, monkeypatch)
+    args.auto_hbd = True
+    fake_caller(args, src, meta, monkeypatch, bad=issue)
+    with pytest.raises(ValueError, match=match):
+        recall.run(args)
+    assert not args.out.exists()
+
+
+def test_custom_map_change_is_recorded(tmp_path, monkeypatch):
+    args, src, meta = original(tmp_path, monkeypatch)
+    for role in ("paternal", "maternal"):
+        setattr(args, role + "_map", tmp_path / f"chr@.{role}.map")
+        path = tmp_path / f"chr2.{role}.map"
+        path.write_text("pposition gposition\n100 0\n900 1\n")
+    early = recall.crossover_settings(args, "2")["crossover_sha256"]
+    path.write_text("pposition gposition\n100 0\n900 2\n")
+    later = recall.crossover_settings(args, "2")["crossover_sha256"]
+    assert early["paternal"] == later["paternal"]
+    assert early["maternal"] != later["maternal"]
+    fake_caller(args, src, meta, monkeypatch, bad="maps")
+    with pytest.raises(ValueError, match="map settings"):
+        recall.run(args)
+    assert not args.out.exists()

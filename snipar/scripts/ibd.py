@@ -14,17 +14,20 @@ Args:
 
 Results:
     IBD segments
-        Gzipped hard-call segments by chromosome, with optional per-marker state probabilities in HDF5.
+        Physical transmissions shared from zero, one or two parents. Gzipped hard-call
+        segments by chromosome, with optional per-marker state probabilities in HDF5.
 
     Genome-wide relatedness
-        Posterior expected sharing for each sibling pair, weighted separately by genetic and physical distance.
+        PropIBD averages the shared fraction of parental transmissions over genetic or physical
+        distance. With --auto-hbd or --hbd, R counts all matches by descent on the diploid scale.
+        Use --posterior for mask-specific GRDR estimates of ancestral sharing.
 """
 import argparse
 from numba import set_num_threads
 from snipar.resources import available_cpus
 from numba import config as numba_config
 import snipar.ibd
-from snipar import ancestry_maps, ibd_hbd_io, ibd_reference
+from snipar import ibd_hbd_io, ibd_reference, sex_maps
 import numpy as np
 from snipar.errors import UninformativeParentOffspringError, estimate_genotyping_error_rate
 from snipar.ibd_output import Relatedness
@@ -54,7 +57,7 @@ parser.add_argument('--pedigree',
                     type=str,
                     default=None,
                     help='Address of pedigree file')
-ancestry_maps.add_options(parser)
+sex_maps.add_options(parser)
 ibd_hbd_io.add_options(parser)
 ibd_reference.add_options(parser)
 parser.add_argument("--make-reference", action="store_true",
@@ -269,7 +272,8 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
     if getattr(args, 'make_reference', False):
         from snipar.observed import open_observed
 
-        if args.king or args.pedigree or args.ibd_reference or args.ancestry or args.ancestry_maps or args.hbd:
+        if (args.king or args.pedigree or args.ibd_reference
+                or args.hbd or sex_maps.requested(args)):
             raise ValueError("Use --make-reference with an unrelated genotype panel and optional --reference-keep only")
         selected = ibd_reference.reference_ids(args.reference_keep)
         outputs = []
@@ -287,8 +291,11 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                                             load_parental_origin=all_parental_origin or origin_only)
     sibpairs, ped = relationships
 
-    ancestry = ancestry_maps.from_args(args, ped)
+    crossover_maps = sex_maps.from_args(args)
     hbd = ibd_hbd_io.options(args)
+    if hbd is not None and hbd.get("adaptive") and args.batches > 1:
+        members, n_edges = np.unique(sibpairs.ravel(), return_counts=True)
+        hbd["screen_excluded"] = members[n_edges > 1]
     if hbd is not None and origin_only:
         raise ValueError('--hbd requires sibling IBD inference')
     error_prob = .001 if args.p_error is None else args.p_error
@@ -382,7 +389,7 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                     ld_out=args.ld_out, min_maf=min_maf, max_missing=max_missing,
                     max_error=max_error, num_threads=num_threads, posterior_callback=store,
                     reference_path=getattr(args,'ibd_reference', None),
-                    ancestry=ancestry, genome_build=getattr(args, 'genome_build', None),
+                    crossover_maps=crossover_maps, genome_build=getattr(args, 'genome_build', None),
                     joint=joint, joint_pair_mask=None if eligible is None else eligible[rows],
                     phased_ibd=phase, phase_switch_rate=getattr(args, 'phase_switch_rate', .002),
                     hbd=hbd, hbd_pedigree=ped if hbd is not None else None,

@@ -88,9 +88,14 @@ def origin_grid(reader, positions):
 
 
 def write_parent_origins(path, chrom, pairs, sample_ids, packed, markers, positions, ids, alleles,
-                         genetic_map, threads, *, ancestry=None):
+                         genetic_map, threads, *, duo_roles=None, parental_maps=None):
     """Run forward/backward duoHMM on the full chromosome before IBD pruning."""
-    recombination = recombination_probabilities(positions, genetic_map - min(0., genetic_map[0]))
+    grid = (genetic_map,) if parental_maps is None else parental_maps
+    rates = [recombination_probabilities(positions, cm - min(0., cm[0])) for cm in grid]
+    if parental_maps is not None:
+        duo_roles = np.asarray(duo_roles)
+        if (len(rates) != 2 or duo_roles.shape != (len(pairs),) or not np.isin(duo_roles, (0, 1)).all()):
+            raise ValueError("Each transmission needs a father or mother role")
     worker_count, _ = plan_batches(len(pairs), 16 * len(markers), workers=threads,
                                    fixed_bytes_per_worker=32 * len(markers))
     _, batch = plan_batches(len(pairs), 16 * len(markers), batch_size=256,
@@ -101,22 +106,17 @@ def write_parent_origins(path, chrom, pairs, sample_ids, packed, markers, positi
             samples = np.unique(pairs[rows])
             local_pairs = np.searchsorted(samples, pairs[rows])
             phased = _unpack(packed, samples, markers, nan_integer)
-            if ancestry is None:
-                origin, copy, _ = call_parental_origin(phased, local_pairs, recombination, threads=worker_count)
+            if parental_maps is None:
+                origin, copy, _ = call_parental_origin(phased, local_pairs, rates[0], threads=worker_count)
             else:
-                # Group identical transition vectors but write in the original duo order.
-                blocks = {}
-                for i, key in enumerate(ancestry.duo_keys(pairs[rows])):
-                    blocks.setdefault(key, []).append(i)
-                ancestry.prepare(blocks)
                 origin = np.empty((len(local_pairs), len(markers)), dtype=np.int8)
                 copy = np.empty_like(origin)
-                for key, group in blocks.items():
-                    cm = ancestry.coordinates(key)
-                    r = recombination_probabilities(positions, cm - min(0., cm[0]))
-                    origin[group], copy[group], _ = call_parental_origin(
-                        phased, local_pairs[group], r, threads=min(len(group), worker_count),
-                    )
+                for side, r in enumerate(rates):
+                    group = np.flatnonzero(duo_roles[rows] == side)
+                    if len(group):
+                        origin[group], copy[group], _ = call_parental_origin(
+                            phased, local_pairs[group], r, threads=min(len(group), worker_count),
+                        )
             writer.write(rows, slice(None), origin, copy, phased, local_pairs)
 
 
@@ -124,12 +124,11 @@ class PhasedPairInference:
     """Decode phased pairs or complete sibships, sharing marker data across a bounded thread pool."""
 
     def __init__(self, stack, genotypes, markers, freqs, genetic_map, weights, errors, switch_rate,
-                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior, max_sibship=2, ancestry=None):
-        self.ancestry = ancestry
+                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior, max_sibship=2, parental_maps=None):
         self.genotypes = genotypes
         self.markers = markers
         self.freqs = freqs
-        self.genetic_map = genetic_map
+        self.genetic_map = genetic_map if parental_maps is None else parental_maps
         self.weights = weights
         self.errors = errors / 2
         self.switch_rate = switch_rate
@@ -216,9 +215,6 @@ class PhasedPairInference:
         paths = np.empty((len(pairs), nmarkers), dtype=np.int8)
         posterior = np.empty((len(pairs), nmarkers, 3), dtype=np.float32) if self.posterior else None
 
-        if self.ancestry is not None:
-            self.ancestry.prepare(self.ancestry.averaged(members) for _, members in tasks)
-
         def infer(task):
             edges, members = task
             calls = _unpack(self.genotypes, members, self.markers, -1)
@@ -231,8 +227,7 @@ class PhasedPairInference:
                 if np.any(child_rows >= 0):
                     options.update(self._family_labels(members, child_rows, origins, copies))
             switches = self.switch_rate * heterozygous
-            cm = (self.genetic_map if self.ancestry is None else
-                  self.ancestry.coordinates(self.ancestry.averaged(members)))
+            cm = self.genetic_map
             if len(members) == 2:
                 hard, probabilities = infer_phased_pair_ibd(
                     calls, self.freqs, cm, switches, self.errors, **options,

@@ -5,6 +5,8 @@ from itertools import combinations
 import h5py
 import numpy as np
 
+from snipar.ibd_semantics import TRANSMISSIONS, require_quantity
+
 
 def _pair_key(first, second):
     return (first, second) if first <= second else (second, first)
@@ -58,6 +60,7 @@ class SiblingIBDPosteriors:
         pairs = self.file["pairs"]
         positions = self.file["positions"]
         self.probabilities = self.file["probabilities"]
+        require_quantity(self.probabilities, TRANSMISSIONS)
         if (pairs.ndim != 2 or pairs.shape[1] != 2 or positions.ndim != 1 or positions.dtype.kind not in "iu"
                 or self.probabilities.shape != (len(pairs), len(positions), 3)
                 or self.probabilities.dtype.kind != "f"):

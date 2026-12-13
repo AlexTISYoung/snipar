@@ -113,6 +113,39 @@ def write_states(native, out, chrom, expected, bp, edges):
     return intervals
 
 
+def digest(filename):
+    from hashlib import sha256
+    open_file = gzip.open if str(filename).endswith(".gz") else open
+    h = sha256()
+    with open_file(filename, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def calibration_digests(args, number):
+    """Track the allele frequency and LD reference independently of the crossover maps."""
+    reference = getattr(args, "ibd_reference", None)
+    return {"ibd_reference": digest(str(reference).replace("@", number))} if reference else {}
+
+
+def crossover_settings(args, number):
+    """Record map identity without retaining local filenames or participant labels."""
+    from snipar import sex_maps
+    from hashlib import sha256
+    paths = sex_maps.from_args(args)
+    if paths:
+        pair = sex_maps.chromosome_paths(paths, number)
+        return dict(crossover_maps="custom", crossover_sha256={
+            role: digest(path) for role, path in zip(sex_maps.ROLES, pair)})
+    if paths == () or getattr(args, "genome_build", None) == "GRCh37":
+        return dict(crossover_maps="common", crossover_sha256={})
+    hashes = {}
+    for role, (pos, cm) in zip(sex_maps.ROLES, sex_maps.bundled(number)):
+        hashes[role] = sha256(np.asarray([pos, cm], dtype="<f8").tobytes()).hexdigest()
+    return dict(crossover_maps="decode_grch38", crossover_sha256=hashes)
+
+
 def run(args):
     prefix = str(args.out)
     number = args.chrom.removeprefix("chr")
@@ -142,12 +175,14 @@ def run(args):
                "--p_error", "0.001", "--min_maf", str(args.min_maf), "--threads", str(args.threads),
                "--no-quality-filter", "--ld_out", "--map", str(native_map), "--chr_range", number,
                "--out", str(raw / "chr@")]
-        for key in ("ancestry","ancestry_maps","ibd_reference"):
+        if getattr(args, "sex_averaged", False):
+            opt.append("--sex-averaged")
+        for key in ("ibd_reference", "paternal_map", "maternal_map", "genome_build"):
             value = getattr(args,key,None)
             if value:
                 opt.extend(["--"+key.replace("_","-"),str(value)])
         if getattr(args,"hbd",False):
-            opt.extend(["--hbd","--posterior"])
+            opt.extend(["--auto-hbd" if args.hbd == "auto" else "--hbd", "--posterior"])
         ibd.main(ibd.parser.parse_args(opt))
         bp, cm = native_grid(raw / f"chr{number}.l2.ldscore.gz", number, map_bp, map_cm)
         ranges = support_ranges(cm, args.max_gap_cm)
@@ -169,8 +204,20 @@ def run(args):
               native_marker_support_cm=sum(b-a for a,b in ranges) if expected else None,
               genotype_error=0.001, min_maf=args.min_maf, ld_sampling_seed=20261128,
               ibd_reference=bool(getattr(args,"ibd_reference",None)),
-              ancestry_maps=bool(getattr(args,"ancestry",None)),
               input_phase="filtered_release", internal_parent_phasing=True)
+    if hbd == "auto":
+        import h5py
+        from snipar import ibd_screen
+        reasons = np.empty(0, dtype=np.uint8)
+        if expected:
+            with h5py.File(raw / f"chr{number}.ibd.posterior.hdf5", "r") as h:
+                reasons = h["hbd/selection"][:]
+                if len(reasons) != len(expected):
+                    raise ValueError("Incomplete automatic model selection")
+        qc["model_selection"] = ibd_screen.counts(reasons)
+    qc.update(crossover_settings(args, number))
+    if expected and qc["ibd_reference"]:
+        qc["calibration_sha256"] = calibration_digests(args, number)
     Path(prefix + ".sibling_ibd.json").write_text(json.dumps(qc, indent=2) + "\n")
 
 
@@ -210,10 +257,13 @@ if __name__ == "__main__":
     for name in ("vcf", "pedigree", "map", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--chrom", required=True)
-    parser.add_argument("--hbd",action="store_true",help="Joint sibling IBD and HBD. Run integrate once the mask is ready.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--auto-hbd", dest="hbd", action="store_const", const="auto",
+                      help="Automatically select a model per family and chromosome.")
+    mode.add_argument("--hbd",action="store_true",help="Joint sibling IBD and HBD. Run integrate once the mask is ready.")
     parser.add_argument("--ibd-reference",type=Path)
-    parser.add_argument("--ancestry",type=Path)
-    parser.add_argument("--ancestry-maps",type=Path)
+    from snipar import sex_maps
+    sex_maps.add_options(parser)
     parser.add_argument("--bcftools", default="bcftools")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--min-maf", type=float, default=0.01)

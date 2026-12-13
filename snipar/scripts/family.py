@@ -26,7 +26,7 @@ from snipar.numrange import NumRangeAction, parseNumRange
 from snipar.observed import open_observed
 from snipar.pedigree import create_pedigree, get_sibpairs_from_king, get_sibpairs_from_ped
 from snipar.scripts import ibd, impute
-from snipar.ancestry_maps import add_options as map_options
+from snipar import sex_maps
 from snipar.utilities import get_parser_doc, outfile_name
 
 _PEDIGREE_COLUMNS = ('FID', 'IID', 'FATHER_ID', 'MOTHER_ID')
@@ -76,7 +76,7 @@ def _vcf_samples(args, available, relationships, pedigree):
     available = set(available)
     infer_ibd = args.ibd or (args.impute and args.ibd_input is None)
     calibrate = infer_ibd and args.p_error is None
-    phase_siblings = infer_ibd and (args.hbd or (ibd.phase_mode(args) is not False and not args.no_duohmm))
+    phase_siblings = infer_ibd and (bool(args.hbd) or (ibd.phase_mode(args) is not False and not args.no_duohmm))
     selected = set()
     if infer_ibd:
         for first, second in pairs:
@@ -222,8 +222,8 @@ def _run(args):
                          "The -c option masks them only after fitting the family model.")
     if args.hbd and (not infer_ibd or args.ibd_posterior):
         raise ValueError('--hbd fits new joint posteriors. Omit it when reusing --ibd-input or --ibd-posterior.')
-    if not infer_ibd and not args.parent_origin_out and (args.ancestry or args.ancestry_maps):
-        raise ValueError('Ancestry maps are applied when inferring IBD or parental origin. Supply them on that run.')
+    if not infer_ibd and not args.parent_origin_out and sex_maps.requested(args):
+        raise ValueError("Crossover maps apply when inferring IBD or parental origin. Supply them on that run.")
     suffix = next((ending for ending in _EXPORT_SUFFIXES if str(args.parent_origin_out).endswith(ending)), None)
     if args.parent_origin_out and suffix is None:
         raise ValueError('--parent-origin-out must end in .vcf, .vcf.gz, or .bgen')
@@ -326,7 +326,7 @@ parser.add_argument('--pedigree_nan', default='0', help='Missing parent ID in th
 parser.add_argument('--out', default='family', help='Output prefix. Replace @ with the chromosome number.')
 parser.add_argument('--chr_range', nargs='*', type=parseNumRange, action=NumRangeAction)
 parser.add_argument('--chrom', type=int, help='Chromosome number for a single genotype file.')
-map_options(parser)
+sex_maps.add_options(parser)
 ibd.ibd_hbd_io.add_options(parser)
 ibd.ibd_reference.add_options(parser)
 parser.add_argument('--map', help='Genetic map in SHAPEIT format. Use @ for chromosome numbers.')

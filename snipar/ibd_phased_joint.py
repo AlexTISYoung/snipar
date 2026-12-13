@@ -188,14 +188,17 @@ def _sum_flip(values, mask, change, log_scale):
 
 
 @njit(cache=True)
-def _sum_transfer(values, switches, interval, distance, n, log_scale):
+def _sum_transfer(values, switches, interval, cm, n, log_scale):
     for child in range(n):
         _sum_flip(values, 1 << child, switches[child, interval], log_scale)
-    if distance == 0:
-        return
-    r = -.5 * np.expm1(-distance / 50.)
     groups = 1 << (n - 1)
-    for shift in (n, 2 * n - 1):
+    # Emission state index is (father * groups + mother) * 2**n + orientation.
+    for side in range(2):
+        shift = n if side == 1 else 2 * n - 1
+        distance = cm[side, interval + 1] - cm[side, interval]
+        if not distance:
+            continue
+        r = -.5 * np.expm1(-distance / 50.)
         for child in range(n - 1):
             _sum_flip(values, 1 << (shift + child), r, log_scale)
         # A crossover in the anchor child toggles the whole relative partition.
@@ -268,15 +271,18 @@ def _forward(haps, freqs, cm, switches, weights, errors, origins, copies, other,
             pointer[state] = state
         if marker > 0:
             interval = marker - 1
-            distance = cm[marker] - cm[interval]
+            paternal = cm[0, marker] - cm[0, interval]
+            maternal = cm[1, marker] - cm[1, interval]
             for child in range(n):
                 _max_flip(viterbi, pointer, 1 << child, switches[child, interval])
-            if distance:
-                _transition(distance, n, distances, kernel, log_kernel)
+            if maternal or paternal:
+                _transition(maternal, n, distances, kernel, log_kernel)
                 _max_partition(viterbi, pointer, work, sources, 1 << n, log_kernel)
+                if paternal != maternal:
+                    _transition(paternal, n, distances, kernel, log_kernel)
                 _max_partition(work, sources, viterbi, pointer, groups << n, log_kernel)
             if posterior:
-                _sum_transfer(alpha, switches, interval, distance, n, log_scale)
+                _sum_transfer(alpha, switches, interval, cm, n, log_scale)
         viterbi += log_emission
         peak = viterbi.max()
         if not np.isfinite(peak):
@@ -380,7 +386,7 @@ def _infer(haps, pair_rows, freqs, cm, switches, weights, errors, origins, copie
                         beta += viterbi
                     else:
                         beta *= emission
-                    _sum_transfer(beta, switches, marker - 1, cm[marker] - cm[marker - 1], n, log_scale)
+                    _sum_transfer(beta, switches, marker - 1, cm, n, log_scale)
                     if log_scale:
                         beta -= beta.max()
                     else:
@@ -414,7 +420,8 @@ def infer_phased_joint_family(haplotypes, pair_rows, freqs, genetic_map, switch_
 
     Haplotypes have shape (3 or 4 siblings, markers, 2). Switch probabilities
     broadcast to (siblings, markers-1) and allele errors to (siblings, markers).
-    Labels use the phased pair model conventions: parental slot, paternal
+    Supply one cM vector or two rows of paternal and maternal cM, in
+    that order. Labels use the phased pair model conventions for parental slot, paternal
     homolog and maternal homolog, respectively, with -1 for unresolved calls.
     Returned hard IBD has shape (pairs, markers). The optional posterior has
     an additional final axis for IBD0, IBD1 and IBD2.
@@ -434,10 +441,13 @@ def infer_phased_joint_family(haplotypes, pair_rows, freqs, genetic_map, switch_
     freqs = np.asarray(freqs, dtype=float)
     cm = np.asarray(genetic_map, dtype=float)
     weights = np.ones(m) if weights is None else np.asarray(weights, dtype=float)
-    if any(x.shape != (m,) or not np.isfinite(x).all() for x in (freqs, cm, weights)):
+    if (cm.shape not in ((m,), (2, m)) or not np.isfinite(cm).all()
+            or any(x.shape != (m,) or not np.isfinite(x).all() for x in (freqs, weights))):
         raise ValueError('Joint IBD marker vectors must be finite and match the phased alleles')
     if ((freqs < 0) | (freqs > 1)).any() or (np.diff(cm) < 0).any() or (weights < 0).any():
         raise ValueError('Invalid allele frequencies, genetic map or marker weights')
+
+    cm = np.broadcast_to(cm, (2, m))
 
     def labels(values):
         if values is None:

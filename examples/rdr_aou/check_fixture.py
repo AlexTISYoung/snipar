@@ -55,7 +55,7 @@ def check(fixture,run):
     with sqlite3.connect(run/"design.sqlite") as db:
         design_info=json.loads(db.execute("SELECT json FROM metadata").fetchone()[0])
     hybrid = {}
-    if design_info.get("sibling_ibd_source") == "snipar_phased":
+    if design_info.get("sibling_ibd_source") in ("snipar_phased", "snipar_hbd"):
         # Audit that the optional marker GRM uses the same within-family states.
         if not (run/"diploid.npz").is_file():
             subprocess.run(["bash", str(Path(__file__).with_name("marker_grm.sh")),

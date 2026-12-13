@@ -54,12 +54,18 @@ extract_scaffold |
 # parents in its own parent-aware step; both callers see the same genotypes.
 sibling_args=()
 if [[ -n "${IBD_REFERENCE:-}" ]]; then sibling_args+=(--ibd-reference "$IBD_REFERENCE"); fi
-if [[ -n "${ANCESTRY:-}" ]]; then sibling_args+=(--ancestry "$ANCESTRY"); fi
-if [[ -n "${ANCESTRY_MAPS:-}" ]]; then sibling_args+=(--ancestry-maps "$ANCESTRY_MAPS"); fi
-case "${SIBLING_HBD:-0}" in
+case "${SIBLING_SEX_AVERAGED:-0}" in
+  0) ;;
+  1) sibling_args+=(--sex-averaged) ;;
+  *) echo 'SIBLING_SEX_AVERAGED must be 0 or 1' >&2; exit 2 ;;
+esac
+if [[ -n "${PATERNAL_MAP:-}" ]]; then sibling_args+=(--paternal-map "$PATERNAL_MAP"); fi
+if [[ -n "${MATERNAL_MAP:-}" ]]; then sibling_args+=(--maternal-map "$MATERNAL_MAP"); fi
+case "${SIBLING_HBD:-auto}" in
+  auto) sibling_args+=(--auto-hbd) ;;
   0) ;;
   1) sibling_args+=(--hbd) ;;
-  *) echo "SIBLING_HBD must be 0 or 1" >&2; exit 2 ;;
+  *) echo "SIBLING_HBD must be auto, 0 or 1" >&2; exit 2 ;;
 esac
 "$py" "$here/sibling_ibd.py" ${sibling_args[@]+"${sibling_args[@]}"} --vcf "$tmp/$chrom.vcf.gz" --pedigree "$pedigree" \
   --map "$map" --chrom "$chrom" --bcftools "$bcf" --threads "${THREADS:-4}" \
@@ -87,7 +93,7 @@ if [[ -n "${CALLABLE_MASK:-}" ]]; then mask_args=(--callable-mask "$CALLABLE_MAS
 "$py" "$here/workbench_inputs.py" chromosome --vcf "$analysis_vcf" \
   ${origin_args[@]+"${origin_args[@]}"} --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
   --bcftools "$bcf" --sibling-support "$tmp/$chrom.sibling_support.tsv" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
-if [[ "${SIBLING_HBD:-0}" == 1 ]]; then
+if [[ "${SIBLING_HBD:-auto}" != 0 ]]; then
   "$py" "$here/sibling_ibd.py" integrate --chrom "$chrom" --out "$tmp/$chrom"
 fi
 # Publish only complete per-chromosome directories, never combine old/new shards.

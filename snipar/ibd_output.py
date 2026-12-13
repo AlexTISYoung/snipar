@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import h5py
 import numpy as np
 
+from snipar.ibd_semantics import TRANSMISSIONS
 from snipar.utilities import encode_str_array, outfile_name
 
 
@@ -55,11 +56,20 @@ class Relatedness:
                                           maxshape=(len(rows), len(positions), 3), dtype=np.float32,
                                           chunks=(1, min(len(positions), 1024), 3),
                                           compression='lzf', shuffle=True)
+                    output['probabilities'].attrs.update(
+                        quantity=TRANSMISSIONS, columns="P(T=0) P(T=1) P(T=2)",
+                        definition="T counts parents who transmitted the same physical homolog to both siblings.",
+                    )
             selected = rows[pair_indices]
             self.lengths[selected] += np.einsum('pmk,dm->pdk', probabilities, weights, dtype=np.float64)
             if hbd is not None:
                 if self.hbd is None:
                     self.hbd = np.zeros_like(self.lengths)
+                # A match of physical homologs implies a match of ancestral
+                # copies. The converse fails, even when neither child is autozygous.
+                for p, share in zip(probabilities, hbd.sharing):
+                    if np.any(share[:, 2] + 1.e-6 < .5 * p[:, 1] + p[:, 2]):
+                        raise ValueError("Ancestral sibling R cannot be smaller than E[T]/2")
                 self.hbd[selected] += np.einsum('pmk,dm->pdk', hbd.sharing, weights, dtype=np.float64)
             self.spans[selected] += span
             self.chromosomes[selected] += 1
@@ -108,4 +118,7 @@ class Relatedness:
                             values.extend(f'{v:.10g}' for v in (x,y,r,r-.5*(x+y)))
                     output.write('\t'.join((*self.pairs[row], str(self.chromosomes[row]), *values)) + '\n')
             pending.replace(target)
+        if self.hbd is not None:
+            print("PropIBD is the fraction of parental homologs shared by transmission. "
+                  "R includes all ancestral matches. For GRDR use sibling-hbd with the marker posteriors.")
         return target

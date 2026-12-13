@@ -117,11 +117,14 @@ def test_autozygous_and_physical_sharing_are_different():
     assert np.all(result.observed >= 2)
 
 
-def test_no_background_sharing_recovers_ordinary_pair_phased_posteriors():
+@pytest.mark.parametrize("split", [False, True])
+def test_no_background_sharing_recovers_ordinary_pair_phased_posteriors(split):
     rng = np.random.default_rng(934)
     calls = rng.integers(0, 2, (2, 17, 2), dtype=np.int8)
     p = rng.uniform(0.1, 0.9, 17)
     cm = np.cumsum(rng.random(17))
+    if split:
+        cm = np.vstack((cm, np.cumsum(8*rng.random(17))))
     weights = rng.uniform(0.1, 1.0, 17)
     switch = 0.002 * (calls[:, 1:, 0] != calls[:, 1:, 1])
     fit = infer_hbd_family(
@@ -156,3 +159,98 @@ def test_four_sibling_joint_mode_and_validation():
             infer_hbd_family(calls, pairs, np.full(7, 0.42), range(7), **opt)
     with pytest.raises(ValueError):
         partition_prior(0.5, 0.5, 0.5)
+
+
+@pytest.mark.parametrize("typed", [(False, False), (True, False), (False, True), (True, True)])
+def test_labeled_copies_in_every_partition(typed):
+    """Recover every output from literal sets of physical and ancestral copies."""
+    from snipar.ibd_hbd import _structure
+
+    state = _structure(2, True, typed)
+    for h, calls in enumerate(state.picks):
+        left, right = calls[:2], calls[2:4]
+        physical = set(calls)
+        shared = len(set(left) & set(right))
+        assert state.transmissions[state.classes[h], 0] == shared
+        assert state.observed[h] == len(physical)
+        if not any(typed):
+            assert len(physical) == 4-shared
+        for p, labels in enumerate(PARTITIONS):
+            matches = sum(labels[i] == labels[j] for i in left for j in right)
+            j = h * len(PARTITIONS) + p
+            assert state.r[j, 0] == matches >= shared
+            assert list(state.f[j]) == [labels[a] == labels[b] for a,b in (left,right)]
+            # A missing physical copy can have a known ancestral allele.
+            known = {labels[i] for i in physical}
+            assert state.missing[h, p] == sum(state.untyped[i] for i in range(4) if labels[i] not in known)
+            assert state.dosage[p].sum() == (0 if all(typed) else 2)
+
+
+@pytest.mark.parametrize("phased", [True, False])
+def test_long_flat_map_against_static_pedigree(phased):
+    """Conflicting evidence on opposite sides of a plateau can exhaust float64."""
+    length, err = 1001, .001
+    calls = np.zeros((4, length, 2), np.int8)
+    calls[1, length//2:, 0] = 1
+    calls[2, :, 0] = 1
+    if not phased:
+        calls = calls.sum(axis=2)
+    fit = infer_hbd_family(
+        calls[:2], [[0,1]], np.full(length,.5), np.zeros(length),
+        father=calls[2], mother=calls[3], switches=0. if phased else None,
+        allele_error=err, block_size=57,
+    )
+    # No crossovers, ancestry renewal or switches. Integrate directly
+    # over fixed inheritance, phase and the parental identity partition,
+    # but draw the allele independently at every marker.
+    logs, stats = [], []
+    sites = calls[:, [0,-1]].swapaxes(0,1)
+    for labels, prior in zip(PARTITIONS, partition_prior()):
+        alleles = np.array(list(product(range(2), repeat=1+max(labels))))[:, labels]
+        for a,b,c,d in product(range(2), repeat=4):
+            copies = np.array([[a, 2+b], [c, 2+d], [0,1], [2,3]])
+            shared = int(a==c) + int(b==d)
+            auto = [int(labels[i]==labels[j]) for i,j in copies[:2]]
+            relationship = sum(labels[i]==labels[j] for i in copies[0] for j in copies[1])/2
+            state = np.r_[np.eye(3)[shared], auto, relationship]
+            gt = alleles[:,copies]
+            if phased:
+                for order in product(range(2), repeat=4):
+                    h = gt.copy()
+                    rev = np.array(order, dtype=bool)
+                    h[:,rev] = h[:,rev,::-1]
+                    errors = (h[None] != sites[:,None]).sum(axis=(2,3))
+                    site = ((err**errors)*(1-err)**(8-errors)).mean(axis=1)
+                    logs.append(np.log(prior) + np.log(site) @ [length//2, length-length//2])
+                    stats.append(state)
+            else:
+                x, y = gt[None,:,:,0], gt[None,:,:,1]
+                px = np.where(x==1, 1-err, err)
+                py = np.where(y==1, 1-err, err)
+                v = np.where(sites[:,None]==0, (1-px)*(1-py),
+                             np.where(sites[:,None]==2, px*py, px*(1-py)+py*(1-px)))
+                site = v.prod(axis=2).mean(axis=1)
+                logs.append(np.log(prior)+np.log(site) @ [length//2, length-length//2])
+                stats.append(state)
+    w = np.exp(np.asarray(logs)-max(logs))
+    expected = w @ np.array(stats)/w.sum()
+    observed = np.column_stack((fit.ibd_posterior[0],fit.autozygosity.T,fit.relatedness[0]))
+    np.testing.assert_allclose(observed,np.broadcast_to(expected,observed.shape),atol=1.e-6)
+
+
+@pytest.mark.parametrize("typed", [False, True])
+def test_log_recursion_preserves_homolog_labels_and_ancestral_moments(monkeypatch, typed):
+    import snipar.ibd_hbd as model
+    rng = np.random.default_rng(8046)
+    x = rng.integers(2,size=(2,21,2))
+    p = rng.integers(2,size=(21,2)) if typed else None
+    cm = rng.uniform(0,.5,(2,21)).cumsum(1)
+    cm[0, 3:10] = cm[0, 2]
+    args = x, [[0,1]], np.full(21,.27), cm
+    kwargs = dict(father=p, renewal_map=np.arange(21.)*.08, prior=partition_prior(.04,.009,0.))
+    ordinary = infer_hbd_family(*args, **kwargs)
+    native = model._smooth
+    monkeypatch.setattr(model,"_smooth",lambda *v: native(*v[:-1], True))
+    stable = infer_hbd_family(*args, **kwargs)
+    for key in ordinary._fields[1:]:
+        np.testing.assert_allclose(getattr(ordinary,key),getattr(stable,key),atol=1.e-6)
