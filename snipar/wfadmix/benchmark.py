@@ -34,8 +34,7 @@ def benchmark(path):
                 if sheet == "ST4" and row[1] != "within-family effect":
                     continue
                 beta, se = row[col:col+2]
-                entries.append(dict(trait=row[0], row=i, beta=beta, se=se,
-                                    per_10pp=beta/10, se_per_10pp=se/10))
+                entries.append(dict(trait=row[0], row=i, beta=beta, se=se))
             if not entries:
                 raise ValueError("Missing benchmark rows")
             tables[sheet] = entries
@@ -44,4 +43,5 @@ def benchmark(path):
     return dict(doi="10.1038/s41586-026-11039-9",
                 sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
                 contrast="IAM replacing EUR conditional on AFR and EAS",
+                units="outcome SD per 1.0 (100%) substitution",
                 ST3_population=tables["ST3"], ST4_within=tables["ST4"], height_pair_check=power())

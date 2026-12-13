@@ -15,14 +15,18 @@ def _json(path, obj):
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     helpers = {"workbench": "Prepare pedigrees and phased VCFs or generate a synthetic demo",
+               "chromosome": "Simulate and audit admixed families on 1000 Genomes chromosome 22",
+               "equilibrium": "Simulate repeated ancestry and phenotype assortment",
+               "pgs-export": "Write two-source scores for the native pgs.py robust estimator",
+               "learn-panel": "Build a candidate donor panel from anonymous discovery genomes",
                "learn": "Fit unlabeled ancestry components and project phased genomes",
                "phase": "Orient child haplotypes by observed pedigree transmissions",
                "grm": "Fit family contrasts with a sparse relationship matrix",
-               "lai": "Convert FLARE output and check haplotype order",
+               "lai": "Convert FLARE or Gnomix output and check haplotype order",
                "pc": "Project fixed loadings and fit PC regressions",
                "validate": "Audit orientation accuracy on the synthetic demo"}
     if args and args[0] in helpers:
-        import_module("."+args[0], __package__).main(args[1:])
+        import_module("." + {"pgs-export": "pgs_bridge", "learn-panel": "panel"}.get(args[0], args[0]), __package__).main(args[1:])
         return
     parser = argparse.ArgumentParser(prog="snipar-admix", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)

@@ -13,10 +13,10 @@ Development release · 13 December 2026
 Download the :download:`one-page release note <../examples/wfadmix/docs/WFAdmix-release-note.pdf>`
 or the :download:`illustrated guide <../examples/wfadmix/docs/WFAdmix-guide.pdf>`.
 The guide follows statistically phased VCFs through pedigree phasing and
-local ancestry inference to the fitted contrasts. It includes a Beagle
-example, multiple unlabeled sources and single-source families, a sparse
-GRM check, joint assortment on ancestry and phenotype, and an All of Us v9
-pilot protocol. All worked results are simulations.
+local ancestry inference to joint estimates. The worked chromosome 22
+example draws public 1000 Genomes haplotypes for 150 simulated families.
+The guide also includes a sparse GRM analysis, a 20-generation mating
+experiment and an All of Us v9 protocol. No participant analysis was run.
 
 .. image:: ../examples/wfadmix/docs/WFAdmix-workflow.svg
    :alt: Learn shared components and phase by pedigree, infer copy-specific ancestry, then fit transmission contrasts.
@@ -46,6 +46,30 @@ Use ``score --phase-dir`` with the corrected VCF to retain the original
 assignment uncertainty. See the guide for the native joint posterior
 option, a fixed FLARE comparison and the required file schemas.
 
+Compare calls and estimates
+---------------------------
+
+* From the example directory, follow the :download:`chromosome experiment
+  <../examples/wfadmix/docs/chromosome.md>` to obtain public inputs and
+  run ``snipar-admix chromosome simulate`` and ``chromosome run``.
+  Use ``learn-panel`` to export candidate donors after discovery.
+* Compare FLARE, RFMix and :download:`Gnomix <../examples/wfadmix/docs/gnomix.md>`
+  on the same families. For Gnomix run with rephasing disabled and use
+  ``lai gnomix`` on its paired MSP and FB files with the producer's run
+  manifest and exact query VCF. The Gnomix comparison is a separate
+  chromosome example. The Workbench driver supports the native frequency
+  model and a fixed FLARE model. The native frequency baseline fragmented
+  dense chromosome 22 haplotypes even when K was selected correctly.
+* For two sources, use ``pgs-export`` on integrated scores when the roles
+  of typed parents are verified. Pass the resulting scores and phenotype
+  file to :doc:`pgs` with ``--robust``. Leave both scaling flags off.
+  See the :download:`native comparison <../examples/wfadmix/docs/pgs_bridge.md>`.
+  For K > 2 fit the K − 1 axes jointly, with one omitted component.
+* ``snipar-admix equilibrium`` simulates up to 20 generations including
+  the final children. Inspect continuous tract lengths, variances and
+  window comparisons. The joint assortment example passed only nine
+  of 26 stability checks.
+
 Run the known-tract example
 ---------------------------
 
@@ -63,9 +87,9 @@ All people and genotypes in this example are simulated.
 
 The 48 families contribute 88 children. With true ancestry and inferred
 origin, the pooled estimate is 9.463 simulated cm for a change of 1.0 in
-fraction A in place of B. Multiply the coefficient, SE and interval limits
-by 0.1 for a 10 percentage point change. The result is 0.946 cm with a
-95% interval of 0.379 to 1.513. In a source checkout, change to
+fraction A in place of B. Its SE is 2.819 and its 95% interval is 3.791 to
+15.134 cm. Report every ancestry effect per full 100 percentage point
+substitution. In a source checkout, change to
 ``examples/wfadmix`` and run ``bash scripts/demo.sh`` to compare this
 with FLARE calls, two PC axes and deliberately switched haplotypes.
 

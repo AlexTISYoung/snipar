@@ -2,30 +2,25 @@
   "doi": "10.1038/s41586-026-11039-9",
   "sha256": "cf32ea3c0ed608e4dcc4b622b460feba2179a64b5865b98310a3df6920903dd4",
   "contrast": "IAM replacing EUR conditional on AFR and EAS",
+  "units": "outcome SD per 1.0 (100%) substitution",
   "ST3_population": [
     {
       "trait": "Height",
       "row": 4,
       "beta": -1.98412,
-      "se": 0.026795,
-      "per_10pp": -0.198412,
-      "se_per_10pp": 0.0026795
+      "se": 0.026795
     },
     {
       "trait": "EA (4-level)",
       "row": 18,
       "beta": -2.0282,
-      "se": 0.0277,
-      "per_10pp": -0.20282,
-      "se_per_10pp": 0.00277
+      "se": 0.0277
     },
     {
       "trait": "EA (14-level z-score)",
       "row": 19,
       "beta": -2.207966,
-      "se": 0.027759,
-      "per_10pp": -0.22079659999999998,
-      "se_per_10pp": 0.0027759
+      "se": 0.027759
     }
   ],
   "ST4_within": [
@@ -33,25 +28,19 @@
       "trait": "Height",
       "row": 4,
       "beta": -1.514029,
-      "se": 0.264372,
-      "per_10pp": -0.1514029,
-      "se_per_10pp": 0.0264372
+      "se": 0.264372
     },
     {
       "trait": "Educational attainment (4-level)",
       "row": 6,
       "beta": -0.120752,
-      "se": 0.25942,
-      "per_10pp": -0.0120752,
-      "se_per_10pp": 0.025942
+      "se": 0.25942
     },
     {
       "trait": "Educational attainment (14-level z-score)",
       "row": 8,
       "beta": 0.016182,
-      "se": 0.239491,
-      "per_10pp": 0.0016181999999999998,
-      "se_per_10pp": 0.0239491
+      "se": 0.239491
     }
   ],
   "height_pair_check": {

@@ -22,6 +22,13 @@ LIGHT, MINT, SKY, WHITE = "#F1F5F7", "#E2F3EF", "#E9F1FA", "#FFFFFF"
 EDGE, GOLD, AMBER, BLUE = "#C8D9DF", "#8E501B", "#FDF2E1", "#2E5D92"
 AOU = "https://support.researchallofus.org/hc/en-us/articles/"
 URLS = {
+    "phase3": "https://www.internationalgenome.org/data-portal/data-collection/phase3",
+    "flarepaper": "https://pubmed.ncbi.nlm.nih.gov/36610402/",
+    "rfmix": "https://github.com/slowkoni/rfmix/blob/master/MANUAL.md",
+    "gnomixcode": "https://github.com/AI-sandbox/gnomix/tree/558f9407c51b37ae5d2f6caf09eb74e2fcf52e8b",
+    "gnomix": "https://www.nature.com/articles/s41467-026-75391-0",
+    "mosaic": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6614886/",
+    "dosage": "https://academic.oup.com/g3journal/article/15/8/jkaf122/8157339",
     "dictionary": AOU + "360033200232-Data-Dictionaries",
     "issue": AOU + "52422066751252-Incremental-Data-Change-for-Curated-Data-Repository-Version-9-Genomic-Data",
     "lai": AOU + "54025043766548-Incremental-Data-Change-for-Curated-Data-Repository-Version-9-Local-Ancestry-Inference-and-Multi-omics-Data-Updates",
@@ -162,93 +169,104 @@ class Guide:
             self.line(x+dx, bottom-5, x, bottom-1, SUB, 1.1)
 
     def flow(self):
-        def block(x, w, y, color, head, sub, tone):
-            self.box(x, y, w, 52, color, 5)
-            self.label(x+w/2, y+20, head, "Bold", 10.5, tone, "center", w-14)
-            self.label(x+w/2, y+37, sub, "Sans", 8.7, WHITE if color==NAVY else INK, "center", w-12)
-        t = self.y
-        half = (L-15)/2
-        block(M, L, t, LIGHT, "Statistically phased VCFs  •  unknown ancestry",
-              "Autosomal genotypes, genetic map, family links, phenotype and covariates", NAVY)
-        for x in (M+half/2, W-M-half/2):
-            self.arrow(x, t+52, t+68)
-        block(M, half, t+68, SKY, "1   Learn shared sources", "Compare source counts K in unrelated people", BLUE)
-        block(W-M-half, half, t+68, MINT, "2   Phase by pedigree", "Infer which copy came from each typed parent", TEAL)
-        for x in (M+half/2, W-M-half/2):
-            self.arrow(x, t+120, t+136)
-        block(M, L, t+136, LIGHT, "3   Infer local ancestry on the oriented haplotypes",
-              "Allow one source across both copies or a mosaic  ·  retain origin probabilities", NAVY)
-        self.arrow(W/2, t+188, t+204)
-        block(M, L, t+204, LIGHT, "4   Build one contrast per eligible child and source axis",
-              "Trio deviation  ·  observed-parent transmission  ·  full-sibling difference", NAVY)
-        self.arrow(W/2, t+256, t+272)
-        block(M, L, t+272, NAVY, "5   Estimate within-family associations and intervals",
-              "Fit K − 1 substitutions jointly  ·  cluster by family or include SNIPar’s sparse GRM", WHITE)
-        self.y += 342
+        rows = [
+            ("Phased raw.vcf + map.tsv|samples, pairs, markers (.tsv)", "01   Screen families|workbench pipeline", "families.tsv, qc/map.tsv|qc/phased.vcf"),
+            ("train.vcf + unrelated.txt|map.tsv + markers.tsv", "02   Select sources|workbench + learn fit", "grid/phased.vcf|model/model.npz"),
+            ("model.npz, grid/phased.vcf|grid/map.tsv, unrelated.txt", "03   Group donors|learn-panel", "reference.vcf.gz|reference.tsv, sources.txt"),
+            ("qc/phased.vcf, families.tsv|qc/map.tsv", "04   Orient child copies|phase", "phase/phased.vcf|orientation.tsv, phase.json"),
+            ("phase/phased.vcf, map|donors + model or model.npz", "05   Call ancestry|FLARE, Gnomix or learn", "flare.anc.vcf.gz, .msp + .fb|or calls.tsv.gz directly"),
+            ("FLARE VCF or .msp + .fb|phase/phased.vcf, run manifest", "06   Check copy order|lai convert or lai gnomix", "calls.tsv.gz|one row per sample and site"),
+            ("calls.tsv.gz, phase/|families.tsv, qc/map.tsv", "07   Integrate + merge|score + workbench pipeline join", "scores.tsv|diagnostics.json"),
+            ("scores.tsv, covariate columns|optional relatives.seg", "08   Estimate K − 1 effects|fit or grm", "estimates.json|or grm.json"),
+            ("Two sources + known roles|scores.tsv", "Alt.   Native score fit|pgs-export + pgs.py --robust", "scores.pgs.txt, phenotype.txt|native.effects.txt")]
+        widths = (173,161,L-334)
+        for i, triple in enumerate([("INPUT FILES", "SOFTWARE / STEP", "OUTPUT FILES")]+rows):
+            x=M
+            h=22 if i==0 else 33
+            for k, (text, w) in enumerate(zip(triple,widths)):
+                self.box(x,self.y,w-1,h,NAVY if i==0 else (SKY if i==9 else MINT) if k==1 else LIGHT,3)
+                for j, part in enumerate(text.split("|")):
+                    self.label(x+(w-1)/2, self.y+14 if i==0 else self.y+13+j*11,part,
+                               "Bold" if i==0 or k==1 and j==0 else "Sans",8.25,
+                               WHITE if not i else (BLUE if i==9 else TEAL) if k==1 else INK,
+                               "center",w-5)
+                x+=w
+            self.y+=h
+            if i in range(1,8):
+                self.arrow(M+253,self.y,self.y+9)
+            self.y+=9 if i else 4
+        self.y+=4
 
     def cover(self):
-        s = read("statistical/report.json")["oriented"]["pooled"]
-        self.start("Release note   /   Quantitative traits", "Within-family admixture in SNIPar",
-                   "How does a trait vary when a child inherits more of one ancestry component in place of another? The snipar-admix command follows that comparison from phased genotypes to a family-based estimate.")
+        self.start("Release note   /   Statistical genetics", "Within-family admixture in SNIPar",
+                   "Start with statistically phased VCFs and unknown ancestry. Estimate the association of a trait with inherited ancestry differences among relatives.")
         self.flow()
-        self.h("A worked example with unknown sources")
-        self.para(f"Beagle statistically phased 48 simulated families. The ancestry model selected two components using 60 separate, unlabeled donors. The pooled estimate was <b>{s['estimate']:.3f} cm per 10 percentage points</b> of A replacing B (95% interval 0.345 to 1.622). The generating value was 1 cm. After coverage checks, {s['children']} children from {s['families']} families contributed.")
-        self.para("A three-source example retains people with a single source. With partner choice based on both ancestry and phenotype, a separate simulation gave a mean slope of 1.945 against a target of 1.964. Selective enrollment lowered the slope to 1.618 in synthetic outcome units per full substitution.")
-        self.note("Scope of this release", "All results are synthetic. The companion guide includes an All of Us v9 pilot protocol. Component labels describe a fitted model and require separate validation. If only one source is supported, the pipeline stops before regression.")
+        self.para("Commands without a program name use <b>snipar-admix</b>. One discovery panel supplies common components across batches. Use step 3 only for an inferred donor panel. Direct frequency-based projection bypasses steps 3 and 6.",size=9.7,lead=14)
+        self.para("<b>Read the scale.</b> Each joint slope is in trait units per 100 percentage points of one source replacing the baseline. Observed differences are usually much smaller. Single-source genomes remain eligible.",size=9.7,lead=14)
+        self.note("Chromosome 22  /  150 simulated families from 1000 Genomes",
+                  "With switch errors and donors grouped without source labels, FLARE correctly labeled 97.97% of haplotype length and Gnomix 97.50%. Gnomix had slightly smaller error in within-family contrasts. The paired comparison was inconclusive.")
         self.end()
 
     def quick(self):
-        self.start("Getting started   /   01", "Run the pipeline on synthetic families",
-                   "Use a checkout of SNIPar’s development/audit-performance branch. Run the installation from its root in a clean Python environment. The worked runs used Python 3.12.")
-        self.h("Install once and run a first analysis")
+        self.start("Getting started   /   Development branch", "Install and verify the workflow",
+                   "Use SNIPar’s development/audit-performance checkout. The first run checks the command and file interfaces with synthetic families. The main experiment uses chromosome 22.")
+        self.h("Install from the repository root in a clean environment")
         self.code("""python -m pip install .
 cd examples/wfadmix
 snipar-admix --help
+umask 077
 bash scripts/workbench_pipeline.sh demo runs/demo
 cat runs/demo/estimates.json""")
-        self.para("The driver generates two synthetic chromosomes, 60 anonymous training donors and 48 target families. It injects copy swaps, screens pedigrees, trains one model and processes three family batches. It joins the scores before fitting. Each new run needs a fresh directory.")
-        self.h("Check the handoffs")
-        self.table(["Under runs/demo/", "Expected result in this example"], [
-            ["plan.json", "Three batches with intact family membership"],
+        self.para("Run the examples below from this directory, using a fresh output path each time. Use Python 3.12 with the development build dependencies and a Bash shell. Java and external ancestry callers enter only on their respective paths.")
+        self.h("Expected outputs from the software check")
+        self.table(["Under runs/demo/", "Expected result"], [
+            ["plan.json", "48 families, three intact batches, two chromosomes"],
             ["model/diagnostics.json", "Two components selected from K = 1, 2, 3, 4"],
-            ["batches/00001/phase/", "Corrected phased.vcf, orientation.tsv and phase.json"],
-            ["scores.tsv", "One row per child, including coverage fields"],
-            ["estimates.json", "Pooled slope 9.308 per full fraction, SE 2.902"],
-            ["COMPLETE", "All requested stages finished successfully"]], [171,338], row=23)
-        self.para("The slope is 0.931 cm per 10 percentage points (95% interval 0.347 to 1.515). This quick run starts with deliberately switched phase. The next example estimates the starting phase from unphased genotypes.")
-        self.h("Where to go next")
-        for pg, desc in [(3,"Recreate a statistical phasing run"),(4,"Trace parental origin and learn sources"),(6,"Run and audit the three-source example"),(8,"Interpret the regressions and sparse GRM"),(10,"Separate mate choice from enrollment"),(11,"Implement the All of Us pilot"),(14,"Review failure modes and reporting")]:
-            self.label(M+1, self.y+10, f"{pg:02d}", "Bold", 9.2, TEAL)
-            self.label(M+30, self.y+10, desc, "Sans", 9.4, NAVY)
+            ["batches/00001/phase/", "phased.vcf, orientation.tsv and phase.json"],
+            ["scores.tsv", "One row per child with coverage and trait fields"],
+            ["estimates.json", "9.308 cm for C1 replacing C2, SE 2.902"],
+            ["COMPLETE", "All requested stages finished"]], [171,338], row=22)
+        self.para("This small fixture checks execution. It supplies phase with induced errors. Use the paired chromosome experiment to assess the consequences for ancestry and regression.")
+        self.h("Jump to a section")
+        for pg, desc in [(3,"File conventions and manual commands"),(4,"Parental origin, unknown sources and choice of local ancestry method"),(7,"Scores, joint contrasts, uncertainty and sparse relatedness"),(10,"When to reuse pgs.py and how to check its robust estimate"),(12,"Reproduce the 1000 Genomes experiment and compare callers"),(18,"Budget memory, disk and CPU time"),(19,"Track ancestry and phenotype assortment through generation 20"),(22,"Rehearse All of Us, run a private pilot and check donor transfer"),(26,"Interpretation, safeguards and references")]:
+            self.label(M+1,self.y+10,f"{pg:02d}","Bold",9.2,TEAL)
+            self.label(M+30,self.y+10,desc,"Sans",9.4,NAVY)
             self.c.linkRect("", "p"+str(pg), (M,H-self.y-14,W-M,H-self.y+2), relative=0, thickness=0)
-            self.y += 17
+            self.y+=17
         self.end()
 
-    def beagle(self):
-        self.start("Worked example A   /   Statistical phase", "Start with an unphased simulation",
-                   "This run removes all phase from known genotypes and estimates it again with Beagle 5.5. For a study with a statistically phased VCF, start at pedigree checks on page 4.")
-        self.h("Create the starting VCF and run the whole analysis")
-        self.para("Use Java and the "+ref("beagle","Beagle 5.5 release dated 27 February 2025")+". The jar is an external dependency. The script runs Beagle with seed 5931, one thread and a 1 GB Java heap. Run from examples/wfadmix.")
-        self.code("""base=https://faculty.washington.edu/browning/beagle
-jar=beagle.27Feb25.75f.jar
-curl -fLO "$base/$jar"
-python -m scripts.statistical_demo --beagle "$jar" --out runs/beagle
-cat runs/beagle/report.json""")
-        self.para("The script uses two chromosomes, 200 markers and 136 family members. It trains on 60 other simulated people with anonymized IDs, comparing K = 1 through 4. The analysis selects two sources. Only the audit uses the known founder labels to orient the sign.")
-        self.h("What survived pedigree phasing?")
-        s = read("statistical/report.json")
-        self.table(["Check", "Result", "Denominator"], [
-            ["Allele dosage preserved", "27,200 / 27,200", "All family genotypes"],
-            ["Assigned at posterior ≥ 0.90", "3,457 / 3,777", "Typed-parent child heterozygotes"],
-            ["Correct among assigned", f"{s['correct']:,} / {s['called']:,}", "Assigned heterozygotes (93.17%)"],
-            ["Unresolved across all sites", "1,344 / 8,000", "All typed-parent child sites"]], [178,115,216], align=(1,), row=22, size=8.8)
-        self.para("The phaser masked 78 conflicts with informative genotypes. Five children lacked enough observed-side coverage for a duo score. Two families then contributed sibling differences and one family dropped out.")
-        self.h("How the order of operations affected this draw")
-        self.table(["When was local ancestry called?", "Children", "Slope", "SE"], [
-            [desc, str(s[key]["pooled"]["children"]), f'{s[key]["pooled"]["estimate"]:.3f}', f'{s[key]["pooled"]["se"]:.3f}']
-            for desc,key in [("On the original statistical phase","statistical"),("After pedigree correction","oriented")]],
-            [286,78,73,72], align=(1,2,3), emph=(1,), row=22)
-        self.para("Units are cm per 10 percentage points of A replacing B. Both routes use genotype evidence for parental origin at scoring. This paired example cannot establish an improvement in accuracy. Compare the two estimate.json files under statistical/ and oriented/ on matched families.", size=9.5, lead=13.6)
+    def files(self):
+        self.start("Data contract   /   Files and tools", "Trace one family batch end to end",
+                   "The Bash driver orchestrates the installed snipar-admix commands. Use this layout for a phased cohort with no source assignments. The All of Us adapter builds the files for you.")
+        self.table(["Input in $INPUT", "Contents, tab-separated unless VCF"],[
+            ["raw.vcf", "Phased diploid target GT, unique sample IDs"],
+            ["train.vcf, unrelated.txt", "Independent phased donors, one allowed ID per line"],
+            ["samples.tsv", "id   birth_year   role   pass_qc   y   [age   male]"],
+            ["pairs.tsv", "i.s   j.s   kin   ibd0   [king]"],
+            ["markers.tsv", "chrom   pos   ref   alt    (allowed SNPs)"],
+            ["map.tsv", "chrom   pos   cm    (genetic map)"]],[151,358],row=21)
+        self.para("Use a blank outcome for an unmeasured parent. Supply measured IBD0 or leave it blank with a verified KING type. Keep alleles, chromosome encoding and build consistent. See docs/workbench_pipeline.md for filters and optional covariates.")
+        self.code(r"""INPUT=/private/input
+o=/private/new-run
+bash scripts/workbench_pipeline.sh run "$INPUT" "$o"
+b="$o/batches/00001"
+cat "$b/phase/phase.json" "$b/score/diagnostics.json"
+cat "$o/estimates.json" """)
+        self.h("Replay a batch after screening, in a fresh directory")
+        self.para("The driver has already created roster/, grid/, plan.json, model/ and batch-specific families.tsv and qc/. For a retained three-component model, the core commands are as follows.")
+        self.code(r"""p=runs/replay
+mkdir -p "$p"
+map="$b/qc/map.tsv"
+snipar-admix phase --families "$b/families.tsv" --map "$map" \
+  --vcf "$b/qc/phased.vcf" --out "$p/phase"
+snipar-admix learn project --model "$o/model/model.npz" --allow-subset \
+  --vcf "$p/phase/phased.vcf" --map "$map" --out "$p/calls.tsv.gz"
+snipar-admix score --families "$b/families.tsv" --map "$map" \
+  --vcf "$p/phase/phased.vcf" --phase-dir "$p/phase" \
+  --calls "$p/calls.tsv.gz" --sources C1 C2 C3 --out "$p/score"
+snipar-admix fit --scores "$p/score/scores.tsv" --axes C1 C2 \
+  --baseline C3 --out "$p/batch.json" """)
+        self.para("Use the joined table for inference. A single batch can lack rank. Never pool independent batch estimates in place of joining all eligible children.",size=9.5,lead=13)
         self.end()
 
     def phase(self):
@@ -282,71 +300,32 @@ cat runs/beagle/report.json""")
         self.h("1   Compare predictive performance")
         self.para("For each candidate K, the model estimates source allele frequencies F and individual mixtures Q. The expected ALT count for person i at site j is twice the inner product of their Q and F rows. Expectation maximization uses three starts and 25 iterations by default.")
         self.para("Withhold 20% of people. Estimate each held-out person’s mixture from 80% of sites and score the masked 20%. Prefer the smallest K within one paired standard error of the best mean log likelihood. Linked sites can make these scores optimistic. Repeat with different splits and marker sets.")
-        model = read("learned/model.json")
+        model = read("chromosome/model.json")
         self.table(["K", "Held-out log likelihood", "Gap to best", "Paired SE", "Decision"],
-                   [[k, f'{r["heldout_log_likelihood_per_allele"]:.6f}', f'{r["gap_to_best"]:.6f}', f'{r["paired_se"]:.6f}', d] for (k,r), d in zip(model["candidates"].items(), ["Outside 1 SE","Selected","Highest score"])],
+                   [[k, f'{r["heldout_log_likelihood_per_allele"]:.6f}', f'{r["gap_to_best"]:.6f}', f'{r["paired_se"]:.6f}', d] for (k,r), d in zip(model["candidates"].items(), ["Outside 1 SE","Selected","Outside 1 SE"])],
                    [42,160,98,87,122], align=(1,2,3), emph=(1,), row=23)
-        self.para("Example B uses 180 discovery people, with 36 people and 200 sites held out for prediction. Refit on the full discovery set, sort by mean membership and refine allele frequencies once using linked haplotype assignments. C1, C2 and C3 identify this model only.")
+        self.para("Chromosome 22 uses 192 discovery people, with 38 people and 2,029 sites held out for prediction. Refit on the full discovery set, sort by mean membership and refine allele frequencies once using linked haplotype assignments. C1, C2 and C3 identify this model only.")
         self.h("2   Allow both mosaics and single-source genomes")
         self.para("For a mosaic, each haplotype starts with the individual mixture shrunk 25% toward equal weights. Over d Morgans the model redraws a source with probability 1 − exp(−gd), using g = 10 by default. Allele frequencies give the probability of the observed allele in each state.")
         self.para("The competing model assigns one source to both copies on every chromosome, with prior weight 0.2. The decoder combines evidence across chromosomes, averages state probabilities over the two models, then outputs the most likely label and support at each site. Inspect the separate single-source weight alongside the hard calls.")
+        self.code("""Pr(k → l) = exp(−gd) 1[k = l] + (1 − exp(−gd)) q[l]
+Pr(ALT at j | state k) = F[j,k]""",9.3)
         self.note("When the number of sources is uncertain", "Include K = 1 when a homogeneous sample is plausible. The driver writes NO_CONTRAST for one source. For a boundary optimum, expand the grid. Check agreement across restarts and independent discovery samples before naming or comparing components.", True)
         self.end()
 
-    def three(self):
-        self.start("Worked example B   /   Unknown sources", "Follow three sources end to end",
-                   "This example simulates a phase error process with known truth, distinct from the Beagle run. The target sample includes 304 people in 120 families, including 55 single-source people.")
-        self.h("Generate, learn and phase")
-        self.code(r"""d=runs/steps
-snipar-admix learn simulate --out "$d"
-snipar-admix learn fit --vcf "$d/discovery.vcf.gz" --map "$d/map.tsv" \
-  --unrelated "$d/unrelated.txt" --k 2 3 4 --out "$d/model"
-cat "$d/model/diagnostics.json"
-snipar-admix phase --families "$d/families.tsv" --vcf "$d/statistical.vcf.gz" \
-  --map "$d/map.tsv" --switch-rate 1.2 --out "$d/phase" """)
-        self.para("This simulation randomizes each chromosome’s starting order and injects 185 switches at a rate of 1.2 per Morgan. The phaser assigned 95,044 of 96,000 typed-parent child sites. Among those assignments, 99.96% matched truth. These counts include homozygous markers.")
-        self.h("Project, score, fit and check against truth")
-        self.code(r"""v="$d/phase/phased.vcf"
-snipar-admix learn project --model "$d/model/model.npz" --vcf "$v" \
-  --map "$d/map.tsv" --out "$d/calls.tsv.gz"
-snipar-admix score --families "$d/families.tsv" --vcf "$v" \
-  --map "$d/map.tsv" --phase-dir "$d/phase" --calls "$d/calls.tsv.gz" \
-  --sources C1 C2 C3 --out "$d/score"
-snipar-admix fit --scores "$d/score/scores.tsv" --axes C1 C2 \
-  --baseline C3 --out "$d/estimates.json"
-snipar-admix learn audit --out "$d"
-cat "$d/audit.json" """)
-        self.para("Only the audit uses the true labels. It aligns fitted frequency profiles to A, B and C, and compares learned and true tracts in the same 184 children. This shortcut runs the entire example with the same default seed of 817.")
-        self.code("snipar-admix learn demo --out runs/learned")
-        self.h("Height in cm per 10 percentage points replacing C")
-        a = read("learned/audit.json")
-        f = a["learned"]["pooled"]
-        self.table(["Contrast", "Generating", "True tracts", "Learned", "SE", "95% interval"],
-            [[label, f'{a["generating"][i]:.3f}', f'{a["oracle"]["pooled"]["beta"][i]:.3f}',f'{f["beta"][i]:.3f}', f'{f["se"][i]:.3f}', f'{f["lower"][i]:.3f} to {f["upper"][i]:.3f}'] for i,label in enumerate(["A for C","B for C"])],
-            [78,81,81,76,60,133],align=(1,2,3,4,5), row=22)
-        self.para("The interval for B includes zero. Even the true-tract estimate varies by sample. Use repeated simulations to evaluate bias.", size=9.6, lead=14)
-        self.end()
-
-    def audit(self):
-        self.start("Validation   /   Local ancestry", "Check source count and tract quality",
-                   "A good fit to global fractions can hide errors in copy order or tract boundaries. Check every level of the inference before interpreting transmission slopes.")
-        self.h("Inspect the three-source audit")
-        self.table(["Metric", "Observed", "What the audit measures"],[
-            ["Haplotype accuracy", "94.76%", "Correct source per copy and marker"],
-            ["Global fraction RMSE", "1.86 pp", "Equal marker weights across people and axes"],
-            ["Single-source recovery", "54 / 55", "Every copy correct across both chromosomes"],
-            ["Mosaics called constant", "0 / 249", "One hard label across both copies"],
-            ["Label conflicts", "1,135 / 95,583", "Child label absent in observed parent"]], [145,91,273], row=23, size=8.8)
-        self.para("The final row counts discrepancies before family coverage filtering. It can reflect errors in phase or ancestry calls. Never force agreement before counting them. The first simulation informed the learner’s shrinkage and refinement settings, so the next run checks a fresh draw.")
-        self.h("Repeat with a second seed")
-        self.code("""snipar-admix learn demo --seed 928 --out runs/independent
-snipar-admix learn demo --seed 928 --k 3 --out runs/fixed3""")
-        self.para("The first command selected <b>four components for three simulated sources</b>. The audit reports that one-to-one alignment failed. With K fixed at three, the second command gave 94.76% accuracy and slopes of 0.964 and −0.473 cm per 10 points. Real data lack this answer key. Check stability across samples, genomic regions and model choices before assigning names.")
-        self.h("If a validated reference panel is available")
-        self.para("Use "+ref("flare","FLARE")+" as a comparison on the same families and markers. Supply a complete reference VCF, a headerless sample-to-panel file and a fixed trained FLARE model. The driver calls FLARE on the corrected haplotypes and verifies genotype order during conversion. Substitute the actual source names in the order required.")
-        self.code(r"""LAI=flare FLARE_JAR="$JAR" FLARE_MODEL="$MODEL" SOURCES="A B C" \
-  bash scripts/workbench_pipeline.sh run "$PANEL_INPUT" runs/panel""")
-        self.note("Keep the comparisons aligned", "Use identical families and intervals for each comparison. Inspect the per-copy support, tract length distribution and boundary accuracy under simulated truth. Changing the reference or rephasing the VCF requires aligned calls. See docs/local_ancestry.md for reference preparation.")
+    def choice(self):
+        self.start("Local ancestry   /   Method selection", "Choose a caller for the donor panel",
+                   "A copy-specific call can connect a child’s ancestry to an observed parent. A diploid dosage alone cannot say which copy was transmitted in a duo.")
+        self.h("When credible reference haplotypes are available")
+        self.para(ref("flarepaper","FLARE")+" models copying along linked reference haplotypes. We chose it for phased copy assignments, per-copy probabilities and a VCF interface that permits an ordered GT check. The "+ref("flare","software")+" can reuse fixed model parameters across family batches. The reference panel and the genetic map must match the query.")
+        self.para(ref("rfmix","RFMix v2")+" is a strong independent check. Its window classifiers and conditional random field use different assumptions. Here it used less memory and more wall time, with a small accuracy gap. Prefer it if it predicts held-out transmissions better for the relevant donors and phase quality. Its grid needs an explicit mapping back to the scoring markers.")
+        self.h("When source labels are unknown")
+        self.para("Estimate components on an independent set. If each component has well represented, high-membership donors, <b>learn-panel</b> can form candidate references. Assigning the whole donor to its largest component creates errors in admixed donors. Compare independent panels, varying the threshold and checking small groups. See page 25 for calibration.")
+        self.para("If no source has defensible proxies, use the frequency HMM as an exploratory baseline. Dense linkage disequilibrium (LD) can make correlated SNPs look like independent evidence. Page 16 quantifies the resulting fragmentation. Stop interpretation when donor transfer or component resolution fails.")
+        self.h("Window methods and alternatives")
+        self.para(ref("gnomix","Gnomix")+" is a supervised alternative for repeated prediction. Freeze one model per chromosome and check that it sees the same SNPs across all batches. We disabled Gnofix to preserve parental assignment. Pages 15–17 compare accuracy before and after integration.")
+        self.para(ref("mosaic","MOSAIC")+" can model imperfect donor surrogates through a nested copying model. A "+ref("dosage","phase-free dosage method")+" may support a diploid analysis. A duo still needs validated transmission information.")
+        self.note("Validation rule", "Compare masked-parent recovery, probability calibration, transmission conflicts, fraction error, breakpoints and retained family counts. Freeze choices without examining trait effects. Agreement among callers using the same donors cannot rule out a shared donor error.",True)
         self.end()
 
     def models(self):
@@ -357,7 +336,7 @@ snipar-admix learn demo --seed 928 --k 3 --out runs/fixed3""")
             ["Both parents", "X − (P + Q)/2", "Separate P and Q, intercept, covariates"],
             ["One typed parent", "T − P/2", "P, intercept, covariates"],
             ["Full siblings only", "X − family mean", "Center outcome and covariates too"],
-            ["Isolated child", "None", "Exclude from the family fit"]], [138,124,247], row=26, size=9.1)
+            ["Isolated child", "None", "Exclude from the family fit"]], [138,124,247], row=22, size=9.1)
         self.para("<b>Trio.</b> With X = 0.45 and parents at 0.60 and 0.20, D = 0.05. Parental order can be uncertain.")
         self.para("<b>Duo.</b> A transmitted haplotype at 0.70 gives T = 0.35. With P = 0.60, the deviation is 0.35 − 0.30 = 0.05. The unobserved gamete enters the residual.")
         self.para("<b>Siblings.</b> Children at 0.45 and 0.35 have centered fractions of +0.05 and −0.05. An incomplete parental design falls back to sibling differences for the whole family when possible. Each child enters once.")
@@ -365,8 +344,27 @@ snipar-admix learn demo --seed 928 --k 3 --out runs/fixed3""")
         self.para("Weight each marker by its nearest interval between the first and last retained sites. Sum lengths across chromosomes. The default uses base pairs. With --weighting cm it uses genetic distance. Mask long gaps upstream.")
         self.para("An ancestry confidence filter applies across the whole family. For a duo, an uncertain parental slot is usable if both child labels agree. Otherwise the corresponding parent and gamete interval drops out together. Check the 95% coverage threshold and vary it alongside the 0.90 origin cutoff. The default ancestry confidence threshold is zero.")
         self.h("Read the fitted coefficients")
-        self.para("Fit all K − 1 axes together with one omitted source. The fit shares slopes across designs, with separate controls and family-clustered SEs. Multiply slopes, SEs and interval limits by 0.1 for 10 percentage points. Use the covariance in estimates.json for differences between coefficients.")
+        self.para("Fit all K − 1 axes together with one omitted source. The fit shares slopes across designs, with separate controls and family-clustered SEs. Report slopes, SEs and interval limits for a full 100 percentage point substitution. Use the covariance in estimates.json for differences between coefficients.")
         self.note("What identifies a slope?", "Single-source families with zero contrast provide no raw transmission variation. Check residual sums of squares and rank after adjustment. Comparison fits share children and cannot be combined as independent studies.")
+        self.end()
+
+    def inference(self):
+        self.start("Estimation   /   Identification", "Define the estimand and uncertainty",
+                   "Let Y be a quantitative child outcome. In a K-source model omit the same baseline from every vector. A coefficient replaces that source while holding the other K − 2 fractions fixed.")
+        self.h("From calls to a linear conditional model")
+        self.para("Let A₁ and A₂ be source indicator vectors on the two child copies, Aₚ the copy assigned to the observed parent and w the marker interval lengths. Use each quantity’s admissible mask. In particular, T and the observed duo parent use the same retained intervals.")
+        self.code("""X = Σ w(A₁ + A₂) / (2 Σ w)        T = Σ w Aₚ / (2 Σ w)
+Y = X′β + family environment + child covariates + error
+Y* = D′β + Z′γ + e                 E[D e | parental genomes] = 0""",9.7)
+        self.para("Y* is Y or the sibling-centered outcome. Z collects the design-specific adjustments on page 7. Under fair segregation E[T | parents] = P/2. Independent meioses make a duo deviation orthogonal to the other gamete given both parents. These moments also require valid measurement and sampling. Avoid covariates downstream of inheritance.")
+        self.h("Estimate a shared coefficient across the retained designs")
+        self.para("Residualize D and Y* on Z separately in each stratum. Stack the residual rows in R and v. Solve by singular value decomposition. For G nuclear families, let u(f) be each family’s vector of score contributions. The family sandwich allows correlated sibling outcomes.")
+        self.code("""H = (R′R)⁻¹                 b = H R′v
+u(f) = R(f)′[v(f) − R(f)b]
+V = G/(G − 1) H [Σ u(f)u(f)′] H
+95% interval for bⱼ = bⱼ ± t(0.975, G − 1) √Vⱼⱼ""",9.6)
+        self.para("The fit reports rank failures, residual sums of squares, condition number and the full covariance. For A replacing B, subtract their fitted slopes and use Vaa + Vbb − 2Vab as the variance. Fewer than 30 families triggers a warning. Related families require further modeling.")
+        self.note("Heterogeneity changes the target", "For one predictor, pooled weights follow residual contrast sums of squares. Linked trait alleles can contribute through their transmission covariance. An effect γ of other siblings’ mean ancestry changes a sibship of size m’s slope by −γ/(m − 1). Report separate designs as well.")
         self.end()
 
     def grm(self):
@@ -391,36 +389,291 @@ b = (Xᵀ V⁻¹ X)⁻¹ Xᵀ V⁻¹ H Y""", 10)
         self.note("Independent covariance check", "Across 250 draws of 240 families, model intervals covered 94.8% on both axes. Graph intervals covered 95.6% and 94.4%. Genomic variance reached zero in 23.6% of draws. These simulations use known fractions. The SEs omit phase and ancestry model uncertainty.")
         self.end()
 
+    def bridge(self):
+        self.start("Native SNIPar   /   Two sources", "Reuse the robust PGS estimator",
+                   "For one ancestry contrast, pgs.py can read precomputed scores. The exporter supplies the family columns using score’s fractions. No SNP weight file or separate ancestry fit is required.")
+        self.h("Convert after phase, local ancestry and integration")
+        self.table(["Column in scores.pgs.txt", "Value for the selected axis"],[
+            ["FID, IID", "Nuclear family ID and child ID"],
+            ["FATHER_ID, MOTHER_ID", "Observed parent IDs by verified role, otherwise NA if absent"],
+            ["proband", "X, diploid fraction from 0 to 1"],
+            ["sibship", "Mean X of retained siblings including self, if at least two"],
+            ["paternal, maternal", "Full diploid fractions of the respective observed parents"],
+            ["paternal_haplotype", "T from a typed father in a duo, otherwise missing"],
+            ["maternal_haplotype", "T from a typed mother in a duo, otherwise missing"]],[156,353],row=22,size=8.7)
+        self.para("Use both haplotype columns. The two source contributions to T sum to 0.5. Doubling a gamete would put the duo coefficient on a different scale. A known parent ID with unknown role is sufficient for the combined WFAdmix fit. The native export excludes that parental design. Never infer roles from copy numbers.")
+        self.h("Reproduce a two-source conversion and fit")
+        self.code(r"""bash scripts/demo.sh runs/pgs-input
+d=runs/pgs-flare
+snipar-admix pgs-export --scores runs/pgs-input/flare/scores.tsv \
+  --axis A --baseline B --out "$d"
+pgs.py "$d/native" --robust --pgs "$d/scores.pgs.txt" \
+  --phenofile "$d/phenotype.txt"
+cat "$d/audit.json" "$d/native.robust.designs.txt"
+grep '^robust.direct' "$d/native.effects.txt"
+python scripts/pgs_bridge_compare.py --export "$d" --out "$d/comparison.json" """)
+        self.para("This input uses archived synthetic calls. If age and male are present, add --covariates age male to the export and --covar with the resulting covariates.txt to pgs.py. For relatedness add --grm relatives.seg --sparse_thresh .05 to pgs.py and the matching --grm and --sparse-thresh options to the comparison script.")
+        self.note("Preserve original units", "Leave --scale_pgs and --scale_phen off. Read robust.direct in trait units per 1.0 change from B to A. Review missing roles and skipped designs. The parent score terms are nuisance adjustments.")
+        self.end()
+
+    def native(self):
+        self.start("Native SNIPar   /   Interpretation", "Check the native fit on matched rows",
+                   "This two-source software check uses 80 of 88 children in 42 families. Eight children lacked a verified parental role. The comparison uses the exported matched.tsv in both fits.")
+        self.h("How pgs.py --robust combines designs")
+        self.para("Fit the child fraction given both parental fractions in trios. In duos, fit the observed T given its parent’s score in separate maternal and paternal designs. For parentless siblings, include the supplied sibship mean with X. Each design includes an intercept and its own covariate coefficients.")
+        self.para("REML estimates common residual and family variances with optional sparse relatedness. Each design uses its marginal GLS fit. For slopes b and their joint covariance C, use the native covariance-aware weights below. The robust option names the family designs. The SE is model based.")
+        self.code("""w = C⁻¹1 / (1′C⁻¹1)        pooled = w′b        SE = 1 / √(1′C⁻¹1)""",9.6)
+        s=read("pgs_bridge/flare.json")
+        rows=[[label,r["children"],f'{r["native_beta"]:.3f}',f'{r["native_model_se"]:.3f}',f'{r["native_weight"]:.3f}']
+              for (key,r),label in zip(s["designs"].items(),[k.replace("_"," ").capitalize() for k in s["designs"]])]
+        rows.append(["Native pool",80,f'{s["native_beta"]:.3f}',f'{s["native_model_se"]:.3f}',"1.000"])
+        self.table(["A replacing B, cm","Children","Estimate","Model SE","Weight"],rows,[145,91,91,91,91],align=(1,2,3,4),emph=(4,),row=21)
+        self.para("On the same rows the ordinary fit gives 6.338 cm, family SE 2.906. It combines duo roles, removes sibling means and uses one stacked regression. Unequal GLS weights and different controls matter here. The six paternal duos carry little precision. Inspect native.robust.vcov.txt and the design exclusions before reading the pool.")
+        self.h("Why retain a multivariable family fit?")
+        self.para("With three sources let ΔY = 10 ΔA + 4 ΔB. For three sibling pairs (ΔA, ΔB) = (0.2, 0), (0, 0.2), (0.2, −0.2), the joint slopes are 10 and 4 relative to C. Regressing on one axis at a time gives 8, −1 and −7. Each trades against a different mixture of other sources.")
+        self.note("Choice of interface", "Use fit or grm for K ≥ 3, unknown parental roles or explicit sibling fixed effects. The native exporter rejects extra components. With K = 1 no substitution is estimable.")
+        self.end()
+
+    def acquire(self):
+        self.start("Chromosome 22   /   1 of 6", "Reproduce the chromosome experiment",
+                   "Start from public phased haplotypes, preserve their local LD and simulate new families. Use known transmissions to measure the consequences of switching the order of the two copies.")
+        self.h("1   Retrieve a matching GRCh37 VCF, donor table and map")
+        self.para("From examples/wfadmix, use curl and unzip. These inputs are from "+ref("phase3","1000 Genomes Phase 3")+" and the "+ref("map","PLINK genetic maps")+". Verify the three hashes against inputs_sha256 in results/chromosome/simulation.json. Use private scratch for all individual files.")
+        self.code(r"""set -eu
+umask 077
+d="$HOME/chr22-example"
+mkdir -p "$d"
+base=https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/release/20130502
+curl -fL --retry 3 -o "$d/chr22.vcf.gz" \
+  "$base/ALL.chr22.phase3_shapeit2_mvncall_integrated_v5b.20130502.genotypes.vcf.gz"
+curl -fL --retry 3 -o "$d/panel.tsv" "$base/integrated_call_samples_v3.20130502.ALL.panel"
+curl -fL --retry 3 -o "$d/map.zip" \
+  https://bochet.gcc.biostat.washington.edu/beagle/genetic_maps/plink.GRCh37.map.zip
+unzip -p "$d/map.zip" plink.chr22.GRCh37.map > "$d/chr22.map"
+shasum -a 256 "$d/chr22.vcf.gz" "$d/panel.tsv" "$d/chr22.map" """)
+        self.h("2   Generate, phase, decode and fit")
+        self.code(r"""r="$d/run"
+snipar-admix chromosome simulate --vcf "$d/chr22.vcf.gz" \
+  --panel "$d/panel.tsv" --map "$d/chr22.map" --out "$r" \
+  --families 150 --refs 64 --min-bp 2900 --seed 1167 --switch-rate 2
+snipar-admix chromosome run --out "$r" --k 2 3 4
+cat "$r/aggregate/model.json" "$r/switch/learn_ld/audit.json" """)
+        self.table(["Private output in $r", "Meaning"],[
+            ["discovery.vcf.gz, map.tsv", "Anonymous training genomes and marker coordinates"],
+            ["reference.vcf.gz, reference.tsv", "Same discovery donors with labeled simulation panels"],
+            ["families.tsv, truth/", "Pedigree and outcomes, hidden paths for evaluation"],
+            ["clean/ and switch/", "Paired statistical.vcf.gz, corrected phase/ and scores"],
+            ["aggregate/", "Native audits, training diagnostics and resource records"]],[167,342],row=21,size=8.7)
+        self.para("The run selects K = 3. The three-way truth audit stops on another K. Retain that result, then use a fresh sensitivity run with --k 3. For the separate train, prepare-ld, phase, project, audit and summarize commands see docs/chromosome.md.",size=9.6,lead=14)
+        self.end()
+
+    def generate(self):
+        self.start("Chromosome 22   /   2 of 6", "Simulate inheritance and switch errors",
+                   "The accessible span runs from 16,052,080 to 51,227,030 bp, covering 74.10 cM. All methods see the same 10,145 markers, 375 people, 225 child outcomes and 150 families.")
+        self.h("Preserve local haplotype structure")
+        self.para("Retain unique, complete phased PASS biallelic SNPs on the map with discovery MAF ≥ 5% and spacing ≥ 2,900 bp. Interpolate cM. Randomly permute the AFR (excluding ASW and ACB), EAS and EUR panel groups into A, B and C. These groups are simulation proxies.")
+        self.para("Draw 64 discovery donors per source and another two per source per family, with no ID reused. For a parental copy use the corresponding phased donor homolog at each site of that source. Reuse it on a return to that source. Disjoint people may still be distant relatives.")
+        self.h("Create the parental paths, children and outcomes")
+        self.para("Every tenth couple shares one source. For the other 135, draw q from Dirichlet(2, 2, 2) and each parent’s mixture independently from Dirichlet(8q + 0.4). Draw each copy’s initial label from that mixture. Over d Morgans redraw with probability 1 − exp(−8d). This rate controls mosaic lengths. The forward mating experiment starts on page 19.")
+        self.para("Start each gamete on a random homolog and switch at Poisson crossovers of rate one per Morgan. Observe 50 trios, 50 duos, 25 sibling pairs and 25 sibships of three. Simulate the following trait with shared family noise u of SD 0.65 and independent child noise e of SD 0.55.")
+        self.code("Y = 8 X[A] − 5 X[B] + 0.8(P[A] + Q[A]) − 0.4(P[B] + Q[B]) + u + e",10)
+        self.h("Introduce errors on a matched copy of the data")
+        self.para("Randomize initial phase order in both conditions. In switch, introduce two Poisson exchanges per Morgan in each person. There were 564 events, with 562 odd intervals. All 3,804,375 diploid genotypes matched. Use the known rate of 0 or 2 in the pedigree HMM. This favorable test omits genotype errors, missingness and rate misspecification.")
+        self.table(["Typed-parent heterozygotes", "All", "Resolved ≥ 0.90", "Wrong if resolved"],[
+            ["Trios","148,183","148,151","0"],["Duos","150,610","150,399","1"],
+            ["Total, switched","298,793","298,550","1"]],[173,81,126,129],align=(1,2,3),emph=(2,),row=20)
+        self.para("Among adjacent child heterozygotes the number of order changes relative to true parental origin fell from 144 to 62 after maximum-posterior ordering, including uncertain sites. The high-confidence subset is a different denominator.",size=9.45,lead=13.3)
+        self.end()
+
+    def external(self):
+        self.start("Chromosome 22   /   3 of 6", "Compare callers on identical families",
+                   "Keep reference donors, target families and evaluation truth separate. Use the corrected phase in each condition and score every caller against the same mask and hidden paths.")
+        self.h("3   Run the independent reference methods")
+        self.para("Obtain "+ref("flare","FLARE")+" and "+ref("rfmix","RFMix v2")+" under their applicable terms. Set paths to the local jar and executable. The example uses FLARE 0.6.1 (5 December 2026), Java with a 2 GB heap and RFMix v2.03-r0. Each gets one thread and seed 2418.")
+        self.code(r"""export FLARE_JAR=/path/to/flare.jar RFMIX=/path/to/rfmix
+for c in clean switch
+do
+  for method in flare inferred-flare rfmix
+  do
+    bash scripts/benchmark_chromosome.sh "$r" "$method" "$c"
+  done
+done
+cat "$r/switch/inferred-flare/fit.json" """)
+        self.para("<b>Labeled FLARE.</b> Supply reference.vcf.gz, reference.tsv and plink.map. Start gen at 8 with EM and probabilities on, min-maf and min-mac zero after upstream QC. Fit each complete condition together. The VCF converter checks ordered GT. The fixed-model cohort procedure differs on page 25.")
+        self.para("<b>Inferred FLARE.</b> Project discovery GT onto the frozen frequencies, retain max membership ≥ 0.60 and assign both copies of each donor to its highest component. This kept 64, 64 and 62 donors. Align C2, C3, C1 to A, B, C using the hidden donor profiles for evaluation only. The threshold was exploratory. These near-pure groups make this an optimistic test.")
+        self.para("<b>RFMix.</b> Use 50-marker windows, a five-marker grid, 100 trees and eight generations. Check the phased input digest, order and coordinates. Expand each .fb.tsv posterior to the nearest physical grid point, breaking ties left. The 2,029 points were at most 22,714 bp from a scored marker. Boundary resolution depends on this choice.")
+        self.h("4   Audit output files")
+        self.para("Under each condition and method, inspect caller/ for timing.json, the caller log, ancestry output and calls.tsv.gz. The latter has columns chrom, pos, sample, hap1, hap2, conf1, conf2. Each method produces diagnostics.json, scores.tsv, fit.json and audit.json. Use docs/callers.md for the full commands and checks.")
+        self.note("LD sensitivity", "The native frequency model over-segmented the chromosome. An exploratory rerun raised each marker likelihood to the inverse local LD score using discovery haplotypes centered within inferred groups, within both 250 kb and 0.25 cM. It used the same model and marker grid.")
+        self.end()
+
+    @staticmethod
+    def benchmarks():
+        for name, key in [("Frequency HMM","learn"),("HMM with LD weights","learn_ld"),
+                          ("RFMix","rfmix"),("Gnomix, inferred donors","inferred-gnomix"),
+                          ("Gnomix, labeled donors","gnomix"),("FLARE, inferred donors","inferred-flare"),
+                          ("FLARE, labeled donors","flare")]:
+            def load_run(c):
+                if key.startswith("learn"):
+                    return read("chromosome/"+c+key[5:]+".json")
+                return read("callers/"+c+"_"+key+".json")
+            yield name,load_run("clean"),load_run("switch")
+
+    def compare(self):
+        self.start("Chromosome 22   /   5 of 6", "Separate caller error from sampling",
+                   "This paired draw tests software and compares ancestry measurements. The known-path fit shows how far the regression can fall from the generating coefficients even with perfect calls.")
+        self.h("How much haplotype length was assigned correctly?")
+        rows=[]
+        for name, a,b in self.benchmarks():
+            x,y=a["ancestry"],b["ancestry"]
+            rows.append([name, f'{x["haplotype_bp_accuracy"]:.2%}',f'{y["haplotype_bp_accuracy"]:.2%}',
+                         f'{y["global_fraction_rmse"]:.4f}',f'{y["boundaries"]["f1"]:.3f}',str(y["single_source_all_correct"])+" / 44"])
+        self.table(["Method","Clean","Switch","RMSE","F1","Pure"],rows,[159,72,72,75,58,73],align=(1,2,3,4,5),emph=(5,),row=18)
+        self.para("Clean and switch are bp-weighted accuracies. The remaining columns use switched data. RMSE measures error in individual diploid fractions. F1 matches changes on the same copy within 0.10 cM. Pure counts true single-source people with every call correct.")
+        self.para("Despite choosing the correct K, the clean frequency HMM called 36,317 changes against 2,191 true changes. The corrected switched grid has 2,805 true changes.")
+        self.h("What changed in the family regression?")
+        def values(name,model):
+            return [name]+[f'{model["beta"][i]:.3f} ({model["se"][i]:.3f})' for i in range(2)]
+        oracle=b["true_transmissions"]["pooled"]
+        rows=[["Generating coefficients","8.000","−5.000"],values("Known transmissions",oracle)]
+        rows.extend(values(name,b["inferred"]["pooled"]) for name,a,b in self.benchmarks())
+        self.table(["Switched, 225 children","A replacing C (SE)","B replacing C (SE)"],rows,[193,158,158],align=(1,2),emph=(1,),row=18)
+        self.para("All slopes use the same 150 families and 100 percentage point scale. The true-path A estimate differs from 8 by 1.342. Inferred-panel FLARE moved it by another −0.106.")
+        self.note("What this comparison cannot establish", "One draw gives no general ranking or bias estimate. Vary donors, switch rates, chromosomes and seeds. Family SEs condition on the fitted labels and masks.",True)
+        self.end()
+
+    def contrast(self):
+        self.start("Chromosome 22   /   6 of 6", "Which caller best preserves inheritance?",
+                   "The regression uses within-family deviations. An error shared by relatives may cancel, while a small error confined to a transmitted copy can matter. Compare those deviations directly.")
+        self.code(r"""python -m scripts.contrast_error --root "$r" --out "$r/contrast_error.json" """)
+        self.para("After all methods finish, compute each child’s contrast D on page 7 using inferred ancestry and then the true paths. Take the square root of mean squared error across the three components and the same children, before adjustment for nuisance terms. The units below are fractions. Smaller values are better.")
+        methods=[("Frequency HMM","learn"),("HMM with LD weights","learn_ld"),("RFMix","rfmix"),
+                 ("FLARE, labeled","flare"),("Gnomix, labeled","gnomix"),
+                 ("FLARE, inferred","inferred-flare"),("Gnomix, inferred","inferred-gnomix")]
+        clean,switched=read("callers/contrast_error.json")
+        rows=[]
+        for label,key in methods:
+            stats=switched["rmse"][key]
+            rows.append([label]+[f'{stats[c]:.5f}' for c in ["trios","duos","siblings","pooled"]]+
+                        [f'{clean["rmse"][key]["pooled"]:.5f}'])
+        self.table(["Contrast RMSE","Trio","Duo","Sibling","All","Clean, all"],rows,
+                   [144,72,69,74,71,79],align=(1,2,3,4,5),emph=(4,6),row=21,size=8.9)
+        self.para("The first four columns of numbers use 50 trio, 50 duo and 125 sibling children with switches. The pooled error weights each child equally. The final column repeats the calculation with clean phase. Labeled Gnomix had the smallest switched error. With clean phase, labeled FLARE had slightly smaller error.")
+        self.h("How certain is the difference?")
+        self.para("Resample whole families within design 5,000 times using seed 1561, keeping each draw paired across methods. The switched Gnomix minus FLARE RMSE difference was −0.00069 with a 95% percentile interval of −0.00235 to 0.00085. With inferred donors the difference was −0.00049 with interval −0.00212 to 0.00097. Both include zero.")
+        self.para("This check conditions on a single chromosome, fitted models and the donor split. It omits variation from retraining. Ranking by the closeness of one fitted trait effect to its generating value can favor a method whose errors happened to offset sampling variation.")
+        self.note("Recommendation for the next pilot", "Test both callers on independently held-out families. Gnomix is attractive for repeated projection on a fixed grid. FLARE matched more short-range boundaries and preserved more completely single-source calls. Gnomix can change ancestry only at its window boundaries.")
+        self.end()
+
+    def resources(self):
+        self.start("Implementation   /   Capacity planning", "Budget time, memory and storage",
+                   "These are observed process measurements for the chromosome example on an arm64 Mac with 12 logical CPUs. They are planning inputs for a pilot. No All of Us runtime is implied.")
+        x=read("chromosome/resources.json")
+        y=read("callers/resources.json")["switch"]
+        g=read("callers/gnomix_resources.json")["labeled"]
+        rows=[("Panel extraction and simulation",x["simulation"]),("Train and select K",x["training"]),
+              ("Pedigree phase",x["switch"]["phase"]),("Frequency HMM projection",x["switch"]["project"]),
+              ("LD-weighted HMM projection",x["switch"]["ld_project"]),
+              ("FLARE, labeled reference",y["flare"]["caller"]),("FLARE, inferred reference",y["inferred-flare"]["caller"]),
+              ("Gnomix, labeled training",g["training"]),("Gnomix, fixed-model inference",g["switch"]),
+              ("RFMix, labeled reference",y["rfmix"]["caller"]),("Score and fit, labeled FLARE",y["flare"]["score"])]
+        self.table(["Stage, switched where applicable","Wall s","CPU s","Peak MiB"],
+                   [[n,f'{r["wall_seconds"]:.1f}',f'{r["cpu_seconds"]:.1f}',f'{r["peak_rss_bytes"]/2**20:.0f}'] for n,r in rows],
+                   [239,80,86,104],align=(1,2,3),row=21)
+        self.para("Single runs with concurrent work. CPU includes library threads. External calls include startup and exclude data preparation, conversion and scoring. Native stages exclude interpreter startup. Environments differ. Inspect results/chromosome/resources.json and results/callers/resources.json before reproducing timings.")
+        self.h("Size a family batch before scheduling the study")
+        self.para("For M markers, N people in a job, B decoded together and K components, native projection uses 2MN bytes for mapped GT and 16MN for calls and confidence. Its float32 forward array alone needs 8 × M × B × K bytes. The HMM scales approximately as MNK. Frequency training repeats genotype passes per K, start and iteration.")
+        self.para("At 500,000 markers, 64 people, B = 16 and K = 4, these mapped files occupy about 549 MiB and the forward array about 244 MiB. Allow extra space for frequency arrays, working copies, VCFs, logs and the filesystem cache. Set private TMPDIR and measure peak RSS at two batch sizes before expanding.")
+        self.para("Here phase/phased.vcf used 14.9 MiB, orientation.tsv 52.1 MiB, labeled FLARE calls.tsv.gz 11.2 MiB and scores.tsv 36 KiB. A 500,000 × 64 batch has 32 million long-table rows. Keep families intact, recycle scratch after validation and monitor sparse-factor fill for large GRM components. A dense covariance alone would require 8N² bytes for N children.")
+        self.end()
+
     def assort(self):
-        self.start("Simulation   /   Mate choice and selection", "Separate assortment from enrollment",
-                   "These simulations use known transmissions. They isolate how choosing a partner on both ancestry and phenotype changes the target, and how selecting children can then distort the estimate.")
-        self.h("Vary two dimensions of mate choice")
-        self.para("Draw candidate partners with mixing proportions q and a phenotype P that includes a heritable tag, 2.5(q − 0.5) and noise. Accept a pair with probability exp[−½{(Δq/0.24)² + (ΔP/0.85)²}]. Omit either term for the single-factor controls. Matching occurs before meiosis. Enrollment, where used, depends on the child’s fraction and phenotype after transmission.")
-        self.code(r"""snipar-admix simulate --families 1500 --reps 500 --seed 110003 \
-  --scenarios match_random match_ancestry match_phenotype match_both \
-  match_enrolled match_null --out runs/assortment""")
-        with (ROOT/"results/assortment/summary.tsv").open() as stream:
-            data = [r for r in csv.DictReader(stream,delimiter="\t") if r["method"]=="pooled" and r["score"]=="LAI"]
-        with (ROOT/"results/assortment/diagnostics.tsv").open() as stream:
-            ds = list(csv.DictReader(stream,delimiter="\t"))
-        labels = ["Random","Ancestry","Phenotype","Both","Both + enrollment","Both, null"]
-        rows = []
-        for r, d, label in zip(data, ds, labels):
-            assert r["scenario"]==d["scenario"]
-            rows.append([label, *[f'{float(x):.3f}' for x in (d["spouse_ancestry"],d["spouse_phenotype"],r["direct_target"],r["mean"],r["mcse_mean"])], f'{float(r["coverage"]):.1%}'])
-        self.table(["Mate choice","r(A)","r(P)","Target","Fit","MCSE","Coverage"],rows,[129,58,58,66,58,62,78], align=(1,2,3,4,5,6), emph=(3,4), row=22, size=8.8)
-        self.para("r(A) and r(P) are spouse correlations in realized ancestry and phenotype. Slopes use outcome units per full A-for-B substitution. MCSE measures uncertainty in the mean fit. Coverage refers to nominal 95% intervals against the pre-enrollment transmission target.", size=9.4,lead=13.4)
-        self.h("Why the target changes")
-        self.para("Under joint assortment, inherited tags on the parental majority source change the formed-pair tract contrast from 2.000 to 1.921. Weighting by segregation variance gives a target of 1.964. The mean family fit was 1.945 and the marginal population slope was 3.870.")
-        self.para("Strong enrollment retained 59.3% of children and shifted mean A by 8.21 percentage points. The mean family fit fell 0.348 below its target. With both matching terms and no inherited effect, the test rejected zero in 3.6% of draws.")
-        self.note("Independent check of the ancestry-only discrepancy", "The first ancestry-only mean was 0.067 below target. In 1,500 new runs per cell, ancestry alone gave 2.003 vs 1.999 and both gave 1.966 vs 1.965. MCSE was 0.011 for each. See docs/simulation.md for seed 230019 and the target calculation.")
+        self.start("Forward simulation   /   1 of 3", "Joint assortment over 20 generations",
+                   "The original matching exercise simulated one mating generation. Here the population evolves for exactly 20 generations, counting study children. This separate experiment uses known ancestry.")
+        self.h("1   Start from extended ancestry tracts")
+        self.para("In each of 384 independent populations draw 4,096 founders. Draw q from Beta(1.2, 1.2) per person. Each of eight 100 cM chromosome copies is entirely A with probability q and B otherwise. Each of four chromosome pairs carries 32 equally weighted midpoint loci. Independent background alleles b have probability 0.5 in both sources.")
+        self.para("With L = 128, sum ancestry indicators a and b over both homologs. Define X = Σa/(2L), U = (Σb − L)/√(L/2) and G = β(X − 0.5) + hU. Usually β = 2 and h = 1. Define Y = G + 2(midparent X − 0.5) + shared noise + individual noise. The independent normal noises have SDs 0.6 and 0.7. For founders use own X and noise variance 0.85.")
+        self.h("2   Pair adults and transmit both genetic labels")
+        self.para("Split adults into two pools keeping siblings together. Start with random matches. In six sweeps pair couples randomly and resample the two possible pairings with weights exp(−D/2). D sums wₓ(ΔX)²/Var(X) + wᵧ(ΔY)²/Var(Y) over the proposed couples. Set wₓ to 0 or 0.9 and wᵧ to 0 or 0.8. Spouse correlations emerge from the matches.")
+        self.para("Every couple has two offspring. Start each gamete on a random homolog per chromosome. Draw successive crossover spacings with exponential mean one Morgan. Keep exact ancestry changes and copy the background alleles with the same crossovers. Offspring replace their parents. No migration, mutation or differential fertility enters.")
+        self.para("The source-null run sets β = 0, h = 1. The complete direct null sets β = h = 0 but keeps the parental environment. The two nulls distinguish tagging of transmitted background alleles from residual confounding.")
+        self.h("3   Reproduce both runs from examples/wfadmix")
+        self.code(r"""export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+snipar-admix equilibrium --families 2048 --generations 20 --window 4 \
+  --reps 384 --workers 7 --seed 98147 --out runs/equilibrium
+snipar-admix equilibrium --families 4096 --generations 20 --window 4 \
+  --reps 128 --workers 3 --seed 21899 --scenarios both --out runs/check""")
+        self.para("Read settings.json, trajectories.tsv, convergence.tsv and summary.tsv. On the same Mac, the first run took 66.2 s wall, 415.0 s CPU and 546.5 MiB peak including Numba compilation. The larger joint replication took 22.1 s wall and 607.9 MiB.",size=9.5,lead=13.5)
+        self.end()
+
+    def trajectory(self):
+        self.start("Forward simulation   /   2 of 3", "Check how much ancestry still changes",
+                   "Under combined assortment, continuous ancestry tracts averaged 9.90 cM by generation 20. The marker grid alone would have suggested 13.23 cM. The population was still changing.")
+        with (ROOT/"results/equilibrium/trajectories.tsv").open() as f:
+            data=[r for r in csv.DictReader(f,delimiter="\t") if r["scenario"]=="both"]
+        assert [int(r["generation"]) for r in data] == list(range(21))
+        t=self.y
+        self.box(M,t,L,189,LIGHT,5)
+        for k,(name,fields,top) in enumerate([("Mean segment length, cM",["mean_tract_cm","marker_tract_cm"],100),
+                                            ("Variance of ancestry fraction",["var_x"],.10)]):
+            x=M+14+k*251
+            self.label(x,t+20,name,"Bold",9.9,NAVY)
+            xx=x+30
+            for j in range(5):
+                yy=t+38+j*25
+                self.line(xx,yy,xx+189,yy,EDGE,.6)
+                self.label(xx-6,yy+3,f"{top*(4-j)/4:.3f}" if k else str((4-j)*25),"Sans",7.6,SUB,"right")
+                self.label(xx+189*j/4,t+152,str(j*5),"Sans",8.0,SUB,"center")
+            for key,col in zip(fields,[TEAL,GOLD]):
+                points=[(xx+189*i/20,t+138-float(r[key])/top*100) for i,r in enumerate(data)]
+                for a,b in zip(points,points[1:]):
+                    self.line(*a,*b,col,1.8)
+                for a,b in points[::5]:
+                    self.box(a-2.2,b-2.2,4.4,4.4,col,2)
+            if k:
+                self.label(x+123,t+175,"Birth generation","Bold",8.35,SUB,"center")
+            else:
+                self.label(x+12,t+175,"●  Continuous paths","Bold",8.35,TEAL)
+                self.label(x+123,t+175,"●  Marker proxy","Bold",8.35,GOLD)
+        self.y+=203
+        self.table(["Cohort","Tract cM","Var(X)","Corr(X,U)","Gamete var.","Slope"],
+            [[r["generation"],f'{float(r["mean_tract_cm"]):.2f}',f'{float(r["var_x"]):.5f}',
+              f'{float(r["corr_x_background"]):.3f}',f'{float(r["segregation_variance"]):.6f}',
+              f'{float(r["transmission_target"]):.3f}'] for r in [data[i] for i in (1,5,10,15,20)]],
+              [65,82,85,88,106,83],align=(1,2,3,4,5),row=20,emph=(4,))
+        self.para("Count one tract per chromosome plus each change of ancestry. Track continuous breakpoints even between the midpoint loci. Gamete variance and slope refer to parents producing that cohort. Here the slope averages population ratios with equal parental weights. Page 21 uses the final study designs.")
+        self.h("Did the last four generations approximate equilibrium?")
+        self.para("Compare means in generations 17–20 against 13–16 and 9–12 within each population. Require absolute mean change plus a Bonferroni-adjusted confidence half-width inside each margin. Examples are 3% for tract length and ancestry variance, 0.015 for spouse correlations and 0.12 for the slope. See docs/equilibrium.md for all 154 checks.")
+        self.note("Only 9 of 26 joint checks passed", "Mean ancestry and diversity were stable. Spouse correlations and the transmission slope passed only the closer comparison. Mean tract length fell about 21% and ancestry variance about 29% even against generations 13–16. Both failed both comparisons.",True)
+        self.end()
+
+    def outcomes(self):
+        self.start("Forward simulation   /   3 of 3", "Distinguish mate choice from enrollment",
+                   "In generation 20, joint assortment gave a pooled estimate of 2.070 against a transmission target of 2.065. Selecting children on phenotype and ancestry lowered that estimate to 1.390.")
+        self.h("Use one final study cohort per population")
+        self.para("Randomly observe trios, duos and parentless siblings with probabilities 0.30, 0.30 and 0.40. In a paired enrollment arm keep each child with log odds 0.5 + 2(X − 0.5) + 0.65(Y − mean Y). This retained 59.8% of children. Parentless singletons no longer contributed.")
+        with (ROOT/"results/equilibrium/summary.tsv").open() as f:
+            res={r["scenario"]:r for r in csv.DictReader(f,delimiter="\t") if r["method"]=="pooled"}
+        rownames=[("random","Random"),("ancestry","Ancestry"),("phenotype","Phenotype"),("both","Joint"),("enrolled","Joint + enrollment"),("source_null","Joint, β = 0"),("null","Joint, β = h = 0")]
+        rows=[]
+        for key, name in rownames:
+            r=res[key]
+            rows.append([name]+[f'{float(r[z]):.3f}' for z in ["transmission_target","marginal","mean","mcse"]]+[f'{float(r["coverage"]):.1%}'])
+        self.table(["Mating / observation","Target","Marginal","Pooled","MCSE","Coverage"],rows,[140,65,78,75,66,85],align=(1,2,3,4,5),emph=(3,4),row=22)
+        self.para("Each mean uses 384 populations. MCSE is the Monte Carlo SE of the pooled mean. Coverage tests each nominal 95% interval against the common pre-enrollment target. The marginal regression ignores family structure. Joint spouse correlations were 0.515 for X and 0.476 for Y.")
+        self.h("Compute the target before observing the children")
+        self.para("Let Δa and Δb be each parent’s homolog differences. K has entries exp(−2d) at distance d Morgans on the same chromosome and zero across chromosomes. V measures the variance in transmitted ancestry. C is its covariance with transmitted genetic value.")
+        self.code("""V = Δa′KΔa / (16L²)         C = βV + h Δa′KΔb / [8L√(L/2)]
+transmission target = Σ wC / Σ wV""",9.4)
+        self.para("Count both parents twice for trios, the observed parent twice for duos and both once for sibling differences. Assortment can link source and background even at β = 0. A nonzero transmission slope in that row need not mean the estimator is biased.")
+        self.note("Independent replication at the same horizon", "Across 128 populations with 4,096 couples, joint mating gave 2.040 against 2.056 and enrollment gave 1.400. Tracts averaged 9.91 cM. Again 9 of 26 checks passed. These models isolate inheritance and recruitment with no ancestry measurement error.")
         self.end()
 
     def cloud(self):
-        self.start("All of Us   /   1 of 3", "Rehearse the v9 workflow offline",
+        self.start("All of Us   /   1 of 4", "Rehearse the v9 workflow offline",
                    "Use the GRDR release fixture to test data intake, relationship inference and the sparse fit before accessing a controlled workspace. Everything on this page uses synthetic data.")
         self.h("Install the command-line dependencies")
-        self.para("Complete the SNIPar installation on page 2 and stay in examples/wfadmix. Put bcftools, PLINK 2 and native KING on PATH. The tested versions were bcftools 1.22, PLINK 2.0.0-b.1.4 and KING 2.3.2. The driver reuses v9_height.py and king_batches.py from the sibling rdr_aou example.")
+        self.para("Start in examples/wfadmix after page 2. Put bcftools, PLINK 2 and native KING on PATH. The tested versions were bcftools 1.22, PLINK 2.0.0-b.1.4 and KING 2.3.2. The driver reuses v9_height.py and king_batches.py from the sibling rdr_aou example.")
         self.code(r"""F=runs/grdr
 python scripts/workbench_v9_fixture.py --out "$F"
 awk 'BEGIN {print "ID1 ID2 PropIBD"} NR>1 {print $1,$2,$4}' \
@@ -445,10 +698,10 @@ cat runs/mock-v9/grm.json""")
         self.end()
 
     def pilot(self):
-        self.start("All of Us   /   2 of 3", "Run a Controlled Tier pilot",
+        self.start("All of Us   /   2 of 4", "Run a Controlled Tier pilot",
                    "These steps target adult height in the All of Us v9 Controlled Tier. They are a protocol for an authorized workspace. No live cohort query or participant analysis was run for this release.")
         self.h("1   Confirm access, versions and private storage")
-        self.para("Within an approved VM, install SNIPar and the tools on pages 2 and 11. Mount gs://vwb-aou-datasets-controlled/v9/ read-only. Use the "+ref("dictionary","v9 data dictionary")+" to check the Controlled Tier dataset wb-silky-artichoke-2408.C2025Q4R6. Stage the "+ref("map","GRCh38 PLINK map archive")+" and record its checksum. Replace the paths and billing project below.")
+        self.para("On an approved VM, install the tools on pages 2 and 22. Mount gs://vwb-aou-datasets-controlled/v9/ read-only. Use the "+ref("dictionary","v9 data dictionary")+" to check the Controlled Tier dataset wb-silky-artichoke-2408.C2025Q4R6. Stage the "+ref("map","GRCh38 PLINK map archive")+" and record its checksum. Replace the paths and billing project below.")
         self.code("""set -euo pipefail
 umask 077
 python -m pip install google-cloud-bigquery
@@ -477,7 +730,7 @@ test -s "$MAP_ZIP" """)
         self.end()
 
     def full(self):
-        self.start("All of Us   /   3 of 3", "Audit the pilot before scaling",
+        self.start("All of Us   /   3 of 4", "Audit the pilot before scaling",
                    "Keep the run directory private. Check which families contribute, what the ancestry labels mean and how much inherited variation remains. A completed job alone cannot answer those questions.")
         self.h("4   Verify relationships and marker support")
         self.para("The driver intersects phased WGS with the GRCh38 array scaffold, thinning to at least 50 kb spacing. Inspect FILTER and genotype quality. The v9 default accepts PASS and dot. Set ALLOW_DOT=0 for PASS only. Check long-range LD, per-chromosome gaps and imputed genotype concordance.")
@@ -500,17 +753,43 @@ GRM=/workspace/private/relatedness/relatives.seg SPARSE_THRESH=.05 \
         self.para("Use an independently checked relationship table as on page 9. The release kinship screen is incomplete for this purpose. Supplying GRM allows weaker edges across nuclear families. Compare grm.json and estimates.json within the same run. Omit GRM for stricter screening. Assess file descriptor limits, peak memory and temporary disk usage before increasing scale.")
         self.end()
 
+    def calibrate(self):
+        self.start("All of Us   /   4 of 4", "Validate an inferred reference panel",
+                   "A pilot with unknown sources can also use a haplotype copying model. Keep discovery donors apart from both calibration genomes and all analysis families. Work inside the Controlled Tier.")
+        self.h("A   Prepare and screen a candidate reference")
+        self.para("Before discovery, reserve an independent calibration sample with realistic mosaics. Check duplicates and relatedness across the three sets. On the pilot discovery grid create a complete phased calibration.vcf with matching chromosome order, REF, ALT and coordinates. The pilot driver does not select this extra sample for you.")
+        self.code(r"""d=/workspace/private/anon
+mkdir -p "$d"
+grid="$out/grid"
+snipar-admix learn-panel --model "$out/model/model.npz" \
+  --vcf "$grid/phased.vcf" --unrelated "$grid/unrelated.txt" \
+  --map "$grid/map.tsv" --min-membership .60 --min-donors 10 --out "$d/panel"
+cat "$d/panel/diagnostics.json" """)
+        self.para("Holding fitted frequencies fixed, the exporter estimates memberships in 35 EM updates. A minimum of ten donors per component is a software check. Inspect component counts and transfer, vary the threshold and stop if groups cannot be distinguished.")
+        self.h("B   Estimate FLARE parameters once")
+        self.code(r"""export PANEL="$d/panel/reference.vcf.gz" DONORS="$d/panel/reference.tsv"
+export FLARE_JAR=/workspace/resources/flare.jar
+awk 'NR>1 {print $1, ".", $3, $2}' "$grid/map.tsv" > "$d/analysis.map"
+java -Xmx4g -jar "$FLARE_JAR" gt="$d/calibration.vcf" ref="$PANEL" \
+  ref-panel="$DONORS" map="$d/analysis.map" out="$d/cal" gen=8 em=true \
+  probs=true min-maf=0 min-mac=0 nthreads=1 seed=2418
+snipar-admix lai convert --input "$d/cal.anc.vcf.gz" \
+  --phased "$d/calibration.vcf" --out "$d/cal.calls.tsv.gz" """)
+        self.h("C   Freeze the model and compare the same families")
+        self.code(r"""export FLARE_MODEL="$d/cal.model" SOURCES="$(cat "$d/panel/sources.txt")"
+LAI=flare PILOT_MAX_PEOPLE=1000 PILOT_SEED=20261203 BATCH_PEOPLE=64 \
+  bash scripts/workbench_pipeline.sh v9 "$RELEASE" "$MAP_ZIP" "$d/flare-pilot" """)
+        self.para("Check model names, copying matrix, implied tract lengths and mixture before C. The driver disables per-batch EM. Match masks, families, baseline and covariates to the original pilot. Compare transmitted-call conflicts, exclusions and scores by chromosome. Record model, donor and jar hashes. See docs/panel.md for the generic VCF alternative.",size=9.45,lead=13.5)
+        self.end()
+
     def report(self):
         self.start("Reference   /   Interpretation and checks", "Decide what can be reported",
-                   "The result is an association with inherited variation within the informative families. It cannot establish an intrinsic difference between populations or assign a social identity.")
-        self.h("Use a different statistically phased VCF")
-        self.para("Place a phased raw.vcf, independent train.vcf and a headerless unrelated.txt in one input directory. Add the tab-separated files below. Use an empty outcome field for unmeasured parents. In pairs.tsv provide measured IBD0 or leave it blank and add a verified KING type.")
-        self.table(["File", "Required columns in order"], [
-            ["samples.tsv", "id   birth_year   role   pass_qc   y   [age   male]"],
-            ["pairs.tsv", "i.s   j.s   kin   ibd0   [king]"],
-            ["markers.tsv", "chrom   pos   ref   alt"],
-            ["map.tsv", "chrom   pos   cm"]], [151,358],row=21)
-        self.code("""bash scripts/workbench_pipeline.sh run "$INPUT" "$NEW_OUT" """)
+                   "The result is an association with inherited variation within informative families. It cannot establish an intrinsic difference between populations or assign a social identity.")
+        self.h("Describe the design and the available variation")
+        self.para("List the build, map, callable span, donor definitions, validation splits, selected K, baseline, algorithms, versions and masks. Count eligible and excluded families by design. Report residual contrast sums of squares and ranges alongside the coefficient, SE, covariance and interval method. Repeat for alternative discovery panels and phase rates.")
+        self.h("Example language for simulated outcomes")
+        self.note("Chromosome 22 with switch errors and an inferred donor panel", "Among 225 children in 150 simulated families the joint A-for-C slope was 6.55 trait units per full 100 percentage point substitution at fixed B (family SE 0.87, 95% interval 4.83 to 8.28). The nominal interval conditions on the inferred tracts. A full replacement extrapolates beyond typical within-family differences.")
+
         self.h("Stop or repeat when a check fails")
         self.para("<b>Source split or rank failure.</b> Examine near-constant transmissions, the omitted component and residual variation. Align models on common allele frequencies. Report an unidentified axis as unavailable. Avoid treating the "+ref("lai","ancestry-selected v9 LAI release")+" as the sampling frame when studying single-source families.")
         self.para("<b>Unexpected phase or ancestry disagreement.</b> Reconcile IDs, build, REF/ALT, map and copy order. Keep the corrected VCF and its orientation evidence together. Reproject if a file or its checksum changes. Vary the marker grid, confidence and posterior cutoffs on matched families.")
@@ -521,12 +800,36 @@ GRM=/workspace/private/relatedness/relatives.seg SPARSE_THRESH=.05 \
         self.end()
 
 
+    def gnomix(self):
+        self.start("Chromosome 22   /   4 of 6", "Train Gnomix once and reuse it",
+                   "Gnomix predicts ancestry per copy in windows. With the model fixed, a second batch took about five seconds to predict here. Test how the window boundaries affect transmission scores.")
+        self.h("Use separate software and data directories")
+        self.para("Follow docs/gnomix.md for the pinned "+ref("gnomixcode","Gnomix checkout")+", Python 3.11 environment and dependency versions. Use the authors’ academic research terms. Set g to that directory and py to its environment’s Python. Keep SNIPar on PATH. The launcher checks the reference, target and SNP grids before training.")
+        self.code(r"""g="$d/gnomix"
+py="$g/env/bin/python"
+"$py" scripts/run_gnomix.py --gnomix "$g/upstream" --root "$r" --out "$g/labeled"
+snipar-admix learn-panel --model "$r/model/model.npz" \
+  --vcf "$r/discovery.vcf.gz" --map "$r/map.tsv" --out "$g/panel"
+"$py" scripts/run_gnomix.py --gnomix "$g/upstream" --root "$r" \
+  --panel "$g/panel" --out "$g/inferred" """)
+        self.para("Each fit uses an 80/20 split for base classifiers and smoothing, then retrains the base classifiers on both sets. Training mosaics use generations 0, 2, 4, 6, 8, 12, 16 and 20. The logistic classifiers and XGBoost smoother use 375 windows of 27 SNPs, with 47 in the last. No extra probability calibration was applied.")
+        self.h("Convert the switched, labeled example")
+        self.code(r"""q="$g/labeled/switch"
+snipar-admix lai gnomix --prefix "$q/query_results" --manifest "$q/run.json" \
+  --phased "$r/switch/phase/phased.vcf" --out "$q/calls.tsv.gz"
+snipar-admix chromosome audit --out "$r" --condition switch --label gnomix \
+  --calls "$q/calls.tsv.gz" --sources A B C""")
+        self.para("Conversion checks SHA-256 digests of the query and both window files. It checks the .msp intervals and labels against .fb probabilities, then repeats each call across exactly its constituent sites. Replay clean and inferred as in docs/gnomix.md. Use C2 C3 C1 only for the simulated alignment in this run.")
+        self.note("Preserve the parental order", "Gnofix can change which haplotype is first. We disabled that option and reject rephased manifests. An independent Gnofix test would require remapping origin evidence to the new copies or repeating pedigree orientation and ancestry inference on a common order.",True)
+        self.end()
+
+
 class WorkflowSVG:
     """Reuse the release diagram as an accessible vector image in the HTML manual."""
     def __init__(self, path):
         self.y = 0
         self.items = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{M-4} -4 {L+8:.2f} 332"'
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{M-4} -4 {L+8:.2f} 401"'
             ' role="img" aria-labelledby="title explanation" font-family="DejaVu Sans, Arial, sans-serif">',
             '<title id="title">From phased genotypes to within-family admixture estimates</title>',
             '<desc id="explanation">Train common components on unrelated genotypes and orient '
@@ -561,11 +864,13 @@ def main():
         g = Guide(args.out / f"WFAdmix-{suffix}.pdf", single)
         g.cover()
         if not single:
-            for write in (g.quick, g.beagle, g.phase, g.learn, g.three, g.audit, g.models, g.grm,
-                          g.assort, g.cloud, g.pilot, g.full, g.report):
+            for write in (g.quick, g.files, g.phase, g.learn, g.choice, g.models, g.inference, g.grm,
+                          g.bridge, g.native, g.acquire, g.generate, g.external, g.gnomix, g.compare, g.contrast,
+                          g.resources, g.assort, g.trajectory, g.outcomes, g.cloud, g.pilot, g.full,
+                          g.calibrate, g.report):
                 write()
         g.c.save()
 
 
-if __name__=="__main__":
+if __name__ == "__main__":
     main()

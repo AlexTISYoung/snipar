@@ -1,4 +1,4 @@
-"""Stream phased FLARE local ancestry into the WFAdmix marker table."""
+"""Stream phased FLARE or Gnomix local ancestry into the WFAdmix marker table."""
 
 import argparse
 import gzip
@@ -132,13 +132,22 @@ def convert(input_path, out, labels=None, allow_hard=False, phased=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    cmd = parser.add_subparsers(required=True).add_parser("convert")
+    sub = parser.add_subparsers(dest="action", required=True)
+    gnomix = sub.add_parser("gnomix", help="Read unmodified Gnomix windows on an exact grid")
+    gnomix.add_argument("--prefix", required=True, help="Shared path before .msp and .fb")
+    gnomix.add_argument("--phased", required=True, help="Exact oriented GT-only query VCF")
+    gnomix.add_argument("--manifest", required=True, help="Run JSON with phase=false and SHA256 hashes")
+    gnomix.add_argument("--out", required=True)
+    cmd = sub.add_parser("convert", help="Read FLARE ancestry VCFs")
     cmd.add_argument("--input", required=True, help="FLARE .anc.vcf[.gz]")
     cmd.add_argument("--out", required=True, help="Output .tsv[.gz]")
     cmd.add_argument("--labels", help="Comma-separated source names in integer code order")
     cmd.add_argument("--allow-hard", action="store_true", help="Emit NA when ANP fields are absent")
     cmd.add_argument("--phased", help="Check exact marker, allele, sample and GT phase match")
     args = parser.parse_args(argv)
+    if args.action == "gnomix":
+        from .gnomix import convert as from_windows
+        return from_windows(args.prefix, args.phased, args.manifest, args.out)
     convert(args.input, args.out, args.labels.split(",") if args.labels else None,
             args.allow_hard, args.phased)
 

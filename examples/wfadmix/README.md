@@ -2,7 +2,7 @@
 
 Estimate within-family associations with inherited ancestry using observed trios, parent–offspring duos and full siblings. The primary fit does not impute missing parental ancestry. This example uses the [snipar.wfadmix package](../../snipar/wfadmix) and the [snipar-admix command](../../docs/wfadmix.rst).
 
-**All people in the example are synthetic.** The [All of Us CDRv9 workflow](docs/workbench.md) identifies the release, genotype and phenotype inputs, family screens and validation steps to execute inside an authorized Researcher Workbench. The cloud queries and real cohort analysis have not run. The [published MCPS comparison](docs/estimator.md#check-against-published-mcps-results) uses supplementary summaries.
+**Study families and outcomes are simulated.** The chromosome example uses public phased 1000 Genomes donor haplotypes. Only aggregate summaries from that experiment are included. The [All of Us CDRv9 workflow](docs/workbench.md) identifies the release, genotype and phenotype inputs, family screens and validation steps to execute inside an authorized Researcher Workbench. The cloud queries and real cohort analysis have not run. The [published MCPS comparison](docs/estimator.md#check-against-published-mcps-results) uses supplementary summaries.
 
 ## From statistical phase to within-family estimates
 
@@ -20,10 +20,11 @@ snipar-admix learn demo --out runs/learned
 cat runs/learned/audit.json
 ```
 
-* [Statistical phasing and parental origin](docs/phase.md#phase-before-calling-ancestry) starts from a simulation with the original phase removed. After Beagle, pedigree correction and source discovery, the family estimate is 0.984 cm per 10 percentage points against a generating value of 1 cm.
-* [Unknown sources](docs/learned.md) demonstrates choosing K, fitting one model across batches, decoding single-source and mosaic genomes, and checking all stages against truth. The first run selects three components. A second simulation selects four despite three true sources.
-* [All of Us implementation](docs/workbench_pipeline.md) includes a synthetic GRDR rehearsal on 22 autosomes, a bounded Controlled Tier pilot, scale checks and a fixed FLARE comparison.
-* [Sparse GRM](docs/grm.md) models relatives across nuclear families. [Mate choice simulations](docs/simulation.md#joint-assortment-on-ancestry-and-phenotype) combine ancestry and phenotype assortment and examine subsequent enrollment.
+* [Whole-chromosome simulation](docs/chromosome.md) draws separate discovery and founder haplotypes from 1000 Genomes chromosome 22. Follow 150 families through clean and switched inputs, pedigree phasing, unknown-source inference and joint regression.
+* [Compare local ancestry methods](docs/callers.md) on 10,145 sites and the same transmissions. [Gnomix](docs/gnomix.md) and FLARE can use supplied donor labels or an [inferred panel](docs/panel.md). Both preserved the contrasts well in this example. The dense frequency model over-segmented the chromosome. Validate panels and marker spacing before interpreting effects.
+* [Native robust PGS](docs/pgs_bridge.md) accepts integrated family scores for two components with known roles for typed parents. Use the joint [fit](docs/estimator.md) or [sparse GRM](docs/grm.md) for multiple sources or uncertain roles. Slopes, standard errors and intervals describe **100 percentage points** of one ancestry replacing the omitted source.
+* [Joint mate choice](docs/equilibrium.md) follows ancestry and phenotype assortment for 20 generations including study children. The final cohort still has changing ancestry variance and tract lengths. The [one-generation comparison](docs/simulation.md) isolates matching and enrollment.
+* [All of Us v9](docs/workbench_pipeline.md) covers a synthetic 22-autosome rehearsal, private pilot, checks and calibrated FLARE alternative. [Pedigree phase](docs/phase.md) establishes copy order before ancestry inference.
 
 To regenerate the release documents and SVG in this directory, install `reportlab` and `matplotlib` then run `python scripts/build_guide.py --out docs`. The script reads the aggregate results in this checkout.
 
@@ -43,18 +44,18 @@ The demo generates genotypes, a pedigree, reference donors, ancestry and transmi
 
 ## Read the results
 
-The fixture contains 16 families of each design, 88 children in total. Source A replaces B. The outcome is simulated height with a generating slope of 1 cm per 10 percentage points. The numbers below are **cm per 10 points (family-cluster SE)**. Each phenotype appears once in the pooled estimate. Comparison rows overlap.
+The fixture contains 16 families of each design, 88 children in total. Source A replaces B. The generating slope for simulated height is 10 cm. Estimates and family-cluster SEs in parentheses use **cm per 1.0 (100%) substitution of A for B**. Each phenotype appears once in the pooled estimate. Comparison rows overlap.
 
 | Analysis | Families | [Known tracts](results/demo/truth.json) | [FLARE](results/demo/flare.json) |
 |---|---:|---:|---:|
-| Pooled | 48 | 0.946 (0.282) | 0.772 (0.245) |
-| Trios | 16 | 0.869 (0.552) | 0.736 (0.467) |
-| Duos | 16 | 1.272 (1.125) | 0.677 (0.801) |
-| Siblings without parents | 16 | 0.942 (0.295) | 0.837 (0.250) |
-| Any observed parent | 32 | 0.951 (0.485) | 0.720 (0.396) |
-| All sibling differences | 24 | 1.058 (0.287) | 0.920 (0.241) |
+| Pooled | 48 | 9.463 (2.819) | 7.718 (2.455) |
+| Trios | 16 | 8.692 (5.517) | 7.358 (4.667) |
+| Duos | 16 | 12.724 (11.252) | 6.765 (8.008) |
+| Siblings without parents | 16 | 9.418 (2.954) | 8.372 (2.501) |
+| Any observed parent | 32 | 9.507 (4.851) | 7.199 (3.962) |
+| All sibling differences | 24 | 10.576 (2.874) | 9.201 (2.412) |
 
-The pooled FLARE interval is 0.278 to 1.266 cm. The tiny design-specific samples illustrate scaling and uncertainty. No estimate here measures a trait difference in a human population.
+The pooled 95% intervals are 3.791 to 15.134 cm for known tracts and 2.780 to 12.657 cm for FLARE. The tiny design-specific samples illustrate scaling and uncertainty. No estimate here measures a trait difference in a human population.
 
 ## Analysis guide
 
@@ -72,4 +73,4 @@ snipar-admix fit --scores runs/study/scores.tsv --axes A C --baseline B \
   --out runs/study/estimates.json
 ```
 
-Read `diagnostics.json` before interpreting `estimates.json`. The first coefficient compares A with B conditional on C. Multiply slopes and SEs by 0.10 for a 10-point change. Check retained span, conflicts, coverage, counts, residual variation, fit status and sensitivity to confidence cutoffs. Keep individual data and all score or orientation files inside their approved environment.
+Read `diagnostics.json` before interpreting `estimates.json`. The first coefficient compares A with B conditional on C. Slopes, SEs and confidence limits are already expressed per full substitution. Check retained span, conflicts, coverage, counts, residual variation, fit status and sensitivity to confidence cutoffs. Keep individual data and all score or orientation files inside their approved environment.

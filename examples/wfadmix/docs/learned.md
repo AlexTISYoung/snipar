@@ -65,7 +65,7 @@ snipar-admix fit --scores "$d/score/scores.tsv" --axes C1 C2 \
 snipar-admix learn audit --out "$d"
 ```
 
-Only the last command needs simulation truth. The ordinary fit reports units per **full fraction** replacing C3. The validation scales both coefficient and SE by 0.1 for a ten-percentage-point contrast. A family with no ancestry variation has no true transmission information on that axis. Keep single-source individuals in the sample and inspect residual variation, rank and errors in nominally invariant families. Discarding children based on their estimated ancestry can itself select transmissions. Interpret the coefficients using the [estimator assumptions](estimator.md).
+Only the last command needs simulation truth. The ordinary fit and validation report slopes, SEs and confidence limits per **1.0 (100%) substitution** for the omitted source. In the example that source is C3. A family with no ancestry variation has no true transmission information on that axis. Keep single-source individuals in the sample and inspect residual variation, rank and errors in nominally invariant families. Discarding children based on their estimated ancestry can itself select transmissions. Interpret the coefficients using the [estimator assumptions](estimator.md).
 
 ## How the learner works
 
@@ -87,18 +87,18 @@ The outcome has additive effects of +8 and −5 cm per full A and B fraction rep
 
 | Design | Children | A replacing C | B replacing C |
 |---|---:|---:|---:|
-| Generating slopes | — | +0.800 | −0.500 |
-| Pooled using true transmissions | 184 | +1.089 (0.215) | −0.272 (0.233) |
-| Pooled using inferred transmissions | 184 | +0.998 (0.212) | −0.199 (0.226) |
-| Trios | 48 | +0.990 (0.133) | −0.773 (0.185) |
-| Duos | 48 | +1.764 (0.954) | +0.899 (0.772) |
-| Siblings without parents | 88 | +0.649 (0.119) | −0.375 (0.127) |
+| Generating slopes | — | +8.000 | −5.000 |
+| Pooled using true transmissions | 184 | +10.892 (2.147) | −2.720 (2.333) |
+| Pooled using inferred transmissions | 184 | +9.976 (2.121) | −1.990 (2.260) |
+| Trios | 48 | +9.898 (1.332) | −7.727 (1.848) |
+| Duos | 48 | +17.638 (9.539) | +8.991 (7.723) |
+| Siblings without parents | 88 | +6.493 (1.187) | −3.753 (1.274) |
 
-Units are simulated cm per ten percentage points, with family-cluster SEs in parentheses. Duo variation is large even using true transmissions. Each row represents one realization. Differences between rows cannot establish systematic bias.
+Units are simulated cm per 100% substitution, with family-cluster SEs in parentheses. The pooled 95% intervals using inferred transmissions are 5.775 to 14.176 cm for A and −6.465 to 2.485 cm for B, each replacing C. Duo variation is large even using true transmissions. Each row represents one realization. Differences between rows cannot establish systematic bias.
 
 - The [model diagnostics](../results/learned/model.json) favor K = 3 by the one-SE rule. K = 4 had the largest mean validation log likelihood, ahead by only 0.000083 per allele (paired SE 0.000201).
 - Among 96,000 child-marker assignments with an observed parent and 185 true within-chromosome switches, 95,044 were resolved. Resolved origin accuracy was 99.962%. After applying all swaps, 99.622% of those 96,000 slots had the first observed parent's allele in slot one. [Scoring diagnostics](../results/learned/score.json) record 1,135 ancestry conflicts among 95,583 assessable child-to-parent transmissions. Ancestry prediction errors remain after accurate phasing.
 - The local haplotype accuracy was 94.76% with 1.86 percentage points of global fraction RMSE averaged over samples and sources on the equally spaced marker grid. Among 55 single-source people, 54 had every copy correct. None of 249 mosaics was assigned a constant path. The explicit single-source branch had [weight at least 0.9 for 44 people](../results/learned/projection.json).
-- Seed 817 informed the choice of mixture shrinkage and the linked update. The separate [seed 928 selection](../results/learned/seed928_model.json) chose **four** components. The [audit declined a one-to-one comparison](../results/learned/seed928_audit.json). A [fixed K = 3 sensitivity run](../results/learned/seed928_fixed3.json) on those same independent data recovered 94.76% of haplotype labels and pooled slopes of +0.964 and −0.473. That sensitivity uses the true source count. It does not validate an automatic discovery rule.
+- Seed 817 informed the choice of mixture shrinkage and the linked update. The separate [seed 928 selection](../results/learned/seed928_model.json) chose **four** components. The [audit declined a one-to-one comparison](../results/learned/seed928_audit.json). A [fixed K = 3 sensitivity run](../results/learned/seed928_fixed3.json) on those same independent data recovered 94.76% of haplotype labels and pooled slopes of +9.639 (1.848) for A and −4.730 (3.016) for B on the same scale. That sensitivity uses the true source count. It does not validate an automatic discovery rule.
 
 Before interpreting real estimates, examine source stability, alternative phasing, held-out relatives, tract and dosage errors under plausible demographics, the sensitivity of family inclusion and whether LD or reference mismatch creates spurious within-family variation. A discovery panel missing informative source variation may not recover the intended contrasts. The unknown-source and labeled-panel routes should be compared on matched families and a common marker grid.

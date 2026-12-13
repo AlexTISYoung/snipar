@@ -1,4 +1,4 @@
-"""Remove all phase from the 48-family fixture, statistically rephase it, then analyze."""
+"""Optional software integrity check on the synthetic 48-family phasing fixture."""
 import argparse
 import csv
 import hashlib
@@ -116,6 +116,7 @@ def run(root, jar, java):
                     called += 1
                     correct += int(g[2*(true_origins[key]-1)] == statistical[m][i][2*(hap-1)])
     report = dict(beagle_sha256=hashlib.sha256(Path(jar).read_bytes()).hexdigest(),
+                  units="cm per 1.0 (100%) substitution of A for B",
                   k=learned["k"], positive_source="C1" if sign==1 else "C2",
                   dosage_checks=checks, phase=audit["counts"], heterozygotes=total,
                   called=called, correct=correct, accuracy=correct/called,
@@ -123,7 +124,9 @@ def run(root, jar, java):
                            for key,v in learned["candidates"].items()})
     for route in ("statistical", "oriented"):
         fitted = json.loads((root/route/"estimate.json").read_text())
-        report[route] = {key: dict(estimate=v["beta"][0]*sign/10, se=v["se"][0]/10,
+        report[route] = {key: dict(estimate=v["beta"][0]*sign, se=v["se"][0],
+                                   lower=v["lower" if sign == 1 else "upper"][0]*sign,
+                                   upper=v["upper" if sign == 1 else "lower"][0]*sign,
                                    children=v["children"], families=v["families"])
                          if v["status"]=="ok" else v for key,v in fitted["models"].items()}
     (root/"report.json").write_text(json.dumps(report, indent=2, allow_nan=False)+"\n")

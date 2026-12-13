@@ -1,28 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="39 -4 517.28 332" role="img" aria-labelledby="title explanation" font-family="DejaVu Sans, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="39 -4 517.28 401" role="img" aria-labelledby="title explanation" font-family="DejaVu Sans, Arial, sans-serif">
 <title id="title">From phased genotypes to within-family admixture estimates</title>
 <desc id="explanation">Train common components on unrelated genotypes and orient child copies using relatives. Infer ancestry along the corrected haplotypes, then fit transmission contrasts jointly across family designs.</desc>
-<rect x="43.00" y="0" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
-<text x="297.64" y="20" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">Statistically phased VCFs  •  unknown ancestry</text>
-<text x="297.64" y="37" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Autosomal genotypes, genetic map, family links, phenotype and covariates</text>
-<path d="M166.57,52 V67 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<path d="M428.71,52 V67 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<rect x="43.00" y="68" width="247.14" height="52" rx="5" fill="#E9F1FA"/>
-<text x="166.57" y="88" font-size="10.5" fill="#2E5D92" font-weight="700" text-anchor="middle">1   Learn shared sources</text>
-<text x="166.57" y="105" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Compare source counts K in unrelated people</text>
-<rect x="305.14" y="68" width="247.14" height="52" rx="5" fill="#E2F3EF"/>
-<text x="428.71" y="88" font-size="10.5" fill="#006D69" font-weight="700" text-anchor="middle">2   Phase by pedigree</text>
-<text x="428.71" y="105" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Infer which copy came from each typed parent</text>
-<path d="M166.57,120 V135 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<path d="M428.71,120 V135 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<rect x="43.00" y="136" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
-<text x="297.64" y="156" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">3   Infer local ancestry on the oriented haplotypes</text>
-<text x="297.64" y="173" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Allow one source across both copies or a mosaic  ·  retain origin probabilities</text>
-<path d="M297.64,188 V203 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<rect x="43.00" y="204" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
-<text x="297.64" y="224" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">4   Build one contrast per eligible child and source axis</text>
-<text x="297.64" y="241" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Trio deviation  ·  observed-parent transmission  ·  full-sibling difference</text>
-<path d="M297.64,256 V271 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
-<rect x="43.00" y="272" width="509.28" height="52" rx="5" fill="#15364C"/>
-<text x="297.64" y="292" font-size="10.5" fill="#FFFFFF" font-weight="700" text-anchor="middle">5   Estimate within-family associations and intervals</text>
-<text x="297.64" y="309" font-size="8.7" fill="#FFFFFF" font-weight="400" text-anchor="middle">Fit K − 1 substitutions jointly  ·  cluster by family or include SNIPar’s sparse GRM</text>
+<rect x="43.00" y="0" width="172.00" height="22" rx="3" fill="#15364C"/>
+<text x="129.00" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">INPUT FILES</text>
+<rect x="216.00" y="0" width="160.00" height="22" rx="3" fill="#15364C"/>
+<text x="296.00" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">SOFTWARE / STEP</text>
+<rect x="377.00" y="0" width="174.28" height="22" rx="3" fill="#15364C"/>
+<text x="464.14" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">OUTPUT FILES</text>
+<rect x="43.00" y="26" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="39" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">Phased raw.vcf + map.tsv</text>
+<text x="129.00" y="50" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">samples, pairs, markers (.tsv)</text>
+<rect x="216.00" y="26" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="39" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">01   Screen families</text>
+<text x="296.00" y="50" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">workbench pipeline</text>
+<rect x="377.00" y="26" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="39" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">families.tsv, qc/map.tsv</text>
+<text x="464.14" y="50" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">qc/phased.vcf</text>
+<path d="M296.00,59 V67 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="68" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="81" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">train.vcf + unrelated.txt</text>
+<text x="129.00" y="92" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">map.tsv + markers.tsv</text>
+<rect x="216.00" y="68" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="81" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">02   Select sources</text>
+<text x="296.00" y="92" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">workbench + learn fit</text>
+<rect x="377.00" y="68" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="81" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">grid/phased.vcf</text>
+<text x="464.14" y="92" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">model/model.npz</text>
+<path d="M296.00,101 V109 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="110" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="123" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">model.npz, grid/phased.vcf</text>
+<text x="129.00" y="134" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">grid/map.tsv, unrelated.txt</text>
+<rect x="216.00" y="110" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="123" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">03   Group donors</text>
+<text x="296.00" y="134" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">learn-panel</text>
+<rect x="377.00" y="110" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="123" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">reference.vcf.gz</text>
+<text x="464.14" y="134" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">reference.tsv, sources.txt</text>
+<path d="M296.00,143 V151 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="152" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="165" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">qc/phased.vcf, families.tsv</text>
+<text x="129.00" y="176" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">qc/map.tsv</text>
+<rect x="216.00" y="152" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="165" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">04   Orient child copies</text>
+<text x="296.00" y="176" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">phase</text>
+<rect x="377.00" y="152" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="165" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">phase/phased.vcf</text>
+<text x="464.14" y="176" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">orientation.tsv, phase.json</text>
+<path d="M296.00,185 V193 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="194" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="207" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">phase/phased.vcf, map</text>
+<text x="129.00" y="218" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">donors + model or model.npz</text>
+<rect x="216.00" y="194" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="207" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">05   Call ancestry</text>
+<text x="296.00" y="218" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">FLARE, Gnomix or learn</text>
+<rect x="377.00" y="194" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="207" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">flare.anc.vcf.gz, .msp + .fb</text>
+<text x="464.14" y="218" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">or calls.tsv.gz directly</text>
+<path d="M296.00,227 V235 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="236" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="249" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">FLARE VCF or .msp + .fb</text>
+<text x="129.00" y="260" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">phase/phased.vcf, run manifest</text>
+<rect x="216.00" y="236" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="249" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">06   Check copy order</text>
+<text x="296.00" y="260" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">lai convert or lai gnomix</text>
+<rect x="377.00" y="236" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="249" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">calls.tsv.gz</text>
+<text x="464.14" y="260" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">one row per sample and site</text>
+<path d="M296.00,269 V277 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="278" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="291" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">calls.tsv.gz, phase/</text>
+<text x="129.00" y="302" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">families.tsv, qc/map.tsv</text>
+<rect x="216.00" y="278" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="291" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">07   Integrate + merge</text>
+<text x="296.00" y="302" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">score + workbench pipeline join</text>
+<rect x="377.00" y="278" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="291" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">scores.tsv</text>
+<text x="464.14" y="302" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">diagnostics.json</text>
+<path d="M296.00,311 V319 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="320" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="333" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">scores.tsv, covariate columns</text>
+<text x="129.00" y="344" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">optional relatives.seg</text>
+<rect x="216.00" y="320" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
+<text x="296.00" y="333" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">08   Estimate K − 1 effects</text>
+<text x="296.00" y="344" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">fit or grm</text>
+<rect x="377.00" y="320" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="333" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">estimates.json</text>
+<text x="464.14" y="344" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">or grm.json</text>
+<rect x="43.00" y="362" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
+<text x="129.00" y="375" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">Two sources + known roles</text>
+<text x="129.00" y="386" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">scores.tsv</text>
+<rect x="216.00" y="362" width="160.00" height="33" rx="3" fill="#E9F1FA"/>
+<text x="296.00" y="375" font-size="8.25" fill="#2E5D92" font-weight="700" text-anchor="middle">Alt.   Native score fit</text>
+<text x="296.00" y="386" font-size="8.25" fill="#2E5D92" font-weight="400" text-anchor="middle">pgs-export + pgs.py --robust</text>
+<rect x="377.00" y="362" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
+<text x="464.14" y="375" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">scores.pgs.txt, phenotype.txt</text>
+<text x="464.14" y="386" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">native.effects.txt</text>
 </svg>

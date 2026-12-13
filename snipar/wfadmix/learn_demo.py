@@ -211,15 +211,15 @@ def audit(out):
         mosaic_accuracy=float(correct[:, ~single].mean()) if (~single).any() else None)
     recovered = fit_file(out / "score/scores.tsv", source_names[:2], source_names[2])
     oracle = fit_file(out / "truth/scores.tsv", ["A", "B"], "C")
-    result.update(units="cm per 10 percentage points replacing C", axes=["A", "B"],
-                  generating=(.1 * EFFECTS[:2]).tolist())
+    result.update(units="cm per 1.0 (100%) substitution for C", axes=["A", "B"],
+                  generating=EFFECTS[:2].tolist())
     for label, fits in [("learned", recovered), ("oracle", oracle)]:
         result[label] = {}
         for design, model in fits["models"].items():
             stats = {k: model[k] for k in ("status", "families", "children") if k in model}
             for key in ("beta", "se", "lower", "upper"):
                 if key in model:
-                    stats[key] = (.1 * np.array(model[key])).tolist()
+                    stats[key] = model[key]
             result[label][design] = stats
     _save_json(out / "audit.json", result)
     return result

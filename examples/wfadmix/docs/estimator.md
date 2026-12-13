@@ -1,6 +1,8 @@
 # What the transmission slope measures
 
-The target is the linear association of a **quantitative child phenotype** with random variation in inherited ancestry, given the parental genomes. In a two-source model, adding 0.10 to the child's fraction from A removes 0.10 from B. Report 0.10 times the fitted slope and SE for that replacement. With more sources, fit all K−1 fractions simultaneously. In `--axes A C --baseline B`, the first coefficient is A replacing B at fixed C, and the second is C replacing B at fixed A. A PC unit is defined by the supplied projection. There is no common natural unit across panels.
+For two components the [native PGS exporter](pgs_bridge.md) can supply the existing robust direct-effect estimator. For a multi-source benchmark, see the [matched chromosome comparison](callers.md).
+
+The target is the linear association of a **quantitative child phenotype** with random variation in inherited ancestry, given the parental genomes. Ancestry is a fraction from 0 to 1. Report slopes, SEs and confidence limits per **1.0 (100%) substitution** of the selected source for the baseline. This unit describes a linear slope. Actual within-family changes are usually much smaller, and a full substitution can lie outside the observed range. With more sources, fit all K−1 fractions simultaneously. In `--axes A C --baseline B`, the first coefficient is A replacing B at fixed C, and the second is C replacing B at fixed A. A PC unit is defined by the supplied projection. There is no common natural unit across panels.
 
 The model adapts the observed transmissions in [Guan et al., Table 1 and Methods](https://doi.org/10.1038/s41588-025-02118-0). It works on integrated ancestry fractions or scores. The standard family fit pools transmissions by regression. The optional [sparse GRM fit](grm.md) estimates covariance across related families using the SNIPar mixed-model solver. [The implementation](../../../snipar/wfadmix/estimate.py) returns stratum-specific estimates and a pooled least-squares projection.
 
@@ -47,10 +49,10 @@ Call `exact.compare(families, n_sources)` to fit child-minus-midparent and sibli
 
 [Wang et al.](https://doi.org/10.1038/s41586-026-11039-9) used genome-wide ADMIXTURE fractions, with reference-based component assignment, and analyzed 39,714 relatives from 17,627 families. Supplementary Note 1 fits child and parental or sibship-mean fractions, accounting for shared family and genetic covariance. The continuous outcomes were adjusted and standardized. These models and ancestry inputs differ from this observed-transmission implementation. The published comparison uses IAM replacing EUR with AFR and EAS held fixed.
 
-| Outcome | Population SD per 10 points (SE) | Within-family SD per 10 points (SE) |
+| Outcome | Population SD per 100% substitution (SE) | Within-family SD per 100% substitution (SE) |
 |---|---:|---:|
-| Height | −0.1984 (0.0027) | −0.1514 (0.0264) |
-| Education, four levels | −0.2028 (0.0028) | −0.0121 (0.0259) |
-| Education, 14 levels | −0.2208 (0.0028) | 0.0016 (0.0239) |
+| Height | −1.9841 (0.0268) | −1.5140 (0.2644) |
+| Education, four levels | −2.0282 (0.0277) | −0.1208 (0.2594) |
+| Education, 14 levels | −2.2080 (0.0278) | 0.0162 (0.2395) |
 
 The [audit output](../results/mcps.json) reads Supplementary Tables 3–4 and records the file digest. The separate pair approximation in Supplementary Note 2 gives SE = √[(1−ρ)/(N σ²)] = 0.2268 for N = 29,796, ρ = 0.41 and segregation variance 0.000385. A two-sided 5% test at β = 0.5 has power 0.5967 using noncentrality (β/SE)². Adjusting for a second fraction correlated at −0.51 gives SE 0.2637, close to the table's 0.2644. These are checks on the summaries, not a refit of individual MCPS data.

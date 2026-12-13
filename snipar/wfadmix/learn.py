@@ -245,10 +245,10 @@ def _settings(generations, single_prior, shrink, batch):
         raise ValueError("Need generations and batch > 0, prior in (0,1), shrinkage in [0,1]")
 
 
-def _infer(gt, f, renew, single_prior, shrink):
+def _infer(gt, f, renew, single_prior, shrink, evidence=None):
     q = _project_q(gt.sum(axis=2, dtype=np.uint8), f)
     # Give minority tracts a chance under the mosaic arm, even near a corner.
-    p, w = _decode(gt, f, (1 - shrink) * q + shrink / f.shape[1], renew, single_prior)
+    p, w = _decode(gt, f, (1 - shrink) * q + shrink / f.shape[1], renew, single_prior, evidence)
     return p, w, q
 
 
@@ -296,26 +296,37 @@ def _subset(training, grid, allow_subset):
     return index
 
 
-def _decode(gt, f, q, renew, single_prior):
+def _decode(gt, f, q, renew, single_prior, evidence=None):
     """Posterior for phased copies, conditional on plug-in individual mixtures.
 
     With single_prior probability a sample draws one source for both copies
     throughout the genome. The other arm is a chromosome-reset haploid HMM.
     """
     m, n, _ = gt.shape
+    # Optional composite likelihood powers for the chromosome LD experiment.
+    # These multiply log evidence in BOTH arms, without modifying transitions.
+    alt, ref = f, 1-f
+    log_alt, log_ref = np.log(f), np.log1p(-f)
+    if evidence is not None:
+        u = np.asarray(evidence, dtype=float)
+        if u.shape != (m,) or not np.all((u > 0) & (u <= 1)):
+            raise ValueError("Expected one finite evidence weight in (0, 1] per marker")
+        log_alt *= u[:, None]
+        log_ref *= u[:, None]
+        alt, ref = np.exp(log_alt), np.exp(log_ref)
     h = gt.reshape(m, 2*n)
     prior = q.repeat(2, axis=0)
     a = np.empty((m, 2*n, f.shape[1]), dtype=np.float32)
     alpha, ll = prior, np.zeros(2*n)
     for j in range(m):
         pred = alpha * (1-renew[j]) + prior * renew[j]
-        val = pred * np.where(h[j, :, None], f[j], 1-f[j])
+        val = pred * np.where(h[j, :, None], alt[j], ref[j])
         scale = val.sum(axis=1)
         ll += np.log(scale)
         alpha = val / scale[:, None]
         a[j] = alpha
     x = gt.sum(axis=2, dtype=np.uint8)
-    pure_ll = x.T @ np.log(f) + (2-x).T @ np.log1p(-f)
+    pure_ll = x.T @ log_alt + (2-x).T @ log_ref
     log_joint = np.column_stack([ll.reshape(n, 2).sum(axis=1) + np.log1p(-single_prior),
                                  pure_ll + np.log(single_prior / f.shape[1])])
     weights = np.exp(log_joint - logsumexp(log_joint, axis=1, keepdims=True))
@@ -324,13 +335,13 @@ def _decode(gt, f, q, renew, single_prior):
     for j in range(m - 1, -1, -1):
         prob = _unit_rows(a[j] * beta)
         a[j] = w[:, :1] * prob + w[:, 1:]
-        v = np.where(h[j, :, None], f[j], 1-f[j]) * beta
+        v = np.where(h[j, :, None], alt[j], ref[j]) * beta
         beta = _unit_rows((1-renew[j]) * v + renew[j] * (prior * v).sum(axis=1, keepdims=True))
     return a, weights
 
 
 def project(model, vcf, map_path, out, allow_subset=False, generations=10.,
-            single_prior=.2, shrink=.25, batch=64):
+            single_prior=.2, shrink=.25, batch=64, evidence=None):
     _settings(generations, single_prior, shrink, batch)
     out = Path(out)
     outputs = [out, Path(str(out) + ".samples.tsv"), Path(str(out) + ".json")]
@@ -358,7 +369,7 @@ def project(model, vcf, map_path, out, allow_subset=False, generations=10.,
         for i in range(0, n, batch):
             b = slice(i, min(n, i + batch))
             subset = g[:, b]
-            post, weights[b], mixtures[b] = _infer(subset, f, renew, single_prior, shrink)
+            post, weights[b], mixtures[b] = _infer(subset, f, renew, single_prior, shrink, evidence)
             calls[:, b] = post.argmax(axis=2).reshape(subset.shape)
             conf[:, b] = post.max(axis=2).reshape(subset.shape)
             del post
@@ -381,6 +392,9 @@ def project(model, vcf, map_path, out, allow_subset=False, generations=10.,
                     samples=n, markers=m, chromosomes=detail, generations=generations,
                     single_prior=single_prior, shrink=shrink, single_weight_ge_0_9=int((weights[:, 0] <= .1).sum()),
                     allow_subset=allow_subset, sources=labels)
+        if evidence is not None:
+            import hashlib
+            info["evidence_sha256"] = hashlib.sha256(np.asarray(evidence, dtype="<f8").tobytes()).hexdigest()
         _save_json(str(out) + ".json", info)
         return info
 

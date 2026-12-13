@@ -1,5 +1,7 @@
 # From statistical phase to within-family estimates on All of Us
 
+See the [anonymous donor and FLARE calibration workflow](panel.md) for the independent calibration inputs, fixed model and private pilot commands. The dense [chromosome experiment](callers.md) demonstrates why ancestry validation matters before using model-based scores.
+
 The [Bash driver](../scripts/workbench_pipeline.sh) has three entry points. Use `demo` for a local check with known transmissions, `v9` for a mounted Controlled Tier release and `run` for an independent prepared dataset. Only synthetic inputs were tested here. A successful software check does not establish the accuracy of an ancestry model in a cohort.
 
 ## 1. Install and check the statistical pipeline
@@ -16,7 +18,7 @@ cat runs/demo/validation.json
 cat runs/demo/estimates.json
 ```
 
-The generator makes 136 people in 48 families, 60 unrelated discovery genomes and 200 SNPs across two chromosomes. The driver withholds donor names, ancestry calls and true transmissions. It swaps the two copies of the first child in each family beyond 50 Mb on each chromosome, then fits a common source model and analyzes three family batches. The synthetic outcome has an effect of +1 cm per 10 percentage points of A replacing B. It has a shared family intercept and independent residual noise.
+The generator makes 136 people in 48 families, 60 unrelated discovery genomes and 200 SNPs across two chromosomes. The driver withholds donor names, ancestry calls and true transmissions. It swaps the two copies of the first child in each family beyond 50 Mb on each chromosome, then fits a common source model and analyzes three family batches. The synthetic outcome has an effect of +10 cm per 100% substitution of A for B. It has a shared family intercept and independent residual noise.
 
 | Check | Result for the default seeds |
 |---|---|
@@ -24,7 +26,7 @@ The generator makes 136 people in 48 families, 60 unrelated discovery genomes an
 | Known child markers with a typed parent | 8,000, including 3,200 exchanged input copies |
 | [Called and correct](../results/workbench_pipeline/validation.json) | 7,492 called, 7,489 correct, 93.65% coverage and 99.96% correct among calls |
 | Genotype dosage preserved | 27,200 of 27,200 sample-marker checks |
-| [Pooled analysis](../results/workbench_pipeline/estimates.json) | 87 of 88 children, 47 families. C1 replacing C2 gave +0.931 cm per 10 points, SE 0.290, 95% interval 0.347 to 1.515 |
+| [Pooled analysis](../results/workbench_pipeline/estimates.json) | 87 of 88 children, 47 families. C1 replacing C2 gave +9.308 cm per 100% substitution, SE 2.902, 95% interval 3.467 to 15.150 |
 
 C1 corresponds to A in this seed. Component order can change between independent training runs. Compare fitted allele frequencies to align components before comparing signs. Use the [three-source worked example](learned.md) for a mixed discovery panel, single-source families and a separate truth audit of tract inference. See [simulations](simulation.md) for joint assortment on ancestry and phenotype.
 
@@ -92,7 +94,7 @@ The pilot limits genotyped candidate **people** before outcomes are examined, in
 5. **QC whole families in batches.** Hash order keeps family members together. A missing GT drops a site only in that analysis batch. `MIN_GRID=.90` requires the retained count, bp span and cM span each to cover that fraction of the training grid on every chromosome. Inspect `batches/*/qc/{qc.json,mendel.tsv,span.json}` for errors, gaps and losses. A child's incompatible fraction above `MAX_ERROR=.005` stops the run. Fix sample swaps or map problems before loosening a threshold. Require comparable coverage across families and repeat using a stricter common mask as a sensitivity check.
 6. **Correct phase before decoding.** `phase` uses Mendelian anchors and linked-marker posterior probabilities for each typed parent. The driver passes `MIN_ORIGIN=.9` and `SWITCH_RATE=.05` per Morgan. A compatible SNIPar [joint posterior pattern](joint.md) can be supplied in `JOINT`. Inspect `phase/orientation.tsv` and `phase/phase.json` for switches, unresolved positions, anchors and dosage conservation. Sibling-only families use diploid contrasts. See [phase validation](phase.md).
 7. **Project all individuals.** `learn project --allow-subset` takes a strictly ordered subset of the original grid, retaining exact bp, REF, ALT and cM. It uses the corrected `phase/phased.vcf` and one global model across all chromosomes and batches. Fit and projection share `GENERATIONS=10`, `SINGLE_PRIOR=.2` and `SHRINK=.25`. Inspect `calls.tsv.gz.json` and `calls.tsv.gz.samples.tsv`. Keep people with support for a single source. Never select families by an offspring admixture cutoff. Current precomputed v9 ancestry calls have restricted coverage and can be out of phase with corrected genotypes.
-8. **Score then fit once.** `score --phase-dir` reuses the original orientation uncertainty. Defaults use bp weights, `MIN_CONFIDENCE=0` and `MIN_COVERAGE=.95`. Compare `WEIGHTING=cm` and positive confidence thresholds. The join checks source labels, model digest and settings for learned calls, complete disjoint offspring, pedigrees, outcomes, score columns and dosage counts. Read `diagnostics.json`, then `estimates.json` → `models` → `pooled`. Inspect residual variation, coverage, exclusions and rank before interpreting any coefficient. The final component is the default baseline. Set `BASELINE=C1` to change it. Multiply each coefficient and SE by 0.1 for a 10 percentage point substitution holding other represented components fixed. A `COMPLETE` marker indicates execution, including potentially unidentifiable model rows. Review their individual statuses.
+8. **Score then fit once.** `score --phase-dir` reuses the original orientation uncertainty. Defaults use bp weights, `MIN_CONFIDENCE=0` and `MIN_COVERAGE=.95`. Compare `WEIGHTING=cm` and positive confidence thresholds. The join checks source labels, model digest and settings for learned calls, complete disjoint offspring, pedigrees, outcomes, score columns and dosage counts. Read `diagnostics.json`, then `estimates.json` → `models` → `pooled`. Inspect residual variation, coverage, exclusions and rank before interpreting any coefficient. The final component is the default baseline. Set `BASELINE=C1` to change it. Each coefficient, SE and confidence interval uses a 1.0 (100%) substitution for the baseline, holding other represented components fixed. A `COMPLETE` marker indicates execution, including potentially unidentifiable model rows. Review their individual statuses.
 
 ## 5. Scale only after the pilot
 

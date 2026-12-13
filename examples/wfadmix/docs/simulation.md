@@ -1,5 +1,7 @@
 # What changes a within-family estimate?
 
+The [forward experiment](equilibrium.md) follows joint mate choice across 20 generations including the final children. The matching exercises below describe single-generation sensitivity analyses.
+
 Across 800 repetitions of 2,000 candidate families, the pooled ancestry slope averaged **2.006** for a true transmission target of 2. The empirical SD was 0.355, mean cluster SE 0.365 and 95% interval coverage 96.1%. The marginal association before enrollment averaged 3.883. These are synthetic outcome units per full A-for-B replacement. They describe the specified model only.
 
 ## Results

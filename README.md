@@ -26,8 +26,8 @@ parents. With statistically phased VCFs, the [worked pipeline](examples/wfadmix/
 learns ancestry components, orients parental transmissions and infers local
 ancestry. Use SNIPar’s sparse GRM when relatives span families.
 The [release note](examples/wfadmix/docs/WFAdmix-release-note.pdf) and
-[illustrated guide](examples/wfadmix/docs/WFAdmix-guide.pdf) include synthetic
-checks and an All of Us v9 protocol.
+[illustrated guide](examples/wfadmix/docs/WFAdmix-guide.pdf) compare FLARE, Gnomix and RFMix on simulated families
+from public chromosome 22 haplotypes and include an All of Us v9 protocol.
 
 ## Run a family analysis
 
