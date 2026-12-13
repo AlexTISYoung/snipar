@@ -1,5 +1,7 @@
 # From statistical phase to within-family estimates on All of Us
 
+The v9 driver also reports the [All of Us ancestry composition of unique first-degree relatives](ancestry_composition.md) in the KING sample and the retained family roster. These private counts describe the sample and play no role in training or estimating effects.
+
 See the [anonymous donor and FLARE calibration workflow](panel.md) for the independent calibration inputs, fixed model and private pilot commands. The dense [chromosome experiment](callers.md) demonstrates why ancestry validation matters before using model-based scores.
 
 The [Bash driver](../scripts/workbench_pipeline.sh) has three entry points. Use `demo` for a local check with known transmissions, `v9` for a mounted Controlled Tier release and `run` for an independent prepared dataset. Only synthetic inputs were tested here. A successful software check does not establish the accuracy of an ancestry model in a cohort.

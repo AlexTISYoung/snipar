@@ -57,6 +57,23 @@ esac
 stage=plan
 "$admix" workbench pipeline plan --input "$input" --out "$out" --method "$method" \
     --people "${BATCH_PEOPLE:-64}" ${dot[@]+"${dot[@]}"}
+if [[ "$mode" == v9 ]]; then
+    stage="first-degree ancestry composition"
+    ancestry="$release/wgs/short_read/snpindel/aux/ancestry/ancestry_preds.tsv"
+    has_label=$("$py" -c 'import csv,sys
+with open(sys.argv[1]) as f:
+    print(int("ancestry_pred_other" in next(csv.reader(f, delimiter="\t"))))' "$ancestry")
+    if [[ "$has_label" == 1 ]]; then
+        report=("$py" "$scripts/ancestry_composition.py" --ancestry "$ancestry"
+                --pairs "$out/king/relationships.kin0")
+        "${report[@]}" --out "$out/first_degree.json"
+        "${report[@]}" --families "$out/roster/families.tsv" --out "$out/retained_first_degree.json"
+    else
+        echo "Ancestry composition unavailable. ancestry_preds.tsv lacks ancestry_pred_other." \
+            > "$out/ancestry_composition_unavailable.txt"
+        cat "$out/ancestry_composition_unavailable.txt" >&2
+    fi
+fi
 grid="$out/grid"
 stage=training
 if [[ "$method" == learn ]]; then

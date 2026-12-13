@@ -734,23 +734,25 @@ test -s "$MAP_ZIP" """)
                    "Keep the run directory private. Check which families contribute, what the ancestry labels mean and how much inherited variation remains. A completed job alone cannot answer those questions.")
         self.h("4   Verify relationships and marker support")
         self.para("The driver intersects phased WGS with the GRCh38 array scaffold, thinning to at least 50 kb spacing. Inspect FILTER and genotype quality. The v9 default accepts PASS and dot. Set ALLOW_DOT=0 for PASS only. Check long-range LD, per-chromosome gaps and imputed genotype concordance.")
-        self.para("PLINK keeps markers with MAF ≥ 0.05 and missingness ≤ 0.01 for KING. Check king/relationships.kin_qc.json and roster/pedigree.json. Require kinship in [0.177, 0.354) and consistent parent–child or full-sibling evidence. Use a 15–60 year age gap for parent direction. Biological role stays unknown. Review excluded complex families.")
+        self.para("PLINK keeps markers with MAF ≥ 0.05 and missingness ≤ 0.01 for KING. Check king/relationships.kin_qc.json and roster/pedigree.json. Require kinship in [0.177, 0.354) and consistent parent–child or full-sibling evidence. Use a 15–60 year age gap for parent direction. Biological role stays unknown. Review exclusions.")
         self.h("5   Inspect each handoff")
         self.table(["Private record", "Checks before interpreting the next stage"],[
+            ["first_degree.json", "Unique people by All of Us group across KING PO / FS pairs"],
+            ["retained_first_degree.json", "Same summary for genotyped relatives in the family roster"],
             ["grid/span.json", "All autosomes, adequate SNP density and map span"],
             ["model/diagnostics.json", "K, restarts, source profiles and held-out fit"],
             ["batches/*/qc/", "≥90% of count, bp and cM span per chromosome"],
             ["batches/*/phase/", "Dosage, unresolved origin and anchor disagreements"],
             ["diagnostics.json", "Same model and settings, masks and exclusions"],
-            ["estimates.json", "Pooled and design-specific status, rank and uncertainty"]], [166,343], row=22, size=9.0)
-        self.para("A child incompatibility rate above 0.5% stops the run. Investigate IDs and alleles first. Mask a parent before pedigree phasing and check predictions after revealing it. Compare accuracy and coverage across components, chromosomes and confidence cutoffs.")
+            ["estimates.json", "Pooled and design-specific status, rank and uncertainty"]], [166,343], row=20, size=9.0)
+        self.para("A child incompatibility rate above 0.5% stops the run. Inspect IDs and alleles. Mask parents and test origin predictions. For unique people, check ancestry_pred_other and missing labels as in docs/ancestry_composition.md.")
         self.h("6   Expand in a fresh directory after validation")
         self.code(r"""unset PILOT_MAX_PEOPLE PILOT_SEED
 GRM=/workspace/private/relatedness/relatives.seg SPARSE_THRESH=.05 \
   TRAIN_PEOPLE=192 K_GRID="1 2 3 4" BATCH_PEOPLE=64 DECODE_PEOPLE=16 \
   bash scripts/workbench_pipeline.sh v9 "$RELEASE" "$MAP_ZIP" \
     /workspace/private/height-admix-v9""")
-        self.para("Use an independently checked relationship table as on page 9. The release kinship screen is incomplete for this purpose. Supplying GRM allows weaker edges across nuclear families. Compare grm.json and estimates.json within the same run. Omit GRM for stricter screening. Assess file descriptor limits, peak memory and temporary disk usage before increasing scale.")
+        self.para("Supply the checked relationship table on page 9. The release kinship screen is incomplete. GRM permits weaker edges across families. Compare grm.json with estimates.json. Check file descriptor limits, peak memory and private disk.")
         self.end()
 
     def calibrate(self):
