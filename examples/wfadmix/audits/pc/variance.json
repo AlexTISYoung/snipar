@@ -1,0 +1,125 @@
+{
+  "markers": 10145,
+  "training": 192,
+  "heldout_diploid": 300,
+  "variance_pc1": 0.13213810988851735,
+  "variance_pc2": 0.05932487263065746,
+  "raw_gap": 0.7935729480341351,
+  "reference_sd": 0.4821331416791782,
+  "reference_means": [
+    0.6666666666666665,
+    -0.2190498347425549,
+    -0.4476168319241121
+  ],
+  "heldout_means": [
+    0.6408008506233946,
+    -0.21800589541433946,
+    -0.4316210685033115
+  ],
+  "genetic_source_means": [
+    -4.36282954208167e-16,
+    1.0495077029659683e-16,
+    2.757126124630638e-16
+  ],
+  "subgroups": {
+    "AFR": {
+      "pc_variance": 0.0003377613335039608,
+      "expected_pc_share": 0.0,
+      "within_source_share": 1.0000000000000013,
+      "global_r2": 0.0,
+      "afr_corr": null,
+      "genetic_corr": 0.5849137388875159,
+      "pcsd": 0.05218021064432004,
+      "afr_variance": 0.0,
+      "information_share": 0.019809735861316992
+    },
+    "EUR": {
+      "pc_variance": 0.000261094460743319,
+      "expected_pc_share": 0.0,
+      "within_source_share": 1.000000000000017,
+      "global_r2": 0.0,
+      "afr_corr": null,
+      "genetic_corr": 0.6591443236012405,
+      "pcsd": 0.03276132003616818,
+      "afr_variance": 0.0,
+      "information_share": 0.015313216135551215
+    },
+    "EAS": {
+      "pc_variance": 0.00015465285348823264,
+      "expected_pc_share": 0.0,
+      "within_source_share": 1.0000000000000282,
+      "global_r2": 0.0,
+      "afr_corr": null,
+      "genetic_corr": 0.6254610193436057,
+      "pcsd": 0.028092568758125935,
+      "afr_variance": 0.0,
+      "information_share": 0.009070405265216418
+    },
+    "EUR_EAS": {
+      "pc_variance": 0.000589960889202552,
+      "expected_pc_share": 0.6498598138551788,
+      "within_source_share": 0.3494488507744145,
+      "global_r2": 0.6323326170045892,
+      "afr_corr": null,
+      "genetic_corr": 0.41147897212443224,
+      "pcsd": 0.05896048725824316,
+      "afr_variance": 0.0,
+      "information_share": 0.03460126492979163
+    },
+    "AFR_EUR": {
+      "pc_variance": 0.006214295366524127,
+      "expected_pc_share": 0.9497959546209598,
+      "within_source_share": 0.050506704081463516,
+      "global_r2": 0.9350681601977026,
+      "afr_corr": 0.9669892244475653,
+      "genetic_corr": 0.18917918941318326,
+      "pcsd": 0.20641425505506578,
+      "afr_variance": 0.007659375283536954,
+      "information_share": 0.36446904237961103
+    },
+    "AFR_EAS": {
+      "pc_variance": 0.009492504512977394,
+      "expected_pc_share": 0.9718071271518811,
+      "within_source_share": 0.028017728250150427,
+      "global_r2": 0.9589724760723042,
+      "afr_corr": 0.9792714006200218,
+      "genetic_corr": 0.1945815382785562,
+      "pcsd": 0.2558818593027506,
+      "afr_variance": 0.007635901167782907,
+      "information_share": 0.5567363354285092
+    },
+    "all": {
+      "pc_variance": 0.0028417115694066076,
+      "expected_pc_share": 0.9096975323369986,
+      "within_source_share": 0.09029134695048353,
+      "global_r2": 0.8965777119999648,
+      "afr_corr": 0.9293869621277321,
+      "genetic_corr": 0.22967733032264573,
+      "pcsd": 0.39213481138141787,
+      "afr_variance": 0.0025492127418866436
+    },
+    "no_afr_segregation": {
+      "pc_variance": 0.00033586738423452923,
+      "expected_pc_share": 0.2853744451197527,
+      "within_source_share": 0.7143219671778867,
+      "global_r2": 0.27767768657413777,
+      "afr_corr": null,
+      "genetic_corr": 0.5357104605539589,
+      "pcsd": 0.4274392034431108,
+      "afr_variance": 0.0
+    }
+  },
+  "seed": 29031,
+  "pool_per_group": 100000,
+  "families_per_group": 2000,
+  "replicates": 1000,
+  "ancestry_beta": 0.6,
+  "additive_multiplier": 1.9575481619427995,
+  "centered_multiplier": 2.0034446022617853,
+  "ancestry_residual_sd": 0.9720602058868348,
+  "scaled_genetic_means": [
+    -8.540448950971719e-16,
+    2.0544618748858408e-16,
+    5.397207177515178e-16
+  ]
+}

@@ -21,6 +21,14 @@ def _open(path):
     return (gzip.open if str(path).endswith((".gz", ".bgz")) else open)(path, "rt")
 
 
+def _vcf(root, stem):
+    choices = [p for p in [root / (stem + suffix) for suffix in (".vcf", ".vcf.gz", ".vcf.bgz")]
+               if p.is_file()]
+    if len(choices) != 1:
+        raise ValueError(f"Supply exactly one {stem}.vcf[.gz] under {root}")
+    return choices[0]
+
+
 def _rows(path, columns):
     with _open(path) as f:
         rows = csv.DictReader(f, delimiter="\t")
@@ -145,24 +153,44 @@ def pedigree(samples_path, pairs_path, out, available=None):
             excluded["component_" + block] += 1
         else:
             families.extend(block)
+    report = dict(samples=len(samples), candidate_edges=len(edges), excluded=dict(excluded))
+    return _save_roster(families, out, report, available, samples)
+
+
+def _roster(root, out, vcf, relationships=None, available=None):
+    """Select a phenotype-free SNIPar roster or use the screened Workbench graph."""
+    if relationships is None or (
+            all(getattr(relationships, k, None) is None for k in ("pedigree", "king", "agesex", "keep"))
+            and getattr(relationships, "pedigree_nan", "0") == "0"):
+        return pedigree(root / "samples.tsv", root / "pairs.tsv", out, available)
+    from .native import relationship_rows
+
+    rows = relationship_rows(relationships, vcf)
+    families = [[r[k] for k in FIELDS] for r in rows]
+    report = dict(source="king" if relationships.king else "pedigree", excluded={},
+                  proband_filter=relationships.keep is not None)
+    out.mkdir(exist_ok=True, parents=True)
+    return _save_roster(families, out, report, available)
+
+
+def _save_roster(families, out, report, available, samples=None):
     if available is not None:
         # Apply only after classifying the full graph. Dropping an unavailable
         # parent first would change trios into duos and could split families.
         with _open(available) as source:
             permitted = {line.strip() for line in source}
         incomplete = {r[0] for r in families if any(p and p not in permitted for p in r[1:4])}
-        excluded["family_incomplete_coverage"] = len(incomplete)
+        report["excluded"]["family_incomplete_coverage"] = len(incomplete)
         families = [r for r in families if r[0] not in incomplete]
     ids = sorted({s for row in families for s in row[1:4] if s})
-    report = dict(samples=len(samples), candidate_edges=len(edges), excluded=dict(excluded),
-                  kept_families=len({r[0] for r in families}), kept_people=len(ids),
+    report.update(kept_families=len({r[0] for r in families}), kept_people=len(ids),
                   offspring_by_observed_parents=dict(Counter(str(sum(map(bool, r[2:4]))) for r in families)))
     (out / "pedigree.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     if not families:
         raise ValueError("No eligible families. See pedigree.json")
     columns = list(FIELDS)
     for covariate in ("age", "male"):
-        if covariate not in samples[families[0][1]]:
+        if samples is None or covariate not in samples[families[0][1]]:
             continue
         columns.append(covariate)
         for row in families:
@@ -330,7 +358,7 @@ def _prepare_vcf(path, markers_path, map_path, families, ids, out, allow_dot=Fal
         raise ValueError("Excess Mendelian errors or insufficient map span. Review qc.json and mendel.tsv")
 
 
-def prepare(directory, out, **kwargs):
+def prepare(directory, out, relationships=None, **kwargs):
     root, out = Path(directory), Path(out)
     if out.resolve() == root.resolve():
         raise ValueError("Use a separate output directory to preserve the source map")
@@ -338,9 +366,9 @@ def prepare(directory, out, **kwargs):
     with TemporaryDirectory(dir=out) as temp:
         stage = Path(temp)
         try:
-            families, ids = pedigree(root / "samples.tsv", root / "pairs.tsv", stage,
-                                     available=kwargs.pop("available", None))
-            _prepare_vcf(kwargs.pop("vcf", None) or root / "raw.vcf", root / "markers.tsv",
+            vcf = kwargs.pop("vcf", None) or _vcf(root, "raw")
+            families, ids = _roster(root, stage, vcf, relationships, kwargs.pop("available", None))
+            _prepare_vcf(vcf, root / "markers.tsv",
                          root / "map.tsv", families, ids, stage, **kwargs)
         except ValueError:
             # Keep failed attempts separate from any previously complete run.
@@ -363,9 +391,15 @@ def main(argv=None):
         sub = commands.add_parser(action)
         sub.add_argument("--out", type=Path, required=True)
         if action != "demo":
-            sub.add_argument("--input", type=Path, required=True)
+            sub.add_argument("--input", type=Path, required=action == "prepare")
             sub.add_argument("--available", type=Path, help="Require entire analyzed families in this ID list")
+        if action == "pedigree":
+            from snipar.genotype_cli import add_analysis_pedigree_options
+            add_analysis_pedigree_options(sub)
+            sub.set_defaults(imp=None)
         if action == "prepare":
+            from .native import add_relationships
+            add_relationships(sub)
             sub.add_argument("--vcf", type=Path)
             sub.add_argument("--allow-dot", action="store_true", help="Accept FILTER=. on prefiltered release inputs")
             sub.add_argument("--source-lai", action="store_true", help="Keep CDRv9 AN1 and AN2")
@@ -377,9 +411,23 @@ def main(argv=None):
         generate(args.out)
         prepare(args.out, args.out / "prepared")
     elif args.action == "pedigree":
-        pedigree(args.input / "samples.tsv", args.input / "pairs.tsv", args.out, args.available)
+        if args.king or args.agesex or args.pedigree:
+            from snipar.genotype_cli import load_analysis_pedigree
+            if args.input or args.available:
+                parser.error("Use --input and --available only for the screened Workbench graph")
+            ped, excluded = load_analysis_pedigree(args)
+            args.out.mkdir(exist_ok=True, parents=True)
+            target = args.out / "pedigree.txt"
+            if target.exists():
+                raise FileExistsError("Choose a directory without an existing pedigree.txt")
+            _table(target, ["FID", "IID", "FATHER_ID", "MOTHER_ID"], ped)
+            print(f"Wrote {len(ped)} SNIPar records after {len(excluded)} duplicate/MZ exclusions")
+        elif args.input:
+            pedigree(args.input / "samples.tsv", args.input / "pairs.tsv", args.out, args.available)
+        else:
+            parser.error("Supply --king with --agesex, --pedigree or the screened Workbench --input")
     else:
-        prepare(args.input, args.out, vcf=args.vcf, allow_dot=args.allow_dot,
+        prepare(args.input, args.out, relationships=args, vcf=args.vcf, allow_dot=args.allow_dot,
                 source_lai=args.source_lai, max_error=args.max_error, available=args.available)
 
 

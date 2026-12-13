@@ -226,6 +226,8 @@ def fit_grm(path, axes, baseline=None, covariates=(), grm=None, sparse_thresh=.0
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    from .native import add_outcomes, analysis_inputs, describe_outcome
+    add_outcomes(parser)
     parser.add_argument("--scores", required=True, dest="path")
     parser.add_argument("--axes", nargs="+", required=True)
     parser.add_argument("--baseline", help="Omitted source. Omit only for unconstrained scores.")
@@ -235,9 +237,11 @@ def main(argv=None):
     parser.add_argument("--variance-components", nargs=3, type=float,
                         metavar=("GENOMIC", "FAMILY", "RESIDUAL"), help="Fix variances instead of fitting REML")
     parser.add_argument("--out", type=Path, required=True)
-    args = vars(parser.parse_args(argv))
-    target = args.pop("out")
-    result = fit_grm(**args)
+    args = parser.parse_args(argv)
+    target = args.out
+    scores, covariates, meta = analysis_inputs(args, args.path)
+    result = describe_outcome(fit_grm(scores, args.axes, args.baseline, covariates, args.grm,
+                                      args.sparse_thresh, args.variance_components), meta)
     target.parent.mkdir(exist_ok=True, parents=True)
     target.write_text(json.dumps(result, allow_nan=False, indent=2)+"\n")
 

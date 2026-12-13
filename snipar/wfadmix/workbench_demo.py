@@ -106,3 +106,19 @@ def generate(directory, seed=89123):
     _table(root / "truth.tsv", "chrom pos sample hap1 hap2 conf1 conf2",
            ((chrom, pos, ident, pair[0][j][0], pair[1][j][0], 1, 1)
             for j, (chrom, pos) in enumerate(sites) for ident, pair in sorted(genomes.items())))
+
+    # A second, fully labeled view of the same synthetic families. Parent
+    # identifiers remain shared within sibships even when neither was typed.
+    ped, ages, outcomes = [], [], []
+    for iid, birth, _, _, y in samples:
+        fid, member = iid.split("_")
+        father, mother = (fid + "_P2", fid + "_P1") if member.startswith("C") else ("0", "0")
+        ped.append((fid, iid, father, mother))
+        sex = "F" if member == "P1" or (member.startswith("C") and int(member[1:]) % 2) else "M"
+        ages.append((iid, 2026 - birth, sex))
+        outcomes.append((fid, iid, y))
+    _table(root / "pedigree.txt", "FID IID FATHER_ID MOTHER_ID", ped)
+    _table(root / "agesex.txt", "IID age sex", ages)
+    _table(root / "king.kin0", "ID1 ID2 InfType",
+           ((i, j, "PO" if ibd0 == 0 else "FS") for i, j, _, ibd0 in pairs))
+    _table(root / "phenotype.txt", "FID IID height", outcomes)

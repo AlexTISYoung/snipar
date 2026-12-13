@@ -25,6 +25,7 @@ umask 077
 bash scripts/demo.sh runs/pgs-input
 d=runs/pgs-flare
 snipar-admix pgs-export --scores runs/pgs-input/flare/scores.tsv \
+    --phenofile runs/pgs-input/example/phenotype.txt --scale_phen \
     --axis A --baseline B --out "$d"
 pgs.py "$d/native" --robust --pgs "$d/scores.pgs.txt" \
     --phenofile "$d/phenotype.txt"
@@ -39,7 +40,7 @@ For the synthetic reference-free example, first run `bash scripts/workbench_pipe
 
 * If numeric covariates are present in the input score table, pass e.g. `--covariates age male` to the export and matched fit. Add `--covar "$d/covariates.txt"` to the native command.
 * For an available [sparse relatedness file](grm.md), add `--grm relatives.seg --sparse_thresh .05` to the native command. Use `--grm relatives.seg --sparse-thresh .05` with the comparison script to also run matched joint sparse GLS. Supply the same file and cutoff.
-* Use the generated phenotype and covariates without dropping more rows. Omit `--scale_pgs` and `--scale_phen`. Both **slope and SE are in original outcome units per 1.0 replacement** of the baseline by the selected component. Read `robust.direct`. The parental coefficients labeled NTC are nuisance terms here and do not establish a causal parent effect.
+* Use the generated phenotype and covariates without dropping more rows. Omit `--scale_pgs` and avoid a second `--scale_phen` in pgs.py. This export already divided the outcome by its SD across matched offspring. Both **slope and SE are in outcome SD per 1.0 replacement** of the baseline by the selected component. Read `robust.direct`. The parental coefficients labeled NTC are nuisance terms here and do not establish a causal parent effect.
 * `audit.json` gives mutually exclusive exclusion counts, subjects and families retained, axis, baseline and covariates. `matched.tsv` retains the original rows passed to the native fit. Protect all individual-level inputs and outputs. Only the example aggregate summaries are archived.
 
 ## Export rules
@@ -80,13 +81,6 @@ The [ordinary fit](estimator.md) instead estimates a common slope over stacked r
 
 ## Synthetic results
 
-Both checks use the same 88 synthetic children and a generating height slope of 10 per 1.0 A replacing B. The two routes use different inferred calls and phase inputs. No covariates or GRM were supplied for this table. Matched comparisons use identical children within each row.
+The [current demo with verified parent roles](../results/pgs_bridge/king_sd.json) uses all 88 children in 48 families. The synthetic generating effect is 2.566 SD per full substitution. The native FLARE-based A-for-B estimate is 2.096 SD (model SE 0.570). The ordinary estimate on the same observations is 1.981 SD (family SE 0.630). The sibling slope is 2.149 SD in both analyses, receiving 65.3% of the native pooling weight. These small demonstrations check interoperability and units.
 
-| Score input | Children / families | Native robust β (model SE) | Matched ordinary β (CR1 SE) |
-| --- | ---: | ---: | ---: |
-| [FLARE A replacing B](../results/pgs_bridge/flare.json) | 80 / 42 | 8.716 (2.360) | 6.338 (2.906) |
-| [Learned C1 replacing C2](../results/pgs_bridge/learned.json) | 77 / 40 | 11.123 (2.729) | 8.737 (3.419) |
-
-Both excluded eight children with unknown parent roles. The learned route excluded three additional children for parental or transmission QC. In this run C1 correlated 0.998 with simulated A among retained children. That alignment is specific to this demonstration. All four native designs fit. For FLARE the 48 sibling observations yielded 8.372 by both approaches, receiving 78.0% of native meta-analysis weight. The six paternal duo observations had a native SE of 39.082 and only 0.36% weight. These small runs verify interoperability and units. They are too small to assess bias or coverage. The integration test separately runs the native CLI with synthetic covariates and cross-family GRM links and verifies that reversing the source labels reverses the slope and preserves its SE.
-
-As a scale check, repeating the FLARE native fit with `--scale_pgs` multiplied both the direct slope and SE by 0.17901233, the proband fraction's standard deviation. The table reports the original unscaled run.
+The archived [screened FLARE](../results/pgs_bridge/flare.json) and [learned](../results/pgs_bridge/learned.json) comparisons used the original phenotype scale and deliberately masked some parental roles. They retained 80 and 77 children respectively. The current KING demo supplies all synthetic roles. A change of roster can change the slope even with the same input calls. The integration tests also check the covariate and GRM paths and reverse the source labels to verify the slope changes sign with the same SE.

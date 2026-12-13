@@ -1,7 +1,7 @@
 Inherited ancestry within families
 ==================================
 
-Use ``snipar-admix`` for quantitative traits in disjoint nuclear families.
+Use ``admix.py`` (also installed as ``snipar-admix``) for quantitative traits in disjoint nuclear families.
 It estimates the association with inheriting more ancestry from one
 inferred source in place of a baseline source, holding the remaining
 fractions fixed. It can also score a fixed PC axis in parents and children.
@@ -78,29 +78,45 @@ All people and genotypes in this example are simulated.
 
 .. code-block:: bash
 
-   snipar-admix workbench demo --out toy
+   admix.py workbench demo --out toy
    p=toy/prepared
-   snipar-admix score --families "$p/families.tsv" --vcf "$p/phased.vcf" \
-     --map "$p/map.tsv" --calls toy/truth.tsv --sources A B --out analysis
-   snipar-admix fit --scores analysis/scores.tsv --axes A --baseline B \
-     --out analysis/estimates.json
+   admix.py score --king toy/king.kin0 --agesex toy/agesex.txt \
+     --vcf "$p/phased.vcf" --map "$p/map.tsv" --calls toy/truth.tsv \
+     --sources A B --out analysis
+   admix.py fit --scores analysis/scores.tsv --axes A --baseline B \
+     --phenofile toy/phenotype.txt --scale_phen --out analysis/estimates.json
 
+Replace ``--king toy/king.kin0 --agesex toy/agesex.txt`` with
+``--pedigree toy/pedigree.txt`` to use the known pedigree.
 The 48 families contribute 88 children. With true ancestry and inferred
-origin, the pooled estimate is 9.463 simulated cm for a change of 1.0 in
-fraction A in place of B. Its SE is 2.819 and its 95% interval is 3.791 to
-15.134 cm. Report every ancestry effect per full 100 percentage point
-substitution. In a source checkout, change to
-``examples/wfadmix`` and run ``bash scripts/demo.sh`` to compare this
-with FLARE calls, two PC axes and deliberately switched haplotypes.
+origin the pooled estimate is 2.428 phenotype SD for A replacing B.
+Its SE is 0.723 and its 95% interval spans 0.973 to 3.884. The synthetic
+trait has a deliberately large effect. Its units are per 100 percentage
+points. Change to ``examples/wfadmix`` and run ``bash scripts/demo.sh``
+to compare calls, PC scores and deliberately switched haplotypes.
 
 Prepare the analysis
 --------------------
 
-* ``workbench prepare`` uses a screened sample list, relationship table,
-  SNP manifest, genetic map and phased biallelic VCF. Families must be
-  disjoint and siblings must share both parents. An untyped parent has an
-  empty ID. Set the role to ``unknown`` if the genotyped parent's identity is
-  known without a supported maternal or paternal label.
+* ``phase``, ``score`` and ``pc`` use the same observed pedigree reader as
+  :doc:`pgs`. Provide ``--pedigree`` (FID IID FATHER_ID MOTHER_ID) or
+  ``--king`` (ID1 ID2 InfType) with ``--agesex`` (IID age sex, M/F).
+  Use 0 for an unknown parent. Use stable distinct IDs for untyped
+  parents to identify full siblings. FID alone cannot establish sibship.
+  The VCF determines which parents have genotypes. With ``--keep``, list
+  one proband IID per line. Parents remain available even when unlisted.
+  Choose disjoint nuclear families, retaining each person only once.
+* ``workbench prepare`` and ``workbench pipeline plan`` support the same
+  pedigree choices. The v9 driver additionally screens relationships and
+  can retain an identified parent of unknown role in its internal roster.
+  Supply ``--families`` only to replay an existing roster. No custom family
+  table is required for standard SNIPar inputs.
+* For fresh calls use ``admix.py phase`` with the same relationship
+  options as ``score``. Run ancestry inference on its output
+  ``phased.vcf``. Supply this VCF and ``--phase-dir`` to ``score`` with
+  unchanged pedigree and map. Do not apply saved orientations to calls
+  on a different copy order. The demo above uses pre-existing truth calls
+  on the unmodified input VCF.
 * ``lai convert --input calls.anc.vcf.gz --phased phased.vcf --out calls.tsv.gz``
   checks the phase against the input VCF. Use the same build, markers,
   allele order, samples, haplotypes and source definitions throughout.
@@ -116,8 +132,11 @@ Prepare the analysis
 * ``fit`` estimates all requested slopes together, with family-clustered
   uncertainty. Pass every source except the omitted baseline in ``--axes``.
   For more than two sources, e.g. ``--axes A C --baseline B``, coefficients
-  follow the order of the requested axes. Numeric child covariates can
-  be passed in the family file and specified using ``--covariates``.
+  follow the order of the requested axes. Use ``--phenofile``, ``--phen`` or ``--phen_index``,
+  ``--missing_char``, ``--covar`` and ``--scale_phen`` as in the PGS
+  workflow. Scaling divides by the SD of matched offspring outcomes
+  before exposure QC. Reuse the same score file across outcomes. See
+  :download:`the input and concordance audit <../examples/wfadmix/docs/native.md>`.
 * ``pc`` projects fixed loadings in diploid and haploid units and optionally
   fits a separate parent-outcome model. Use ``--map`` or the orientation
   file from the matching phased analysis. See :doc:`pgs` for conventional
@@ -137,7 +156,7 @@ subtract the sibship means from both phenotype and ancestry. Each family
 contributes once to the pooled fit. The comparison fits overlap and must
 not be meta-analyzed as independent. This implementation uses a shared
 linear slope with stratum-specific nuisance controls and a family sandwich.
-When relatives cross family boundaries, ``snipar-admix grm`` adds a sparse
+When relatives cross family boundaries, ``admix.py fit --grm pairs.seg`` adds a sparse
 relationship kernel alongside the family and residual variance components.
 Use the same score file and supply ``--grm`` with one coefficient of
 relationship per pair of children. See the guide for model checks and
@@ -151,3 +170,15 @@ an inherent difference between people or populations.
 The `source example and methods <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/wfadmix>`_
 include the Workbench protocol, the model equations, simulation results,
 local ancestry benchmarks and the parental transmission checks.
+
+
+Interpretation checks
+---------------------
+
+See :download:`three simulation audits <../examples/wfadmix/audits/README.md>`.
+A PC can vary within a family when the focal source fraction is constant.
+Pass ``--ancestry analysis/scores.tsv --source A`` to ``pc`` to inspect
+paired raw contrasts by design. Small realized contrasts are descriptive,
+not eligibility criteria. Calibrate any ancestry threshold on held-out
+families before looking at outcomes. Selection of the first mixed couples
+can change the mean genetic gap among the haplotypes that segregate.

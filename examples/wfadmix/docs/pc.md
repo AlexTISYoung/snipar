@@ -2,6 +2,10 @@
 
 The same loading vector, reference frequencies and allele convention can score a parent's two copies and the single copy inherited by a child. A PC is a signed linear projection. Its magnitude depends on the training panel and normalization. A local ancestry fraction measures genome coverage assigned to a source. A high correlation in one pedigree panel does not establish a universal conversion.
 
+## Use the installed package
+
+Start with the [native SNIPar inputs](native.md) for a pedigree or KING and ages/sex. Pass `--parent-origin-map 'examples/pc/map_@.txt'` for an installed-package PGS comparison on the demo. The following archived comparison also exercises the internal roster for unknown roles. The historical checkout below is only for replaying that original benchmark.
+
 ## Reproduce the synthetic comparison
 
 From the examples/wfadmix directory, use the shipped [synthetic reference](../examples/workbench/reference.vcf) and [prepared family inputs](../examples/workbench/prepared/). The first command regenerates the checked-in [PC1 and PC3 loading panel](../examples/pc/loadings.tsv) and example maps. It fits a single SVD over both chromosomes using the 60 external synthetic panel individuals, with no probands, parents or phenotypes in the fit. PC1 points toward panel A and the largest absolute PC3 loading is positive in ALT coding. The script reverses the counted allele, frequency and loading sign on alternate rows to test harmonization. SVD rounding can change the last digits across platforms.

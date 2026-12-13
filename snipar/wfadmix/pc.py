@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .estimate import fit_file, pedigree, read_text, solve
+from .estimate import fit_file, pedigree, read_text, score_rows, solve
 
 SNIPAR_SHA = "e2afa3c65e486503a97da92f01e18a90862a8e43"
 
@@ -92,7 +92,7 @@ def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None, in
 
     if not .5 < cutoff <= 1:
         raise ValueError("Choose a minimum posterior above 0.5 and at most 1")
-    rows = list(table(families))
+    rows = score_rows(families)
     samples = pedigree(rows)
     index = {s: i for i, s in enumerate(samples)}
     ids = np.flatnonzero([r["parent1"] != "" for r in rows])
@@ -155,7 +155,7 @@ def project(vcf, families, orientation, loadings, pc, out, min_coverage=0.98):
         raise ValueError("min_coverage must be in (0,1]")
     out = Path(out)
     out.mkdir(exist_ok=True, parents=True)
-    rows = list(table(families))
+    rows = score_rows(families)
     ids = pedigree(rows)
     ped = _snipar_rows(rows)
     write_table(out / "pedigree.txt", ["FID", "IID", "FATHER_ID", "MOTHER_ID"], ped, " ")
@@ -254,14 +254,16 @@ def project(vcf, families, orientation, loadings, pc, out, min_coverage=0.98):
                  M=len(panel), requested_nonzero=requested, matched=len(weights), min_coverage=min_coverage,
                  variant_status=dict(Counter(status.get(k, "absent") for k in panel)),
                  families=nf, retained=int(sum(keep)), snipar_eligible=len(ped),
-                 snipar_center_shift=float(shift), snipar_sha=SNIPAR_SHA)
+                 snipar_center_shift=float(shift))
     return rows, audit
 
 
-def parent_model(rows, phenotypes, pc):
+def parent_model(rows, phenotypes, pc, scale_phen=False):
     """Equal weight per observed parent. Cluster both parents and all siblings together."""
     outcomes = {}
-    for row in table(phenotypes):
+    if isinstance(phenotypes, dict):
+        outcomes.update(phenotypes)
+    for row in (() if isinstance(phenotypes, dict) else table(phenotypes)):
         if row["y"] in ("NA", "", "."):
             continue
         ident = row["parent"]
@@ -282,12 +284,18 @@ def parent_model(rows, phenotypes, pc):
     scale = np.std(list(dict(zip(parent, full)).values()))
     if not scale > 0:
         return {"status": "no variation between parents"}
+    sd = float(np.std(list(dict(zip(parent, y)).values())))
+    if scale_phen:
+        if not np.isfinite(sd) or sd <= 0:
+            raise ValueError("Cannot standardize a constant or invalid parent phenotype")
+        y = np.asarray(y) / sd
     weights = np.array([counts[p] ** -0.5 for p in parent])
     design = np.column_stack((np.array(transmitted) / scale, np.array(full) / scale, np.ones(len(y))))
     fit = solve([(design * weights[:, None], weights * y, np.unique(fam, return_inverse=True)[1], 0)])
     fit.pop("children", None)
     fit.update(terms=["transmitted", "parent", "intercept"], parents=len(counts),
-               pairs=len(pairs), parent_sd=float(scale), outcome="parent")
+               pairs=len(pairs), parent_sd=float(scale), outcome="parent",
+               phenotype_sd=sd, scale_phen=scale_phen)
     return fit
 
 
@@ -355,12 +363,18 @@ def ancestry_correlations(rows, pc, ancestry, source):
 
 
 def run_snipar(checkout, vcf, mapfile, out, rows, audit):
-    """Run the pinned observed-only, phased pgs.py workflow and quantify concordance."""
-    checkout, out = Path(checkout).resolve(), Path(out).resolve()
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
-    if sha != SNIPAR_SHA:
-        raise ValueError("Use snipar commit " + SNIPAR_SHA)
-    subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD", "--", "snipar"], cwd=checkout, check=True)
+    """Compare against this installation's phased robust PGS scorer, or a pinned replay."""
+    out = Path(out).resolve()
+    if checkout is not None:
+        checkout = Path(checkout).resolve()
+        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+        if sha != SNIPAR_SHA:
+            raise ValueError("Use --snipar-map alone for this installation or replay commit " + SNIPAR_SHA)
+        subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD", "--", "snipar"], cwd=checkout, check=True)
+        audit["snipar_sha"] = sha
+    else:
+        from importlib.metadata import version
+        audit["snipar_version"] = version("snipar")
     subprocess.run([sys.executable, "-m", "snipar.scripts.pgs", str(out / "snipar"),
                     "--robust", "--vcf", str(Path(vcf).resolve()), "--vcf-pass-only",
                     "--no-quality-filter", "--parent-origin-map", str(Path(mapfile).resolve()),
@@ -393,7 +407,11 @@ def run_snipar(checkout, vcf, mapfile, out, rows, audit):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    for flag in ("vcf", "families", "loadings", "out"):
+    from .native import (add_outcomes, add_relationships, analysis_inputs, describe_outcome,
+                         relationship_rows)
+    add_relationships(ap, legacy=True)
+    add_outcomes(ap)
+    for flag in ("vcf", "loadings", "out"):
         ap.add_argument("--" + flag, required=True, type=Path)
     origin = ap.add_mutually_exclusive_group(required=True)
     origin.add_argument("--orientation", type=Path, help="precomputed WFAdmix orientation TSV")
@@ -402,18 +420,25 @@ def main(argv=None):
     ap.add_argument("--joint", help="SNIPar family posterior pattern, used with --map")
     ap.add_argument("--pc", default="PC1")
     ap.add_argument("--min-coverage", type=float, default=.98)
-    ap.add_argument("--parent-phenotypes", type=Path)
+    parents = ap.add_mutually_exclusive_group()
+    parents.add_argument("--parent-phenotypes", type=Path, help="Legacy parent y TSV")
+    parents.add_argument("--parent-phenofile", help="Optional parent outcome file in SNIPar format")
+    ap.add_argument("--parent-phen", help="Named parental phenotype in --parent-phenofile")
     ap.add_argument("--released", type=Path, help="optional external projections TSV with id and PC columns")
     ap.add_argument("--ancestry", type=Path)
     ap.add_argument("--source", default="A")
     ap.add_argument("--snipar", type=Path, help="optional pinned checkout for independent duoHMM scoring")
-    ap.add_argument("--snipar-map", type=Path, help="map file pattern with @ for chromosome")
+    ap.add_argument("--snipar-map", "--parent-origin-map", type=Path,
+                    help="Run native pgs.py concordance with a map pattern using @ for chromosome")
     args = ap.parse_args(argv)
+    if args.parent_phen and not args.parent_phenofile:
+        ap.error("--parent-phen requires --parent-phenofile")
     if args.snipar and not args.snipar_map:
         ap.error("Supply --snipar-map when running snipar")
     if args.joint and not args.map:
         ap.error("Use --map with --joint")
     out, pc = args.out, args.pc
+    args.families = relationship_rows(args, args.vcf)
     counts = None
     if args.map:
         out.mkdir(parents=True, exist_ok=True)
@@ -423,13 +448,25 @@ def main(argv=None):
     rows, audit = project(args.vcf, args.families, args.orientation, args.loadings, pc, out, args.min_coverage)
     if counts is not None:
         audit["orientation"] = counts
+    if not args.phenofile and not any(r["y"] not in ("", "NA", ".") for r in rows):
+        if args.phen or args.phen_index is not None or args.covar:
+            ap.error("Supply --phenofile for a child analysis")
+        scores, covariates, meta = rows, [], {}
+    else:
+        scores, covariates, meta = analysis_inputs(args, out / "scores.tsv")
     result = dict(audit=audit, calibration=calibration(rows, pc, args.released),
-                  child_fit=fit_file(out / "scores.tsv", [pc]))
-    if args.parent_phenotypes:
-        result["parent_fit"] = parent_model(rows, args.parent_phenotypes, pc)
+                  child_fit=describe_outcome(fit_file(scores, [pc], covariates=covariates), meta))
+    if args.parent_phenofile:
+        from snipar.read.phenotype import read_phenotype
+        y = read_phenotype(args.parent_phenofile, column=args.parent_phen, na_values=args.missing_char)
+        args.parent_phenotypes = dict(zip(y.ids, np.asarray(y.gts[:, 0], float)))
+    if args.parent_phenotypes is not None:
+        result["parent_fit"] = parent_model(rows, args.parent_phenotypes, pc, scale_phen=args.scale_phen)
     if args.ancestry:
         result["correlation_with_" + args.source] = ancestry_correlations(rows, pc, args.ancestry, args.source)
-    if args.snipar:
+        from .pc_audit import transmission_variation
+        result["transmission_variation"] = transmission_variation(rows, pc, args.ancestry, args.source)
+    if args.snipar_map:
         result["snipar"] = run_snipar(args.snipar, args.vcf, args.snipar_map, out, rows, audit)
     (out / "pc.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
 

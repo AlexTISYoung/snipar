@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from .estimate import pedigree, read_text
+from .estimate import pedigree, read_text, score_rows
 from .pc import genotype_orientation, table
 
 
@@ -53,12 +53,13 @@ def aligned_evidence(directory, vcf, genetic_map, rows, ids):
 def phase(families, vcf, map_path, out, min_posterior=.9, switch_rate=.05, joint=None):
     """Change only the ordering of child GT alleles. Strip copy-dependent annotations."""
     out = Path(out)
-    rows = list(table(families))
+    rows = score_rows(families)
     people = set(pedigree(rows))
     typed = [r["child"] for r in rows if r["parent1"]]
     out.mkdir(exist_ok=True, parents=True)
     names = ["orientation.tsv", "phased.vcf", "phase.json"]
-    if any(Path(src).resolve() in [(out/n).resolve() for n in names] for src in (vcf, families, map_path)):
+    if any(Path(src).resolve() in [(out/n).resolve() for n in names] for src in (vcf, families, map_path)
+           if not isinstance(src, list)):
         raise ValueError("Choose an output directory separate from the phase inputs")
     with TemporaryDirectory(dir=out) as stage:
         stage = Path(stage)
@@ -75,19 +76,21 @@ def phase(families, vcf, map_path, out, min_posterior=.9, switch_rate=.05, joint
                     continue
                 fields = line.rstrip("\r\n").split("\t")
                 if line.startswith("#CHROM"):
-                    if columns is not None or set(fields[9:]) != people:
-                        raise ValueError("Use a VCF restricted to the pedigree sample set")
-                    columns = {s: j for j, s in enumerate(fields[9:])}
+                    selected = [j for j, iid in enumerate(fields[9:], 9) if iid in people]
+                    if columns is not None or len(selected) != len(people):
+                        raise ValueError("Use a VCF containing all pedigree samples")
+                    width = len(fields)
+                    columns = {fields[j]: i for i, j in enumerate(selected)}
                     print('##FORMAT=<ID=GT,Number=1,Type=String,Description="Phased genotype">',file=dest)
-                    dest.write(line)
+                    print(*fields[:9], *columns, sep="\t", file=dest)
                     continue
                 site = (int(fields[0].removeprefix("chr")), int(fields[1]))
                 if (not columns or site <= prev or not 1 <= site[0] <= 22 or site[1] < 1
-                        or len(fields) != len(columns)+9 or "PS" in fields[8].split(":")):
+                        or len(fields) != width or "PS" in fields[8].split(":")):
                     raise ValueError("Use complete phased autosomes in order with no phase-set breaks")
                 prev = site
                 idx = fields[8].split(":").index("GT")
-                gt = [s.split(":")[idx] for s in fields[9:]]
+                gt = [fields[j].split(":")[idx] for j in selected]
                 before = [s.count("1") for s in gt]
                 for ident in typed:
                     record = next(evidence)
@@ -117,13 +120,17 @@ def phase(families, vcf, map_path, out, min_posterior=.9, switch_rate=.05, joint
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    for name in ("vcf", "families", "out"):
+    from .native import add_relationships, relationship_rows
+    add_relationships(ap, legacy=True)
+    for name in ("vcf", "out"):
         ap.add_argument("--"+name, required=True)
     ap.add_argument("--map", dest="map_path", required=True)
     ap.add_argument("--joint", help="Optional SNIPar .ibd.posterior.hdf5 pattern with @")
     ap.add_argument("--min-posterior", type=float, default=.9)
     ap.add_argument("--switch-rate", type=float, default=.05)
-    phase(**vars(ap.parse_args(argv)))
+    args = ap.parse_args(argv)
+    phase(relationship_rows(args, args.vcf), args.vcf, args.map_path, args.out,
+          args.min_posterior, args.switch_rate, args.joint)
 
 
 if __name__ == "__main__":

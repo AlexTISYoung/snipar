@@ -23,8 +23,11 @@ def _token(value):
 
 
 def _check_columns(path, axis, baseline, covariates):
-    with read_text(path) as src:
-        fields = next(csv.reader(src, delimiter="\t"), [])
+    if isinstance(path, list):
+        fields = list(path[0]) if path else []
+    else:
+        with read_text(path) as src:
+            fields = next(csv.reader(src, delimiter="\t"), [])
     if len(fields) != len(set(fields)) or not set(_METADATA).issubset(fields):
         raise ValueError("Expected unique score columns with family, child, parents, roles and y")
     if not _token(axis) or not _token(baseline) or axis == baseline:
@@ -65,7 +68,7 @@ def _roles(rows):
     return unknown
 
 
-def export_pgs(scores, axis, baseline, out, covariates=()):
+def export_pgs(scores, axis, baseline, out, covariates=(), phenotype=None):
     """Write inputs for pgs.py --robust and the identical retained score rows."""
     covariates = tuple(covariates)
     fields = _check_columns(scores, axis, baseline, covariates)
@@ -131,19 +134,25 @@ def export_pgs(scores, axis, baseline, out, covariates=()):
                  covariates=list(covariates), input_children=len(rows),
                  retained_children=int(sum(keep)), retained_families=int(sum(counts > 0)),
                  excluded_children=excluded, design_children=dict(designs))
+    if phenotype:
+        from .native import describe_outcome
+        describe_outcome(audit, phenotype)
     (out / "audit.json").write_text(json.dumps(audit, indent=2) + "\n")
     return audit
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    from .native import add_outcomes, analysis_inputs
+    add_outcomes(parser)
     parser.add_argument("--scores", required=True, help="Two-source score TSV from score")
     parser.add_argument("--axis", required=True, help="Source whose fraction increases")
     parser.add_argument("--baseline", required=True, help="Source replaced by the axis")
     parser.add_argument("--covariates", nargs="+", default=[], help="Extra columns to export")
     parser.add_argument("--out", required=True, help="Directory for individual-level inputs")
     args = parser.parse_args(argv)
-    print(json.dumps(export_pgs(**vars(args)), indent=2))
+    rows, covariates, meta = analysis_inputs(args, args.scores)
+    print(json.dumps(export_pgs(rows, args.axis, args.baseline, args.out, covariates, meta), indent=2))
 
 
 if __name__ == "__main__":

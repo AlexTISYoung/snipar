@@ -132,13 +132,23 @@ def designs(y, family, x, p1, p2, t1, covariates=None):
             "sibling_differences": [all_sibs]}
 
 
+def score_rows(path):
+    """A score/roster path or selected records from the native SNIPar readers."""
+    if isinstance(path, list):
+        return [dict(r) for r in path]
+    with read_text(path) as src:
+        reader = csv.DictReader(src, delimiter="\t")
+        if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("Duplicate score fields")
+        return list(reader)
+
+
 def load_scores(path, axes, baseline=None, covariates=()):
     """Parse and validate the common score table for both fitting methods."""
     axes = list(axes)
     if not axes or len(set(axes)) != len(axes) or baseline in axes:
         raise ValueError("Specify unique contrast columns and omit the baseline")
-    with read_text(path) as src:
-        rows = list(csv.DictReader(src, delimiter="\t"))
+    rows = score_rows(path)
     pedigree(rows)
 
     def number(v):

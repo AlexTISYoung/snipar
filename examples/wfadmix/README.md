@@ -44,18 +44,18 @@ The demo generates genotypes, a pedigree, reference donors, ancestry and transmi
 
 ## Read the results
 
-The fixture contains 16 families of each design, 88 children in total. Source A replaces B. The generating slope for simulated height is 10 cm. Estimates and family-cluster SEs in parentheses use **cm per 1.0 (100%) substitution of A for B**. Each phenotype appears once in the pooled estimate. Comparison rows overlap.
+The 48 synthetic families include 88 children. The generating slope is 2.566 outcome SD per 100 percentage points of A replacing B. Estimates and family-cluster SEs in parentheses use the same SD (3.896637 in the archived trait units). The pooled fit counts each child once. Comparison rows overlap.
 
 | Analysis | Families | [Known tracts](results/demo/truth.json) | [FLARE](results/demo/flare.json) |
 |---|---:|---:|---:|
-| Pooled | 48 | 9.463 (2.819) | 7.718 (2.455) |
-| Trios | 16 | 8.692 (5.517) | 7.358 (4.667) |
-| Duos | 16 | 12.724 (11.252) | 6.765 (8.008) |
-| Siblings without parents | 16 | 9.418 (2.954) | 8.372 (2.501) |
-| Any observed parent | 32 | 9.507 (4.851) | 7.199 (3.962) |
-| All sibling differences | 24 | 10.576 (2.874) | 9.201 (2.412) |
+| Pooled | 48 | 2.428 (0.723) | 1.981 (0.630) |
+| Trios | 16 | 2.231 (1.416) | 1.888 (1.198) |
+| Duos | 16 | 3.265 (2.888) | 1.736 (2.055) |
+| Siblings without parents | 16 | 2.417 (0.758) | 2.149 (0.642) |
+| Any observed parent | 32 | 2.440 (1.245) | 1.848 (1.017) |
+| All sibling differences | 24 | 2.714 (0.738) | 2.361 (0.619) |
 
-The pooled 95% intervals are 3.791 to 15.134 cm for known tracts and 2.780 to 12.657 cm for FLARE. The tiny design-specific samples illustrate scaling and uncertainty. No estimate here measures a trait difference in a human population.
+The archived JSONs retain the original scale. Use `--scale_phen` for these standardized results. See the [native input guide](docs/native.md) and [simulation audits](audits/README.md) for tests of PC variation, false ancestry calls and selection into mixed unions.
 
 ## Analysis guide
 
@@ -64,12 +64,12 @@ The pooled 95% intervals are 3.791 to 15.134 cm for known tracts and 2.780 to 12
 * [Estimator and assumptions](docs/estimator.md) defines the contrasts, uncertainty and optional exact larger-sibship analysis. [Projected PCs](docs/pc.md) documents allele scaling, an independent `pgs.py` comparison, and the separate parent-outcome model.
 * [Simulation results](docs/simulation.md) compare 23 scenarios with 250 repetitions and an expanded set of 12 scenarios with 800 repetitions, 2,000 candidate families each. [Aggregate estimates](results/expanded/summary.tsv) and [diagnostics](results/expanded/diagnostics.tsv) separate the transmission target, population association, mate selection and enrollment.
 
-For a first custom run, supply QCed families, one phased GT per retained marker, a matching genetic map and calls on the same haplotypes. All tabular inputs have a header and are tab-separated. For LAI calls produced by FLARE, check phase with `snipar-admix lai convert --phased phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz`.
+For a first custom run, supply an ordinary SNIPar pedigree or KING plus ages and sexes, one phased GT per retained marker, a matching genetic map and calls on the same haplotypes. Keep phenotype and covariate files separate from ancestry scores. For LAI calls produced by FLARE, check phase with `snipar-admix lai convert --phased phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz`.
 
 ```bash
-snipar-admix score --families families.tsv --vcf phased.vcf --map map.tsv \
+admix.py score --king study.kin0 --agesex agesex.txt --vcf phased.vcf --map map.tsv \
   --calls calls.tsv.gz --sources A B C --out runs/study
-snipar-admix fit --scores runs/study/scores.tsv --axes A C --baseline B \
+admix.py fit --phenofile traits.txt --phen trait --scale_phen --scores runs/study/scores.tsv --axes A C --baseline B \
   --out runs/study/estimates.json
 ```
 

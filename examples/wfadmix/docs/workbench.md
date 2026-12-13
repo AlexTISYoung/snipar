@@ -1,5 +1,7 @@
 # From All of Us CDRv9 to within-family estimates
 
+For ordinary pedigrees or KING and ages/sex use the [native command and batch examples](native.md). The special release-specific workflow below also screens conflicting family components and preserves known parents with unresolved roles.
+
 Start with the [family-batched Workbench driver](workbench_pipeline.md) for unknown ancestries, explicit pedigree phase correction and reuse of the GRDR intake. The alternative below uses Hail, a narrower age window, preselected donor labels and a common complete-case mask suitable for small samples.
 
 The local run below is entirely synthetic. The remaining steps form a Controlled Tier protocol and executable adapters. No All of Us genotypes, pedigrees, phenotypes or workspace files were retrieved or analyzed here. The BigQuery, Hail and cloud file steps require an authorized Researcher Workbench environment and a pilot before use at scale.

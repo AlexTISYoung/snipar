@@ -3,22 +3,61 @@
 set -euo pipefail
 umask 077
 usage() {
-    echo "Usage: workbench_pipeline.sh demo NEW_OUT | run INPUT NEW_OUT | v9 MOUNTED_V9 MAP_ZIP NEW_OUT" >&2
+    cat >&2 <<'EOF'
+Usage: workbench_pipeline.sh demo NEW_OUT
+       workbench_pipeline.sh run INPUT NEW_OUT [RELATIONSHIPS] [OUTCOME]
+       workbench_pipeline.sh v9 MOUNTED_V9 MAP_ZIP NEW_OUT [OUTCOME]
+RELATIONSHIPS: (--pedigree FILE [--pedigree_nan CODE] | --king FILE --agesex FILE) [--keep FILE]
+OUTCOME: [--phenofile FILE] [--phen NAME | --phen_index N] [--missing_char CODE] [--covar FILE] [--scale_phen]
+Native relationships require --phenofile. Without them, run uses screened samples.tsv and pairs.tsv.
+v9 always selects the original measured height sample. Overrides affect fit only.
+EOF
     exit 2
 }
 [[ $# -ge 2 ]] || usage
 mode=$1
 scripts="$(cd "$(dirname "$0")" && pwd)"
-admix=${SNIPAR_ADMIX:-snipar-admix}
+admix=${SNIPAR_ADMIX:-admix.py}
 py=${PYTHON:-python}
 method=${LAI:-learn}
 [[ "$method" == learn || "$method" == flare ]] || usage
 case "$mode" in
-    demo) [[ $# == 2 ]] || usage; out=$2; input="$out/input" ;;
-    run) [[ $# == 3 ]] || usage; input=$2; out=$3 ;;
-    v9) [[ $# == 4 ]] || usage; release=$2; archive=$3; out=$4; input="$out/input" ;;
+    demo) [[ $# == 2 ]] || usage; out=$2; input="$out/input"; shift 2 ;;
+    run) [[ $# -ge 3 ]] || usage; input=$2; out=$3; shift 3 ;;
+    v9) [[ $# -ge 4 ]] || usage; release=$2; archive=$3; out=$4; input="$out/input"; shift 4 ;;
     *) usage ;;
 esac
+relationships=()
+outcome=()
+external_phen=0
+external_cov=0
+while (( $# )); do
+    case "$1" in
+        --pedigree|--pedigree_nan|--king|--agesex|--keep)
+            [[ "$mode" == run && $# -ge 2 ]] || usage
+            relationships+=("$1" "$2")
+            shift 2 ;;
+        --phenofile|--phen|--phen_index|--missing_char|--covar)
+            [[ $# -ge 2 ]] || usage
+            if [[ "$1" == --phenofile ]]; then external_phen=1; fi
+            if [[ "$1" == --covar ]]; then external_cov=1; fi
+            outcome+=("$1" "$2")
+            shift 2 ;;
+        --scale_phen) outcome+=("$1"); shift ;;
+        *) usage ;;
+    esac
+done
+if (( ${#relationships[@]} && !external_phen )); then
+    echo "Supply --phenofile for the native pedigree or KING roster." >&2
+    exit 2
+fi
+if [[ "$mode" == v9 ]] && (( external_phen )); then
+    echo "v9 retains the original measured height sample. Only the fitted phenotype changes." >&2
+fi
+if [[ -n "${COVARIATES:-}" ]] && (( external_cov )); then
+    echo "Choose --covar or COVARIATES." >&2
+    exit 2
+fi
 [[ ! -e "$out" ]] || { echo "Choose a fresh run directory" >&2; exit 2; }
 command -v "$admix" >/dev/null
 command -v "$py" >/dev/null
@@ -45,7 +84,7 @@ elif [[ "$mode" == v9 ]]; then
     "$py" "$scripts/workbench_v9.py" --release "$release" --rdr "$rdr" --run "$out" \
         --train-people "${TRAIN_PEOPLE:-192}" --seed "${TRAIN_SEED:-625}" \
         --min-bp "${MIN_BP:-50000}" --method "$method"
-    COVARIATES=${COVARIATES:-"age male"}
+    if (( !external_cov )); then COVARIATES=${COVARIATES:-"age male"}; fi
     ALLOW_DOT=${ALLOW_DOT:-1}
 fi
 dot=()
@@ -56,7 +95,7 @@ case "${ALLOW_DOT:-0}" in
 esac
 stage=plan
 "$admix" workbench pipeline plan --input "$input" --out "$out" --method "$method" \
-    --people "${BATCH_PEOPLE:-64}" ${dot[@]+"${dot[@]}"}
+    --people "${BATCH_PEOPLE:-64}" ${dot[@]+"${dot[@]}"} ${relationships[@]+"${relationships[@]}"}
 if [[ "$mode" == v9 ]]; then
     stage="first-degree ancestry composition"
     ancestry="$release/wgs/short_read/snpindel/aux/ancestry/ancestry_preds.tsv"
@@ -138,7 +177,7 @@ done
 stage=join
 "$admix" workbench pipeline join --out "$out" --sources "${labels[@]}"
 stage=fit
-fit=(--scores "$out/scores.tsv" --axes "${axes[@]}" --baseline "$baseline")
+fit=(--scores "$out/scores.tsv" --axes "${axes[@]}" --baseline "$baseline" ${outcome[@]+"${outcome[@]}"})
 if [[ -n "${COVARIATES:-}" ]]; then
     read -r -a cov <<< "$COVARIATES"
     fit+=(--covariates "${cov[@]}")

@@ -9,7 +9,7 @@ from collections import Counter, defaultdict
 from contextlib import ExitStack
 from pathlib import Path
 
-from .workbench import _open, _prepare_vcf, _rows, _table, pedigree
+from .workbench import _open, _prepare_vcf, _roster, _rows, _table, _vcf
 
 
 def _write(path, data):
@@ -18,14 +18,6 @@ def _write(path, data):
 
 def _read(path):
     return json.loads(path.read_text())
-
-
-def _vcf(root, stem):
-    choices = [p for p in [root / (stem + suffix) for suffix in (".vcf", ".vcf.gz", ".vcf.bgz")]
-               if p.is_file()]
-    if len(choices) != 1:
-        raise ValueError(f"Supply exactly one {stem}.vcf[.gz] under {root}")
-    return choices[0]
 
 
 def demo(root):
@@ -152,8 +144,9 @@ def _training(root, out, method, dot):
     _write(grid / "span.json", _grid(grid / "map.tsv"))
 
 
-def plan(root, out, method, people, allow_dot):
-    pedigree(root / "samples.tsv", root / "pairs.tsv", out / "roster")
+def plan(root, out, method, people, allow_dot, relationships=None):
+    query = _vcf(root, "raw")
+    _roster(root, out / "roster", query, relationships)
     _training(root, out, method, allow_dot)
     rows = list(_rows(out / "roster" / "families.tsv", "family child parent1 parent2 y"))
     batches = []
@@ -166,7 +159,7 @@ def plan(root, out, method, people, allow_dot):
     _write(out / "plan.json", dict(method=method, batch_limit=people, batches=len(batches),
                                   sample_counts=[len(ids) for _, ids in batches],
                                   markers=_read(out / "grid" / "span.json")))
-    _split(_vcf(root, "raw"), batches)
+    _split(query, batches)
 
 
 def prepare_batch(out, folder, allow_dot, minimum, max_error):
@@ -274,6 +267,8 @@ def main(argv=None):
         opt = commands.add_parser(command)
         opt.add_argument("--out", type=Path, required=True)
         if command == "plan":
+            from .native import add_relationships
+            add_relationships(opt)
             opt.add_argument("--input", type=Path, required=True)
             opt.add_argument("--method", choices=("learn", "flare"), required=True)
             opt.add_argument("--people", type=int, required=True)
@@ -291,7 +286,7 @@ def main(argv=None):
     elif args.action == "audit-demo":
         audit_demo(args.out)
     elif args.action == "plan":
-        plan(args.input, args.out, args.method, args.people, args.allow_dot)
+        plan(args.input, args.out, args.method, args.people, args.allow_dot, args)
     elif args.action == "prepare":
         prepare_batch(args.out, args.batch, args.allow_dot, args.minimum, args.max_error)
     else:

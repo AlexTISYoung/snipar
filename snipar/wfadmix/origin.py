@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from scipy.special import expit
 
-from .estimate import pedigree, read_text
+from .estimate import pedigree, read_text, score_rows
 
 def anchors(child, p1, p2=None):
     """Return +1 if only hap1 can come from p1, -1 if only hap2, 0 otherwise."""
@@ -138,8 +138,7 @@ def score(families, vcf, calls, map_path, sources, out, weighting="bp",
         raise ValueError("Keep the original orientation evidence in a separate directory")
     learned = projection_metadata(calls, vcf, map_path, sources)
     out.mkdir(exist_ok=True, parents=True)
-    with read_text(families) as src:
-        rows = list(csv.DictReader(src, delimiter="\t"))
+    rows = score_rows(families)
     people = pedigree(rows)
     index = {s: i for i, s in enumerate(people)}
     fi, inv = np.unique([r["family"] for r in rows], return_inverse=True)
