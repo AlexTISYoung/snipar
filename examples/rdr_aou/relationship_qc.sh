@@ -10,11 +10,18 @@ mkdir -p "$out"
 : > "$out/chromosomes.list"
 while IFS=$'\t' read -r chrom vcf map panel; do
   [[ "$chrom" != chrom ]] || continue
+  if [[ -z "$panel" ]]; then panel="$map"; map=default; fi
+  if [[ "$panel" == map && ( "$map" == default || "$map" == . ) ]]; then
+    echo "Supply a separate SNP scaffold with the bundled map" >&2
+    exit 2
+  fi
   if [[ "$panel" == map ]]; then
     awk -v c="$chrom" '$1==c {print $1"\t"$4}' "$map" > "$out/$chrom.scaffold.tsv"
     panel="$out/$chrom.scaffold.tsv"
   fi
-  "$bcf" view -r "$chrom" -T "$panel" -S "$ids" -m2 -M2 -v snps -Ou "$vcf" |
+  targets=()
+  if [[ "$panel" != all ]]; then targets=(-T "$panel"); fi
+  "$bcf" view -r "$chrom" ${targets[@]+"${targets[@]}"} -S "$ids" -m2 -M2 -v snps -Ou "$vcf" |
     "$bcf" view -q 0.05:minor -e 'F_MISSING>0' -Ou |
     "$bcf" norm -d all -Oz -o "$out/$chrom.vcf.gz"
   "$bcf" index -ft "$out/$chrom.vcf.gz"

@@ -90,7 +90,9 @@ Workflow
 * **IBD alone.** :ref:`Start with phased BGEN or VCF <rdr_ibd_inputs>`.
   SNIPar supplies local sibling sharing. The chromosome script prepares
   VCF for duoHMM and hap-IBD. Both inputs enter ``snipar-rdr design``.
-  Use ``joint12`` for total heritability.
+  Use ``joint12`` for total heritability. For GRCh38 the default map
+  is bundled. See :doc:`reference panels, population maps and the
+  optional IBD and HBD model <ibd_hbd>`.
 * **SNPs alone.** Use ``snp-grm`` with BED, :ref:`phased BGEN
   <rdr_phased_bgen>` or VCF. Reuse the matrices for :doc:`SNP
   heritability <rdr_snp>` or :doc:`genetic correlation <rdr_correlations>`.
@@ -228,11 +230,26 @@ the genotype data and the sharing information you need.
   for two siblings, sibships of more than four, and incomplete sets of
   reported sibling pairs.
 
+* **Autozygosity or related parents.** The experimental ``--hbd``
+  option models identity within a person and between siblings. Use the
+  :doc:`worked example <ibd_hbd>` to distinguish sharing of physical
+  parental homologs from sharing by descent.
+
+**Working with a few families?** Supply frequencies and LD weights
+from a larger, ancestry-matched sample of unrelated people with
+``--ibd-reference``. SNIPar can :ref:`prepare both from genotypes
+<ibd_reference_panel>`. Estimating them in just a few families can
+severely underestimate sharing, particularly with unphased genotypes.
+The warning uses the number of full-sib groups in each caller batch.
+
 The map must use the same genome build as the genotypes. With
 ``--map``, SNIPar interpolates at typed markers and linearly extends
 the nearest terminal interval beyond each end. Without this option it
 uses informative BIM cM positions when available, otherwise the bundled
-GRCh38 deCODE map. For the HMM observation error, ``family.py`` estimates
+GRCh38 deCODE map with a warning. Add :ref:`population labels or
+ancestry proportions <ibd_transition_maps>` to vary the map used for
+meioses while keeping a common scale for lengths.
+For the HMM observation error, ``family.py`` estimates
 a rate from informative parent–offspring genotypes or falls back to 0.001.
 Set ``--p_error`` to provide a known rate. See the
 :ref:`map format <family_genetic_map>` and :ref:`IBD options <ibd.py>`.

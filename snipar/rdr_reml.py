@@ -19,8 +19,10 @@ def grm_main(argv):
         prog="snipar-rdr reml-grm",
         description="Stream a sparse diploid IBD matrix for marker analysis, optional IBD models or family REML.",
     )
-    for k in ("genotyped", "segments", "mask", "hbd", "out"):
+    for k in ("genotyped", "segments", "mask", "out"):
         p.add_argument("--" + k, type=Path, required=True)
+    p.add_argument("--hbd", type=Path,
+                   help="Same HBD tracts as the design. Omit only with complete native sibling HBD coverage.")
     p.add_argument("--sibling-design", type=Path, help="use the phased sibling relationships already integrated in this RDR design")
     roster = p.add_mutually_exclusive_group()
     roster.add_argument("--offspring-only", action="store_true", default=None,

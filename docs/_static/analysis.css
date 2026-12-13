@@ -25,3 +25,13 @@ table.estimator-options { width: 100%; }
 .wy-table-responsive table.estimator-options th,
 .wy-table-responsive table.estimator-options td { white-space: normal; }
 table.estimator-options td code { white-space: nowrap; }
+
+/* Keep the chromosome calibration results visible on a phone. */
+@media screen and (max-width: 520px) {
+  #validation-and-limits table.estimator-options th,
+  #validation-and-limits table.estimator-options td {
+    padding: .44rem .22rem;
+    font-size: .78rem;
+    font-variant-numeric: tabular-nums;
+  }
+}

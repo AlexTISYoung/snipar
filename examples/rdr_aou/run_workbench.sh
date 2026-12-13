@@ -2,19 +2,20 @@
 # Run the complete height example in a controlled workspace, or set RUN_THROUGH=segments
 # for the genotype-only stages. All paths below can be absolute or relative to launch.
 set -euo pipefail
-if [[ $# != 3 ]]; then
-  echo 'Usage: run_workbench.sh MOUNTED_V9_RELEASE GRCh38_MAP.zip NEW_OUTPUT_DIRECTORY' >&2
+if [[ $# != 2 && $# != 3 ]]; then
+  echo 'Usage: run_workbench.sh MOUNTED_V9_RELEASE [GRCh38_MAP.zip] NEW_OUTPUT_DIRECTORY' >&2
   exit 2
 fi
 aou="$(cd "$(dirname "$0")" && pwd)"
-release="$1"; mapzip="$2"; out="$3"
+release="$1"; out="${!#}"
 py="${PYTHON:-python}"
 rdr="${SNIPAR_RDR:-snipar-rdr}"
 end="${RUN_THROUGH:-fit}"
 [[ "$end" == fit || "$end" == segments ]] || { echo "RUN_THROUGH must be fit or segments" >&2; exit 2; }
 [[ ! -e "$out" ]] || { echo "Choose a new output directory for this run" >&2; exit 2; }
 mkdir -p "$out/scratch"
-opts=(--release "$release" --map-zip "$mapzip" --out "$out/inputs" --pcs "${N_PCS:-10}")
+opts=(--release "$release" --out "$out/inputs" --pcs "${N_PCS:-10}")
+if [[ $# == 3 ]]; then opts+=(--map-zip "$2"); fi
 if [[ -n "${PILOT_MAX_PEOPLE:-}" ]]; then
   opts+=(--pilot-max-people "$PILOT_MAX_PEOPLE" --pilot-seed "${PILOT_SEED:-20261203}")
 fi

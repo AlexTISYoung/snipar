@@ -16,6 +16,10 @@ observed-only analyses can start directly from the unpacked genotypes.
    inferred segments and use the parental dosages in a
    :ref:`GWAS with imputed parents <tutorial_imputed_gwas>`.
 
+:doc:`Calibrate sibling IBD and model autozygosity <ibd_hbd>`
+   Build an independent allele-frequency and LD panel, choose population
+   maps and compare physical and ancestral sharing in a simulated family.
+
 :ref:`Orient haplotypes from a phased VCF <tutorial_phased_vcf>`
    Use a pedigree and a recombination map to infer parental origin with
    duoHMM. Export paternal and maternal transmissions and inspect the
@@ -61,6 +65,7 @@ trait, continue to :doc:`heritability_analyses`.
    :maxdepth: 2
 
    Family workflow and GWAS <tutorial>
+   Reference panels and sibling HBD <ibd_hbd>
    Polygenic scores <pgs>
    Binary traits in R <pgs_binary>
    Correlations of SNP effects <correlate>

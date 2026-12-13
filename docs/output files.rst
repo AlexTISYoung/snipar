@@ -34,6 +34,8 @@ the standalone commands.
    * - ``family_genome.ibd.relatedness.tsv.gz``
      - One row per sibling pair. ``PropIBD_cM`` and ``PropIBD_Mb`` give
        posterior mean sharing weighted by genetic and physical distance.
+       With ``--hbd``, the table also gives :ref:`inbreeding, ancestral
+       sharing and corrected sharing <family_hbd>`.
    * - ``family_1.hdf5``
      - Imputed parental dosages when eligible families are analyzed with
        ``--impute``. Pass ``--imp family_@`` to GWAS or PGS.
@@ -44,9 +46,10 @@ the standalone commands.
 **Which sibling file should I use?** ``ibd.py`` and ``family.py --ibd``
 each write both the :ref:`pair summary <family_posterior_output>` and
 :ref:`local segments <ibd_segments_file>` in one run. Use the summary to
-look up overall sharing. For GRDR, the :ref:`phased VCF workflow <rdr_ibd_inputs>`
+look up overall sharing. For GRDR, the :ref:`phased BGEN or VCF workflow <rdr_ibd_inputs>`
 automatically converts the local segments to the intervals needed by
-``snipar-rdr design --sibling-states``.
+``snipar-rdr design --sibling-states``. With the optional joint HBD model,
+:ref:`integrate the posterior <sibling_hbd_design>` on the common mask.
 
 IBD segments file
 ------------------

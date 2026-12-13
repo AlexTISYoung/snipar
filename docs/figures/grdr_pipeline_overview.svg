@@ -34,8 +34,8 @@
     <text class="title" x="47" y="30">Select traits and keep genotyped relatives</text>
     <text x="10" y="57">Use <tspan class="flag">snipar-rdr screen</tspan> and <tspan class="flag">plan</tspan> to check family counts, trait overlap and memory.</text>
     <rect class="box input" x="10" y="74" width="700" height="62" rx="8"/>
-    <text class="strong" x="360" y="99" text-anchor="middle">Phased BGEN or VCF and genetic map for each chromosome</text>
-    <text x="360" y="121" text-anchor="middle">The chromosome script streams the BGEN scaffold to VCF for both callers.</text>
+    <text class="strong" x="360" y="99" text-anchor="middle">Phased BGEN or VCF for each chromosome</text>
+    <text x="360" y="121" text-anchor="middle">Use the bundled GRCh38 map or supply a matching map and SNP scaffold.</text>
     <path class="edge" d="M179 136 V166"/>
     <path class="edge" d="M541 136 V166"/>
   </g>
@@ -46,9 +46,9 @@
     <text class="strong blue" x="27" y="224">Pair summary in cM and Mb</text>
     <text class="file blue" x="27" y="246">*.ibd.relatedness.tsv.gz</text>
     <line class="rule" x1="27" y1="259" x2="331" y2="259"/>
-    <text class="strong blue" x="27" y="283">Sibling intervals for GRDR</text>
-    <text class="file blue" x="27" y="305">*.ibd.segments.gz</text>
-    <text x="27" y="334"><tspan class="file blue">sibling_ibd.py</tspan> maps states to cM.</text>
+    <text class="strong blue" x="27" y="283">Sibling inputs for GRDR</text>
+    <text x="27" y="307">IBD states or joint IBD/HBD posteriors</text>
+    <text x="27" y="334"><tspan class="file blue">sibling_ibd.py</tspan> uses the common map.</text>
     <text class="file blue" x="27" y="366">sibling_states.tsv.gz</text>
   </g>
   <g id="haplotype-calls">
@@ -56,7 +56,7 @@
     <text class="title amber" x="389" y="198">duoHMM → hap-IBD</text>
     <text class="strong amber" x="389" y="223">Haplotype segments and HBD</text>
     <text x="389" y="250">Refine phase with observed parents.</text>
-    <text x="389" y="271">Call IBD between and within people.</text>
+    <text x="389" y="271">Call IBD between people and HBD.</text>
     <text class="file amber" x="389" y="298">*.ibd.gz · *.hbd.gz</text>
     <line x1="389" y1="311" x2="693" y2="311" stroke="#dfc9ae"/>
     <text x="389" y="335">Map to cM and label copies 0 and 1.</text>

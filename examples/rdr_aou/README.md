@@ -14,7 +14,7 @@ snipar-rdr joint12 --help
 python -m snipar.scripts.ibd --help
 ```
 
-Install standalone duoHMM, bcftools, PLINK 2, KING and Java and place the hap-IBD jar and the GRCh38 PLINK-format genetic map archive inside the workspace. Install snipar with its compiled phased-genotype decoder. The sibling caller uses the verified pedigree and phased v9 genotypes. The haplotype-segment caller uses a copy of those genotypes refined by standalone duoHMM. Build the standalone binary from the authors’ source on the Workbench VM, or point `DUOHMM` at an installed binary. The source revision below was used in the synthetic test. It requires a C++ compiler, Boost iostreams and program_options, zlib and make.
+Install standalone duoHMM, bcftools, PLINK 2, KING and Java and place the hap-IBD jar inside the workspace. Install snipar with its compiled phased-genotype decoder. The sibling caller uses the verified pedigree and phased v9 genotypes. The haplotype-segment caller uses a copy of those genotypes refined by standalone duoHMM. Build the standalone binary from the authors’ source on the Workbench VM, or point `DUOHMM` at an installed binary. The source revision below was used in the synthetic test. It requires a C++ compiler, Boost iostreams and program_options, zlib and make.
 
 ```bash
 git clone https://github.com/jaredo/duohmm.git /tmp/rdr-duohmm
@@ -52,14 +52,15 @@ Mount the authorized v9 genomic release read-only. Set `RELEASE` to the mounted 
 
 ```bash
 export RELEASE=/mounted/controlled/v9
-export MAP_ZIP=/workspace/resources/plink.GRCh38.map.zip
 export HAP_IBD_JAR=/workspace/resources/hap-ibd.jar
 export GOOGLE_PROJECT=YOUR_WORKSPACE_BILLING_PROJECT
 export THREADS=8 JAVA_HEAP=16g
 out=/workspace/results/height-rdr-pilot
 PILOT_MAX_PEOPLE=1000 PILOT_SEED=20261203 \
-  bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$MAP_ZIP" "$out"
+  bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$out"
 ```
+
+The two-argument form exports SNIPar's bundled sex-averaged deCODE GRCh38 map for all callers and prints a build warning. To reproduce a run with a separate GRCh38 PLINK map archive, use `bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$MAP_ZIP" "$out"`. Keep the same map across pilots, full runs and cutoff comparisons. The synthetic fixture uses its own simulated map.
 
 The example caps the pilot at 1,000 candidate **people**, counting parents and unphenotyped relatives. After release QC and phased-VCF eligibility, it connects candidates using all PC-Relate edges at kinship ≥0.10, orders complete components by a seeded hash, and takes groups that fit the cap. Isolated candidates and components larger than the cap are omitted. No component is split. Selection precedes phenotype ascertainment, VCF subsetting, KING and IBD. The pilot bounds the number of genotypes in cohort-level computation. It still scans the release kinship and scaffold inputs. Inspect `inputs/audit.json` for the selected and oversized component counts. The pilot is intended for measurement and runtime checks; the cap can alter the family-size mix.
 
@@ -68,7 +69,7 @@ To run the full eligible roster, invoke the same wrapper without pilot variables
 ```bash
 unset PILOT_MAX_PEOPLE PILOT_SEED
 out=/workspace/results/height-rdr-v9
-bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$MAP_ZIP" "$out"
+bash examples/rdr_aou/run_workbench.sh "$RELEASE" "$out"
 ```
 
 The wrapper performs the following steps.
@@ -123,6 +124,33 @@ Inspect held-out residual variance and predicted SDs across the PC range. The me
 
 In a matched simulation with common direct heritability and a twofold variance gradient, child-PC standardization gained about 3% information. With an elevenfold gradient it gained 51%. The size of the gradient and the effect of scaling should be checked in the AoU data.
 
+### Calibrate sibling IBD in a pilot or small cohort
+
+By default the caller estimates allele frequencies and LD from the sibling sample it actually reads. Expect a warning with fewer than 500 full-sib groups. In a small pilot use a larger, ancestry-matched reference where possible. Within the controlled workspace select unrelated people who are outside the study families. Use the same build and the same SNP scaffold as the caller. The reference preparation step does not infer relationships.
+
+```bash
+ibd.py --make-reference --vcf /workspace/scaffold/chr@.vcf.gz \
+  --reference-keep /workspace/unrelated_ids.txt --out /workspace/reference/chr@
+export IBD_REFERENCE='/workspace/reference/chr@.ibd.reference.tsv.gz'
+```
+
+Set this before the pilot and use the same reference for the full run if comparing them. The builder writes A1 frequencies and inverse LD scores. The caller reports match counts, checks both alleles and drops unmatched SNPs. With supplied AF the sibling HMM applies its MAF threshold to the reference. The earlier bcftools scaffold filters and hap-IBD still use the released samples. If the pilot and full sample retain different sets of markers, compare their callable masks before comparing results. This option is independent of the SNP GRDR MAF/LD annotation.
+
+### Optional population maps and joint sibling HBD
+
+All participants remain eligible. Without any new settings, all families use the common map. To change crossover probabilities within the native caller, use a label file with columns `IID ancestry` containing any combination of the 26 1000 Genomes population codes and five superpopulation codes. A second format allows columns of ancestry proportions. Use `DEFAULT` for an explicit common map. The choices and [worked example](../../docs/ibd_hbd.rst) also describe how to use custom maps.
+
+```bash
+# Public data only. Prepare before entering a restricted environment if needed.
+snipar-maps prepare --groups ALL --out /workspace/resources/maps
+export ANCESTRY=/workspace/labels.tsv
+export ANCESTRY_MAPS=/workspace/resources/maps
+```
+
+Keep the label file in the workspace. Labels select native transition maps. Standalone duoHMM, hap-IBD, LD windows, mask lengths and all comparison cutoffs use the same common map. The map setting does not stratify the sample, replace PC adjustment or choose separate frequency panels.
+
+For a paired sensitivity run set `SIBLING_HBD=1` before the chromosome calls and choose a fresh output directory. This experimental option fits sibling autozygosity and sharing together. It integrates each sibling's inbreeding and the pair's ancestral sharing once on the final mask. It removes the temporary family posterior after writing the mask-specific summary. The joined `sibling_states.tsv.gz` then contains one row per pair per chromosome. The design reuses these values for sibling pairs and for their entries in the trio and REML matrices. It continues to use hap-IBD for sharing between families and HBD in other participants. Combining hard-state and posterior shards in one run is rejected.
+
 ### Starting from phased BGEN in another cohort
 
 The All of Us release loader discovers VCFs. To start from local phased BGEN, use the same chromosome script with a tab-separated manifest. Keep the column names below. The second column accepts a `.bgen` file or an indexed phased VCF.
@@ -132,7 +160,7 @@ chrom	vcf	map	scaffold
 chr1	panel/chr1.bgen	maps/chr1.map	markers/chr1.tsv
 ```
 
-Use a four-column PLINK map and a two-column chromosome and bp scaffold on the same genome build. Use a matching `.sample` file if the BGEN lacks sample IDs. Check the first listed allele is the intended REF and supply diploid phased calls. Both haplotype probabilities must exceed 0.99. The workflow removes scaffold sites with missing calls. Inspect the retained counts and gaps.
+For the bundled GRCh38 map set the third field to `default` or omit the map column from the header and rows. For another map provide a four-column PLINK file. Use a two-column chromosome and bp scaffold on the same build. For an already filtered SNP panel, `all` in the scaffold column selects every valid site within map support. Use a matching `.sample` file if the BGEN lacks sample IDs. Check the first listed allele is the intended REF and supply diploid phased calls. Both haplotype probabilities must exceed 0.99. The workflow removes scaffold sites with missing calls. Inspect the retained counts and gaps.
 
 ```bash
 bash examples/rdr_aou/call_chromosome.sh manifest.tsv chr1 genotyped.tsv families.tsv shards
@@ -150,9 +178,9 @@ Inspect `shards/chr*/chr*.family_phase.json` for the number of typed edges, geno
 
 At a locus, IBD0, IBD1 and IBD2 count how many parental copies the two siblings share. Their contributions to the diploid relationship are 0, ½ and 1. The design averages these values by genetic length. Where a sibling has HBD, the two homologs can share ancestry within that person. The design uses the observed haplotype-edge counts on those intervals to account for the additional copies. Elsewhere the phased snipar state supplies the sibling value. hap-IBD still supplies the haplotype identities needed to compare transmissions **between** families.
 
-In five sequenced 1000 Genomes families on chromosome 22, mean absolute error in relatedness on intervals validated by parental transmissions was 0.0229 for native phased snipar and 0.0940 for 2 cM hap-IBD with neither parent available. With one parent available it was 0.0081 and 0.0357. With a larger phasing panel and 1 cM hap-IBD, the methods nearly tied on individual IBD states (92.28% and 91.89%), while relatedness error still favored snipar (0.0214 and 0.0546). These are parent-masked, single-chromosome measurements in five families. The Workbench run uses the native caller’s allele-frequency and LD estimates. The external reference calibration explored in the chromosome benchmark is a separate experiment. [Chromosome 22 results and pipeline replay](sibling_chr22_validation.json) · [Quad validation method](https://doi.org/10.1038/s41588-022-01085-0) · [1000 Genomes release](https://doi.org/10.1016/j.cell.2022.08.004)
+In five sequenced 1000 Genomes families on chromosome 22, mean absolute error in relatedness on intervals validated by parental transmissions was 0.0229 for native phased snipar and 0.0940 for 2 cM hap-IBD with neither parent available. With one parent available it was 0.0081 and 0.0357. With a larger phasing panel and 1 cM hap-IBD, the methods nearly tied on individual IBD states (92.28% and 91.89%), while relatedness error still favored snipar (0.0214 and 0.0546). These are parent-masked, single-chromosome measurements in five families. These historical results predate the current LD sampling rule. Repeating the phased comparison on the same five families and 34,350 SNPs with both parents masked, mean absolute error for the hard calls was 0.0253 with ten siblings supplying frequencies and LD and 0.0034 with an external panel of 728 people. Use `IBD_REFERENCE` to apply this calibration. [Calibration and limitations](../../docs/ibd_hbd.rst#validation-and-limits) · [Chromosome 22 results and pipeline replay](sibling_chr22_validation.json) · [Quad validation method](https://doi.org/10.1038/s41588-022-01085-0) · [1000 Genomes release](https://doi.org/10.1016/j.cell.2022.08.004)
 
-Use a fresh output directory when switching an existing analysis. Inspect `joined/sibling_qc.json` or the individual `shards/chr*/chr*.sibling_ibd.json` files for the number of pairs, retained SNPs and callable cM on each chromosome. In SQLite `metadata`, `sibling_native_pair_cm` and `sibling_hbd_pair_cm` report how much genetic length came from each source, summed over pairs. Check the common mask before fitting. A genotype-only run (`RUN_THROUGH=segments`) writes all inputs for the design command below. `run_workbench.sh` runs it automatically for the standard height analysis.
+Use a fresh output directory when switching an existing analysis. Inspect `joined/sibling_qc.json` or the individual `shards/chr*/chr*.sibling_ibd.json` files for the number of pairs, retained SNPs and callable cM on each chromosome. With the default caller, in SQLite `metadata`, `sibling_native_pair_cm` and `sibling_hbd_pair_cm` report how much genetic length came from each source, summed over pairs. Check the common mask before fitting. A genotype-only run (`RUN_THROUGH=segments`) writes all inputs for the design command below. `run_workbench.sh` runs it automatically for the standard height analysis.
 
 ```bash
 snipar-rdr design --pedigree "$out/families.tsv" --genotyped "$out/genotyped.tsv" \

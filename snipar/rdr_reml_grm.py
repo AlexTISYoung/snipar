@@ -19,7 +19,7 @@ def sibling_values(design, lookup, mask_signature):
     """Use precisely the sibling values that entered this genotype-only design."""
     with sqlite3.connect(Path(design).resolve().as_uri()+"?mode=ro", uri=True) as db:
         meta = json.loads(db.execute("SELECT json FROM metadata").fetchone()[0])
-        if meta.get("sibling_ibd_source") != "snipar_phased":
+        if meta.get("sibling_ibd_source") not in ("snipar_phased", "snipar_hbd"):
             raise ValueError("--sibling-design requires a cache built with --sibling-states")
         if meta["mask_signature"] != mask_signature:
             raise ValueError("Sibling design and GRM require the same callable mask")
@@ -76,9 +76,18 @@ def build(genotyped, segments, mask, hbd, out, tmpdir=None, sibling_design=None,
         lookup = {who: j for j, who in enumerate(ids)}
     hbd_digest = hashlib.sha256() if sibling_design else None
     segment_digest = hashlib.sha256() if sibling_design else None
+    native = meta.get("sibling_ibd_source")=="snipar_hbd"
+    if not hbd and not native:
+        raise ValueError("--hbd is required unless the sibling design supplies all HBD estimates")
     f = rdr_hbd.load_hbd(hbd, lookup, masks, length, digest=hbd_digest)[1]
     if sibling_design and hbd_digest.hexdigest() != meta["hbd_signature"]:
         raise ValueError("GRM and sibling design require the same HBD tracts")
+    if native:
+        with sqlite3.connect(Path(sibling_design).resolve().as_uri()+"?mode=ro", uri=True) as db:
+            for who,value in db.execute("SELECT p.id,s.f FROM people p JOIN self_relatedness s USING(person)"):
+                f[lookup[who]] = value
+        if not hbd and len(f)!=len(lookup):
+            raise ValueError("Missing HBD estimates in the sibling design")
     n = len(ids)
     diagonal = np.array([1 + f.get(i, 0.0) for i in range(n)])
     metadata = dict(ids=np.array(ids), mask_cm=length, mask_signature=mask_signature,

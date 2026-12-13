@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="720" height="1258" viewBox="0 0 720 1258" role="img" aria-labelledby="title description">
   <title id="title">SNIPar workflows for family GWAS, polygenic scores and GRDR</title>
-  <desc id="description">Supply a phenotype for FGWAS, or SNP weights and a phenotype for FPGS. Observed unphased genotypes support sibling and trio analyses. Phase adds parent–offspring transmissions. With imputed parents the defaults are the Young et al. estimator for FGWAS and one- and two-generation models for FPGS. In panel B phased BGEN or VCF supplies SNIPar sibling intervals and duoHMM then hap-IBD segments to snipar-rdr design. BED, phased BGEN or VCF supplies snp-grm. Analyze IBD alone, SNPs alone, or both together. Robust FGWAS summary statistics from panel A plus matching within-family LD scores also estimate SNP heritability and genetic correlation through family_ld.py.</desc>
+  <desc id="description">Supply a phenotype for FGWAS, or SNP weights and a phenotype for FPGS. Observed unphased genotypes support sibling and trio analyses. Phase adds parent–offspring transmissions. With imputed parents the defaults are the Young et al. estimator for FGWAS and one- and two-generation models for FPGS. In panel B, a GRCh38 map is bundled. Phased BGEN or VCF supplies SNIPar sibling intervals and duoHMM then hap-IBD segments to snipar-rdr design. BED, phased BGEN or VCF supplies snp-grm. Analyze IBD alone, SNPs alone, or both together. Robust FGWAS summary statistics from panel A plus matching within-family LD scores also estimate SNP heritability and genetic correlation through family_ld.py.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto">
       <path d="M0 0 L10 5 L0 10 Z" fill="#415e70"/>
@@ -91,13 +91,14 @@
 
     <g id="segment-grdr">
       <rect class="box input" x="10" y="71" width="406" height="46" rx="7"/>
-      <text x="213" y="100" text-anchor="middle" class="strong">Phased BGEN or VCF and a genetic map</text>
+      <text x="213" y="90" text-anchor="middle" class="strong">Phased BGEN or VCF</text>
+      <text x="213" y="109" text-anchor="middle" class="brief">GRCh38 map included · supply a map for GRCh37</text>
       <path class="edge" d="M106 117 V142"/>
       <path class="edge" d="M316 117 V142"/>
       <rect class="box family" x="10" y="144" width="191" height="97" rx="8"/>
       <text x="106" y="170" text-anchor="middle" class="strong blue">SNIPar sibling IBD</text>
       <text x="106" y="196" text-anchor="middle" class="flag blue">family.py --ibd</text>
-      <text x="106" y="222" text-anchor="middle" class="brief">IBD0/1/2 intervals in cM</text>
+      <text x="106" y="222" text-anchor="middle" class="brief">IBD states or joint IBD/HBD</text>
       <rect class="box hap" x="216" y="144" width="200" height="97" rx="8"/>
       <text x="316" y="170" text-anchor="middle" class="strong amber">duoHMM → hap-IBD</text>
       <text x="316" y="196" text-anchor="middle" class="brief">Haplotype segments</text>

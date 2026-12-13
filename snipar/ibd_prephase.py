@@ -88,7 +88,7 @@ def origin_grid(reader, positions):
 
 
 def write_parent_origins(path, chrom, pairs, sample_ids, packed, markers, positions, ids, alleles,
-                         genetic_map, threads):
+                         genetic_map, threads, *, ancestry=None):
     """Run forward/backward duoHMM on the full chromosome before IBD pruning."""
     recombination = recombination_probabilities(positions, genetic_map - min(0., genetic_map[0]))
     worker_count, _ = plan_batches(len(pairs), 16 * len(markers), workers=threads,
@@ -101,7 +101,22 @@ def write_parent_origins(path, chrom, pairs, sample_ids, packed, markers, positi
             samples = np.unique(pairs[rows])
             local_pairs = np.searchsorted(samples, pairs[rows])
             phased = _unpack(packed, samples, markers, nan_integer)
-            origin, copy, _ = call_parental_origin(phased, local_pairs, recombination, threads=worker_count)
+            if ancestry is None:
+                origin, copy, _ = call_parental_origin(phased, local_pairs, recombination, threads=worker_count)
+            else:
+                # Group identical transition vectors but write in the original duo order.
+                blocks = {}
+                for i, key in enumerate(ancestry.duo_keys(pairs[rows])):
+                    blocks.setdefault(key, []).append(i)
+                ancestry.prepare(blocks)
+                origin = np.empty((len(local_pairs), len(markers)), dtype=np.int8)
+                copy = np.empty_like(origin)
+                for key, group in blocks.items():
+                    cm = ancestry.coordinates(key)
+                    r = recombination_probabilities(positions, cm - min(0., cm[0]))
+                    origin[group], copy[group], _ = call_parental_origin(
+                        phased, local_pairs[group], r, threads=min(len(group), worker_count),
+                    )
             writer.write(rows, slice(None), origin, copy, phased, local_pairs)
 
 
@@ -109,7 +124,8 @@ class PhasedPairInference:
     """Decode phased pairs or complete sibships, sharing marker data across a bounded thread pool."""
 
     def __init__(self, stack, genotypes, markers, freqs, genetic_map, weights, errors, switch_rate,
-                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior, max_sibship=2):
+                 n_pairs, threads, *, duos, duo_roles, origin_path, origin_markers, posterior, max_sibship=2, ancestry=None):
+        self.ancestry = ancestry
         self.genotypes = genotypes
         self.markers = markers
         self.freqs = freqs
@@ -200,6 +216,9 @@ class PhasedPairInference:
         paths = np.empty((len(pairs), nmarkers), dtype=np.int8)
         posterior = np.empty((len(pairs), nmarkers, 3), dtype=np.float32) if self.posterior else None
 
+        if self.ancestry is not None:
+            self.ancestry.prepare(self.ancestry.averaged(members) for _, members in tasks)
+
         def infer(task):
             edges, members = task
             calls = _unpack(self.genotypes, members, self.markers, -1)
@@ -212,16 +231,18 @@ class PhasedPairInference:
                 if np.any(child_rows >= 0):
                     options.update(self._family_labels(members, child_rows, origins, copies))
             switches = self.switch_rate * heterozygous
+            cm = (self.genetic_map if self.ancestry is None else
+                  self.ancestry.coordinates(self.ancestry.averaged(members)))
             if len(members) == 2:
                 hard, probabilities = infer_phased_pair_ibd(
-                    calls, self.freqs, self.genetic_map, switches, self.errors, **options,
+                    calls, self.freqs, cm, switches, self.errors, **options,
                 )
             else:
                 from snipar.ibd_phased_joint import infer_phased_joint_family
 
                 family_pairs = np.searchsorted(members, pairs[edges])
                 hard, probabilities = infer_phased_joint_family(
-                    calls, family_pairs, self.freqs, self.genetic_map, switches, self.errors, **options,
+                    calls, family_pairs, self.freqs, cm, switches, self.errors, **options,
                 )
             paths[edges] = hard
             if posterior is not None:

@@ -15,6 +15,10 @@ IBD, marker, joint and summary-statistic analyses.
    Start from phased BGEN or VCF. Combine SNIPar full-sibling states
    with hap-IBD segments on a common map. Build a single ``design.sqlite`` for all traits.
 
+:ref:`Choose a reference panel and sibling model <ibd_reference_panel>`
+   Calibrate the caller in a small sample. Learn when
+   :ref:`native sibling HBD <sibling_hbd_design>` can replace within-family tract calls.
+
 :doc:`Estimate heritability from segment IBD <rdr_ibd_tutorial>`
    Use a simulated pedigree with siblings, duos and trios. Count the
    informative relatives, fit GRDR and check how the family comparisons

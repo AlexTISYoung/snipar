@@ -134,13 +134,16 @@ def export_scaffold(bgen, chrom, ids, scaffold, lo, hi, output):
     """Export just the requested sample and site intersection, in requested ID order."""
     with open(ids) as f:
         people = [line.strip() for line in f if line.strip()]
-    selected = set()
-    with open(scaffold) as f:
-        for line in f:
-            if line.strip() and not line.startswith("#"):
-                contig, bp, *_ = line.split()
-                if _autosome(contig) == _autosome(chrom) and lo <= int(bp) <= hi:
-                    selected.add(int(bp))
+    if str(scaffold) == "all":
+        selected = range(lo,hi+1)
+    else:
+        selected = set()
+        with open(scaffold) as f:
+            for line in f:
+                if line.strip() and not line.startswith("#"):
+                    contig, bp, *_ = line.split()
+                    if _autosome(contig) == _autosome(chrom) and lo <= int(bp) <= hi:
+                        selected.add(int(bp))
     if not selected:
         raise ValueError(f"No matching BGEN scaffold positions for {chrom}")
     samples, blocks = phased_bgen([bgen], 256, keep=people, chrom=chrom, targets=selected)

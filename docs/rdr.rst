@@ -309,8 +309,8 @@ it has no weight in the main estimate.
 Preparing IBD calls from phased genotypes
 -----------------------------------------
 
-Start with phased BGEN or VCF genotypes, a genetic map and
-a pedigree identifying the genotyped relatives. Two siblings can share
+Start with phased BGEN or VCF genotypes and a pedigree identifying
+the genotyped relatives. The GRCh38 map is bundled. Two siblings can share
 one copy of an interval. To measure their relatedness we need the number
 of shared copies. To compare their transmissions with another family we
 also need to know **which haplotypes** share that interval.
@@ -319,7 +319,10 @@ The `All of Us v9 walkthrough
 <https://github.com/AlexTISYoung/snipar/tree/development/audit-performance/examples/rdr_aou>`_
 uses a phased VCF for each chromosome. For a cohort with phased BGEN,
 put the ``.bgen`` filename in the second column of the same four-column
-manifest (``chrom vcf map scaffold``). The header stays the same.
+manifest (``chrom vcf map scaffold``). Use ``default`` in the map column
+or omit that column to export the bundled GRCh38 map with a warning.
+Use a separate SNP scaffold or ``all`` for an already filtered panel.
+The map anchors alone are unsuitable as a genotype scaffold.
 ``call_chromosome.sh`` streams the selected people and scaffold sites
 to VCF, preserving copy order. The two branches in the :ref:`diagram
 <grdr_workflow_overview>` use the same filtered genotypes. This conversion
@@ -370,11 +373,19 @@ distinguish those cases. GRDR also needs the locations of HBD. Even
 with identical coverage and no HBD, an average of hard state calls can
 differ from the posterior mean.
 
-**How the calls are combined.** On intervals without HBD, a full-sibling
+**How the default calls are combined.** On intervals without HBD, a full-sibling
 state of 0, 1 or 2 contributes 0, 0.5 or 1 to the sibling relationship,
 weighted by genetic length. Where either sibling has HBD, the design
 counts sharing between individual haplotypes instead. Comparisons between
 families use the haplotype segments, including their copy labels.
+
+**Alternative for inbred families.** Set ``SIBLING_HBD=1`` to estimate
+the sibling relationship and both inbreeding coefficients directly from
+:ref:`native joint posteriors <sibling_hbd_design>`. The script integrates
+them once on the final mask. Between families it still uses hap-IBD.
+To calibrate a small panel set ``IBD_REFERENCE`` to the
+:ref:`AF and LD file <ibd_reference_panel>`. Use ``ANCESTRY`` and
+``ANCESTRY_MAPS`` to customize the :ref:`native crossover maps <ibd_transition_maps>`.
 
 Input files for the IBD analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -393,7 +404,7 @@ copies are numbered 0 and 1. All interval boundaries below are in cM.
    * - genotyped.tsv
      - id, including every typed offspring, parent and sibling in the design
    * - sibling_states.tsv.gz
-     - id1, id2, chrom, start_cm, end_cm, state
+     - id1, id2, chrom, start_cm, end_cm, state. With native HBD use the output from ``sibling-hbd`` instead.
    * - segments.tsv.gz
      - id1, hap1, id2, hap2, chrom, start_cm, end_cm
    * - mask.tsv

@@ -10,13 +10,21 @@ if [[ $# -ne 5 ]]; then
   exit 2
 fi
 manifest="$1"; chrom="$2"; typed="$3"; pedigree="$4"; dest="$5"
-readarray_compat=$(awk -F '\t' -v c="$chrom" '$1==c {print; n++} END {if(n!=1)exit 1}' "$manifest")
+readarray_compat=$(awk -F '\t' -v c="$chrom" '$1==c {if(NF==3)print $1"\t"$2"\tdefault\t"$3; else if(NF==4 && $4!="")print $1"\t"$2"\t"($3==""?"default":$3)"\t"$4; else exit 1; n++} END {if(n!=1)exit 1}' "$manifest")
 IFS=$'\t' read -r chr vcf map scaffold <<<"$readarray_compat"
 mkdir -p "$dest"
 if [[ -e "$dest/$chrom" ]]; then echo "Chromosome already published in this run directory" >&2; exit 1; fi
 tmp=$(mktemp -d "$dest/.$chrom.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 awk 'NR>1 {print $1}' "$typed" >"$tmp/ids"
+if [[ "$map" == default || "$map" == . ]]; then
+  if [[ "$scaffold" == map ]]; then
+    echo 'The bundled map is sparse. Provide a SNP scaffold or use all for a prefiltered panel.' >&2
+    exit 2
+  fi
+  map="$tmp/common.map"
+  "$py" -m snipar.map_panel export --chrom "$chrom" --out "$map"
+fi
 if [[ "$scaffold" == "map" ]]; then
   # Appropriate for dense variant-based maps. Sparse recombination maps require a separate panel.
   awk -v c="$chr" '$1==c {print $1"\t"$4}' "$map" >"$tmp/scaffold.tsv"
@@ -34,7 +42,9 @@ extract_scaffold() {
       --scaffold "$scaffold" --lo "${span%-*}" --hi "${span#*-}" |
       "$bcf" view -Ou -
   else
-    "$bcf" view -r "$region" -T "$scaffold" -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf"
+    local targets=()
+    if [[ "$scaffold" != all ]]; then targets=(-T "$scaffold"); fi
+    "$bcf" view -r "$region" ${targets[@]+"${targets[@]}"} -S "$tmp/ids" -v snps -m2 -M2 -Ou "$vcf"
   fi
 }
 extract_scaffold |
@@ -42,7 +52,16 @@ extract_scaffold |
   "$bcf" norm -d all -Oz -o "$tmp/$chrom.vcf.gz"
 # Sibling states use the filtered release phase. Native snipar uses the typed
 # parents in its own parent-aware step; both callers see the same genotypes.
-"$py" "$here/sibling_ibd.py" --vcf "$tmp/$chrom.vcf.gz" --pedigree "$pedigree" \
+sibling_args=()
+if [[ -n "${IBD_REFERENCE:-}" ]]; then sibling_args+=(--ibd-reference "$IBD_REFERENCE"); fi
+if [[ -n "${ANCESTRY:-}" ]]; then sibling_args+=(--ancestry "$ANCESTRY"); fi
+if [[ -n "${ANCESTRY_MAPS:-}" ]]; then sibling_args+=(--ancestry-maps "$ANCESTRY_MAPS"); fi
+case "${SIBLING_HBD:-0}" in
+  0) ;;
+  1) sibling_args+=(--hbd) ;;
+  *) echo "SIBLING_HBD must be 0 or 1" >&2; exit 2 ;;
+esac
+"$py" "$here/sibling_ibd.py" ${sibling_args[@]+"${sibling_args[@]}"} --vcf "$tmp/$chrom.vcf.gz" --pedigree "$pedigree" \
   --map "$map" --chrom "$chrom" --bcftools "$bcf" --threads "${THREADS:-4}" \
   --min-maf "${MIN_MAF:-0.01}" --out "$tmp/$chrom" >"$tmp/$chrom.sibling_ibd.log"
 origin_args=()
@@ -68,6 +87,9 @@ if [[ -n "${CALLABLE_MASK:-}" ]]; then mask_args=(--callable-mask "$CALLABLE_MAS
 "$py" "$here/workbench_inputs.py" chromosome --vcf "$analysis_vcf" \
   ${origin_args[@]+"${origin_args[@]}"} --map "$map" --chrom "$chrom" --pedigree "$pedigree" --ibd "$tmp/$chrom.ibd.gz" --hbd "$tmp/$chrom.hbd.gz" \
   --bcftools "$bcf" --sibling-support "$tmp/$chrom.sibling_support.tsv" --out "$tmp/$chrom" ${mask_args[@]+"${mask_args[@]}"}
+if [[ "${SIBLING_HBD:-0}" == 1 ]]; then
+  "$py" "$here/sibling_ibd.py" integrate --chrom "$chrom" --out "$tmp/$chrom"
+fi
 # Publish only complete per-chromosome directories, never combine old/new shards.
 if [[ -e "$dest/$chrom" ]]; then echo "Output $dest/$chrom exists. Use a new run directory." >&2; exit 1; fi
 "$py" -c 'import os,sys; os.rename(sys.argv[1],sys.argv[2])' "$tmp" "$dest/$chrom"

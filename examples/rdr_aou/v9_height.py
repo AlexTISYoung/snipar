@@ -203,6 +203,12 @@ def scaffold_from_bim(bims, vcfs, dest):
 
 
 def prepare_maps(archive, vcfs, dest):
+    if archive is None:
+        from snipar.map_panel import export_reference, warn_default
+        warn_default()
+        for n,files in vcfs.items():
+            export_reference(files[0][0],dest/f"chr{n}.map",warn=False)
+        return
     found = set()
     with zipfile.ZipFile(archive) as z:
         # Browning's public archive includes identical numeric and chr-prefixed
@@ -275,7 +281,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--release",required=True,type=Path,help="Mounted CDR v9 directory containing wgs/, known_issues/, microarray/")
     p.add_argument("--out",required=True,type=Path,help="New, workspace-local output directory")
-    p.add_argument("--map-zip",type=Path,required=True,help=f"PLINK GRCh38 map archive from {MAP_URL}")
+    p.add_argument("--map-zip",type=Path,help=f"Use a GRCh38 PLINK archive instead of bundled deCODE, e.g. {MAP_URL}")
     p.add_argument("--bim",action="append",type=Path,help="Override GRCh38 array BIM paths, repeat if needed")
     p.add_argument("--pcs",type=int,default=10)
     p.add_argument("--min-kin",type=float,default=.15,help="Initial candidate screen; KING verifies the relationships")

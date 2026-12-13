@@ -23,6 +23,8 @@ def mask_signature(masks):
 
 def load_hbd(path,idx,masks,genome,digest=None):
     """Union duplicate/overlapping positive HBD calls and intersect the common mask."""
+    if path is None:
+        return {}, defaultdict(float)
     by=defaultdict(list)
     for row in ibd.records(path,["id","chrom","start_cm","end_cm"],digest):
         if row["id"] not in idx or row["chrom"] not in masks:
@@ -76,16 +78,7 @@ def local_sharing(rows,left,right,genome,only_hbd=False):
     return r,delta2,valid
 
 
-def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch,sibling_states=None):
-    people=dest.execute("SELECT person,id,family FROM people ORDER BY person").fetchall()
-    idx={who:i for i,who,_ in people}
-    home={who:f for _,who,f in people}
-    groups=defaultdict(list)
-    for i,_,f in people:
-        groups[f].append(i)
-    hbd_digest = hashlib.sha256() if sibling_states else None
-    tracks,frac=load_hbd(hbd,idx,masks,genome,hbd_digest)
-    sharing=defaultdict(lambda:[0.,0.,True])
+def _from_tracts(scratch,segments,sibling_states,idx,home,groups,masks,tracks,genome,sharing,metadata):
     with sqlite3.connect(Path(scratch)/"within.sqlite") as con:
         con.execute("CREATE TABLE edge(i,j,ch,h,k,lo,hi)")
         def relevant_rows():
@@ -110,11 +103,29 @@ def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch,sibling_stat
         if sibling_states:
             from .rdr_sibling_states import integrate
             metadata.update(integrate(con,sibling_states,idx,home,groups,masks,tracks,genome,sharing))
-            metadata["hbd_signature"] = hbd_digest.hexdigest()
-            metadata["sibling_ibd_signature"] = hashlib.sha256(
-                "".join(metadata[k] for k in ("mask_signature","sibling_states_signature","genotyped_signature",
-                                               "hbd_signature","segments_signature")).encode()
-            ).hexdigest()
+
+
+def update_siblings(dest,segments,hbd,masks,genome,metadata,scratch,sibling_states=None):
+    people=dest.execute("SELECT person,id,family FROM people ORDER BY person").fetchall()
+    idx={who:i for i,who,_ in people}
+    home={who:f for _,who,f in people}
+    groups=defaultdict(list)
+    for i,_,f in people:
+        groups[f].append(i)
+    hbd_digest = hashlib.sha256() if sibling_states else None
+    tracks,frac=load_hbd(hbd,idx,masks,genome,hbd_digest)
+    sharing=defaultdict(lambda:[0.,0.,True])
+    from . import rdr_sibling_hbd
+    if rdr_sibling_hbd.is_summary(sibling_states):
+        metadata.update(rdr_sibling_hbd.integrate(sibling_states,idx,home,groups,masks,frac,genome,sharing))
+    else:
+        _from_tracts(scratch,segments,sibling_states,idx,home,groups,masks,tracks,genome,sharing,metadata)
+    if sibling_states:
+        metadata["hbd_signature"] = hbd_digest.hexdigest()
+        metadata["sibling_ibd_signature"] = hashlib.sha256(
+            "".join(metadata[k] for k in ("mask_signature","sibling_states_signature","genotyped_signature",
+                                           "hbd_signature","segments_signature")).encode()
+        ).hexdigest()
     # When attaching HBD to an older cache, compare all previously accepted
     # raw sibling totals. A mismatch indicates a different mask or IBD source.
     if not sibling_states:

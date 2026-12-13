@@ -224,7 +224,21 @@ ibd.py
 ``gposition`` (cM) columns. SNIPar interpolates between the map anchors and
 extrapolates linearly past either end using the slope of the nearest anchor
 interval. Without ``--map``, it uses informative BIM cM values when available
-or the bundled GRCh38 deCODE map, with linear extension at its endpoints.
+or the bundled GRCh38 deCODE map, with a warning. Use
+``--genome-build GRCh37`` to require a compatible input map.
+
+See :doc:`ibd_hbd` for the following options shared with ``family.py``.
+
+* ``--ibd-reference`` accepts A1 frequencies and/or inverse LD scores.
+  Create a panel with ``ibd.py --make-reference`` and optional
+  ``--reference-keep``.
+* ``--ancestry`` selects transition maps using population codes,
+  superpopulation codes or weights. Run ``snipar-maps prepare`` once,
+  or supply a custom manifest with ``--ancestry-maps``.
+* ``--hbd`` estimates autozygosity and ancestral sharing jointly with
+  transmission. Add ``--posterior`` to retain the data for GRDR or imputation.
+  With no informative parent–offspring pairs, the default observation
+  error rate is 0.001. Set ``--p_error`` to change it.
 
 ``--posterior`` writes one HDF5 file per chromosome at
 ``<out>_chr_<N>.ibd.posterior.hdf5``. An ``@`` in ``--out`` is replaced by the
@@ -266,7 +280,9 @@ sibling model's switch probability per retained heterozygote (default 0.002).
 the sibling model, and the imputer can still use the original phased
 genotypes. Use it with ``--joint`` to fit the
 joint dosage model even with phased inputs. ``--joint --phased-ibd`` requires
-phased input. Without ``--joint``, SNIPar fits each pair separately.
+phased input. Without ``--joint`` or ``--hbd``, SNIPar fits pairs
+separately. With ``--hbd``, complete sets of two to four siblings enter
+one family model, including observed parental genotypes.
 
 DuoHMM uses the genetic map on the input marker grid before the IBD MAF,
 missingness, and error filters. When it runs, SNIPar saves the origin and
@@ -294,6 +310,11 @@ allele frequencies, and explicit phase-switch and allele-error probabilities.
 It returns IBD state marginals and each sibling's phase-switch probabilities.
 During IBD2, equal switch rates give symmetric attribution of a relative
 phase switch. Unequal rates can change that attribution under the model.
+
+For a small sample, use ``ibd.py --make-reference`` on a separate panel
+and supply ``--ibd-reference`` when calling IBD. See the :ref:`worked
+example and file format <ibd_reference_panel>`. The LD scores from
+``--ld_out`` lack the allele columns required for matching.
 
 The :download:`1000 Genomes calibration script <../benchmarks/calibrate_ibd_posteriors.py>`
 holds out sites at positions divisible by five for Mendelian transmission

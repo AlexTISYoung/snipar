@@ -24,6 +24,7 @@ from numba import set_num_threads
 from snipar.resources import available_cpus
 from numba import config as numba_config
 import snipar.ibd
+from snipar import ancestry_maps, ibd_hbd_io, ibd_reference
 import numpy as np
 from snipar.errors import UninformativeParentOffspringError, estimate_genotyping_error_rate
 from snipar.ibd_output import Relatedness
@@ -53,6 +54,13 @@ parser.add_argument('--pedigree',
                     type=str,
                     default=None,
                     help='Address of pedigree file')
+ancestry_maps.add_options(parser)
+ibd_hbd_io.add_options(parser)
+ibd_reference.add_options(parser)
+parser.add_argument("--make-reference", action="store_true",
+                    help="Prepare marker frequencies and LD weights from an independent panel instead of fitting IBD.")
+parser.add_argument("--reference-keep", metavar="FILE",
+                    help="For --make-reference, list unrelated reference IDs, one per line or FID IID.")
 parser.add_argument('--map', type=str, help='SHAPEIT-format genetic map with pposition (bp) and gposition (cM) '
                                            'columns. SNIPar linearly extends the map at both ends.')
 parser.add_argument('--out',
@@ -124,7 +132,7 @@ def _load_relationships(args, *, allow_no_siblings=False, load_parental_origin=F
             raise ValueError("No sibling pairs found")
         sibpairs = np.empty((0, 2), dtype=str)
     print(f"Found {len(sibpairs)} full sibling pairs")
-    load_duos = _phased_with_duos(args) or load_parental_origin
+    load_duos = _phased_with_duos(args) or load_parental_origin or getattr(args, 'hbd', False)
     if ped is None and (args.p_error is None and not allow_no_siblings
                         or load_duos and args.agesex is not None):
         if args.agesex is None:
@@ -136,9 +144,11 @@ def _load_relationships(args, *, allow_no_siblings=False, load_parental_origin=F
 
 
 def _vcf_samples(args, available_ids):
+    if args.make_reference:
+        return ibd_reference.reference_ids(args.reference_keep) or set(available_ids)
     sibpairs, ped = _load_relationships(args)
     available = set(sibpairs.flat)
-    use_duos = ped is not None and _phased_with_duos(args)
+    use_duos = ped is not None and (_phased_with_duos(args) or getattr(args, 'hbd', False))
     if args.p_error is None or use_duos:
         available.update(ped[:, 1:4].flat)
     available.intersection_update(available_ids)
@@ -256,12 +266,31 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
     else:
         raise ValueError('Max error probability must be between 0 and 1')
 
+    if getattr(args, 'make_reference', False):
+        from snipar.observed import open_observed
+
+        if args.king or args.pedigree or args.ibd_reference or args.ancestry or args.ancestry_maps or args.hbd:
+            raise ValueError("Use --make-reference with an unrelated genotype panel and optional --reference-keep only")
+        selected = ibd_reference.reference_ids(args.reference_keep)
+        outputs = []
+        for bed,bgen,chrom in zip(bedfiles,bgenfiles,chroms):
+            with open_observed(bed,bgen,num_threads=num_threads) as source:
+                outputs.append(ibd_reference.build_chromosome(
+                    source, args.out, chrom, args.map, selected, min_maf, max_missing, args.genome_build,
+                ))
+        return outputs
+    if getattr(args, 'reference_keep', None):
+        raise ValueError("--reference-keep requires --make-reference")
     relationships = getattr(args, "_vcf_relationships", None)
     if relationships is None:
         relationships = _load_relationships(args, allow_no_siblings=allow_no_siblings or origin_only,
                                             load_parental_origin=all_parental_origin or origin_only)
     sibpairs, ped = relationships
 
+    ancestry = ancestry_maps.from_args(args, ped)
+    hbd = ibd_hbd_io.options(args)
+    if hbd is not None and origin_only:
+        raise ValueError('--hbd requires sibling IBD inference')
     error_prob = .001 if args.p_error is None else args.p_error
     if not 0 <= error_prob <= 1:
         raise ValueError("--p_error must be between 0 and 1")
@@ -294,12 +323,11 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                 error_prob, estimates_by_chromosome = estimate_genotyping_error_rate(
                     ped, bedfiles=[bedfiles[i] for i in indices] if args.bed is not None else None,
                     bgenfiles=[bgenfiles[i] for i in indices] if args.bgen is not None else None,
-                    min_maf=min_maf, allow_missing=allow_no_siblings,
+                    min_maf=min_maf, allow_missing=True,
                 )
             except UninformativeParentOffspringError:
-                if not allow_no_siblings:
-                    raise
-                print(f'Using genotyping error probability {error_prob:g}; no informative parent-offspring genotypes')
+                print(f'WARNING: Using genotyping error probability {error_prob:g} because no informative '
+                      'parent-offspring genotypes are available. Supply --p_error to change it.')
             else:
                 chrom_error = [error_prob] * len(chroms)
                 if estimates_by_chromosome is not None:
@@ -316,7 +344,7 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
     use_pedigree = (_phased_with_duos(args) or all_parental_origin or origin_only) and not getattr(args, 'no_duohmm', False)
     outputs = []
     for i, chrom in enumerate(chroms):
-        joint = getattr(args, 'joint', False) and not origin_only
+        joint = (getattr(args, 'joint', False) or hbd is not None) and not origin_only
         if per_chrom is not None:
             rows, ped = per_chrom[chrom]
             batches, eligible = [rows], None
@@ -353,8 +381,11 @@ def run_prepared(args, *, all_parental_origin=False, allow_no_siblings=False, or
                     min_length=min_length, mapfile=args.map, ibdmatrix=args.ibdmatrix,
                     ld_out=args.ld_out, min_maf=min_maf, max_missing=max_missing,
                     max_error=max_error, num_threads=num_threads, posterior_callback=store,
+                    reference_path=getattr(args,'ibd_reference', None),
+                    ancestry=ancestry, genome_build=getattr(args, 'genome_build', None),
                     joint=joint, joint_pair_mask=None if eligible is None else eligible[rows],
                     phased_ibd=phase, phase_switch_rate=getattr(args, 'phase_switch_rate', .002),
+                    hbd=hbd, hbd_pedigree=ped if hbd is not None else None,
                     pedigree=ped if use_pedigree else None, all_parental_origin=all_parental_origin,
                     allow_no_siblings=allow_no_siblings, origin_only=origin_only,
                 )

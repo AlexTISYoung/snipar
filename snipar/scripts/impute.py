@@ -76,7 +76,7 @@ _MARKER_COLUMNS = FAMILY_MARKER_FIELDS | {"maf_coefs"}
 _MARKER_VECTORS = {
     "pos", "non_duplicates", "ratio_ibd0", "mendelian_error_ratio",
     "estimated_genotyping_error", "parent_ratio_backup", "sib_ratio_backup",
-    "posterior_num_sibships",
+    "posterior_num_sibships", "hbd_num_sibships",
     "standard_f", "maf_TSS", "maf_RSS1", "maf_RSS2", "maf_R2_1", "maf_R2_2",
     "maf_larger1", "maf_less0",
 }
@@ -508,10 +508,19 @@ def run_imputation(data):
             if n_local_duos:
                 recombination = _parent_origin_recombination(bim, markers, positions, data.get("parent_origin_map"))
                 logging.info("Inferring parent of origin for %d parent-offspring pairs", n_local_duos)
+        joint_hbd = None
         if posteriors is not None:
             positions = bim["coordinate"].to_numpy(dtype=np.int64)[markers]
             identifiers = bim["id"].to_numpy(dtype="S")[markers]
             posteriors.align(positions, identifiers)
+            if "hbd" in posteriors.file:
+                if control:
+                    raise ValueError("HBD posteriors condition on typed parents. Mask the parent before IBD "
+                                     "inference for controls instead of using -c.")
+                from snipar.imputation.hbd import FamilyHBDImputation
+                joint_hbd = FamilyHBDImputation(
+                    posteriors, sibships, genotypes, positions, identifiers, _imputation_alleles(bim,markers),
+                )
             logging.info("Matched %d sibling pairs to IBD posteriors", len(pair_posterior_index))
         genotypes.id_rows = None
         del ibd, ped_ids
@@ -598,6 +607,9 @@ def run_imputation(data):
                            posterior_hard_fallback=ibd_address is None, **origin_args)
                     if parent_origin:
                         del origin, parent_haplotype, origin_args
+                    if joint_hbd is not None:
+                        joint_hbd.apply(first, stop, None if phased is None else phased[:, retained],
+                                        dosages[:, retained], freqs, metadata)
                     del phased, dosages, freqs, posterior_block
                     target, order = slice(first, stop), None
                     if marker_order is not None:

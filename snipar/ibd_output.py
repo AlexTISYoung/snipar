@@ -27,6 +27,7 @@ class Relatedness:
         self.pairs = pairs
         self.lengths = np.zeros((len(pairs), 2, 3))
         self.spans = np.zeros((len(pairs), 2))
+        self.hbd = None
         self.chromosomes = np.zeros(len(pairs), dtype=np.int32)
 
     @contextmanager
@@ -35,7 +36,7 @@ class Relatedness:
         weights = span = output = scratch = target = None
         written = 0
 
-        def store(chrom, pairs, snps, positions, genetic_map, probabilities, pair_indices):
+        def store(chrom, pairs, snps, positions, genetic_map, probabilities, pair_indices, *, hbd=None):
             nonlocal weights, span, output, scratch, target, written
             if weights is None:
                 weights = _interval_weights(positions, genetic_map)
@@ -56,6 +57,10 @@ class Relatedness:
                                           compression='lzf', shuffle=True)
             selected = rows[pair_indices]
             self.lengths[selected] += np.einsum('pmk,dm->pdk', probabilities, weights, dtype=np.float64)
+            if hbd is not None:
+                if self.hbd is None:
+                    self.hbd = np.zeros_like(self.lengths)
+                self.hbd[selected] += np.einsum('pmk,dm->pdk', hbd.sharing, weights, dtype=np.float64)
             self.spans[selected] += span
             self.chromosomes[selected] += 1
             if output is not None:
@@ -64,8 +69,13 @@ class Relatedness:
                 output['pairs'][written:stop] = encode_str_array(pairs)
                 output['probabilities'].resize(stop, axis=0)
                 output['probabilities'][written:stop] = probabilities
+                if hbd is not None:
+                    hbd.write(output, written)
                 written = stop
 
+        # Pair summaries require marginal probabilities, but only the
+        # posterior archive needs observed genotype checks and dosages.
+        store.retain_family_evidence = posterior_prefix is not None
         try:
             yield store
             if output is not None:
@@ -84,12 +94,18 @@ class Relatedness:
             with gzip.open(pending, 'wt', compresslevel=3, encoding='utf-8') as output:
                 columns = ('ID1', 'ID2', 'N_CHR', 'Span_cM', 'IBD0_cM', 'IBD1_cM', 'IBD2_cM',
                            'PropIBD_cM', 'Span_Mb', 'IBD0_Mb', 'IBD1_Mb', 'IBD2_Mb', 'PropIBD_Mb')
+                if self.hbd is not None:
+                    columns += tuple(f'{key}_{unit}' for unit in ('cM', 'Mb') for key in ('F1', 'F2', 'R', 'D'))
                 output.write('\t'.join(columns) + '\n')
                 for row in np.flatnonzero(self.chromosomes):
                     values = []
                     for lengths, span in zip(self.lengths[row], self.spans[row]):
                         share = (.5 * lengths[1] + lengths[2]) / span if span > 0 else np.nan
                         values.extend(f'{value:.10g}' for value in (span, *lengths, share))
+                    if self.hbd is not None:
+                        for sums, span in zip(self.hbd[row], self.spans[row]):
+                            x, y, r = sums / span if span > 0 else (np.nan, np.nan, np.nan)
+                            values.extend(f'{v:.10g}' for v in (x,y,r,r-.5*(x+y)))
                     output.write('\t'.join((*self.pairs[row], str(self.chromosomes[row]), *values)) + '\n')
             pending.replace(target)
         return target

@@ -12,6 +12,15 @@ import tempfile
 def join_sibling_states(chromosomes, shards, joined, chromosome_qc, ids):
     """Count and check the states while copying; hold just the dyad roster in memory."""
     header = b"id1\tid2\tchrom\tstart_cm\tend_cm\tstate\n"
+    first = chromosomes[0]
+    caller = json.loads((shards/first/f"{first}.sibling_ibd.json").read_text()).get("caller")
+    native = caller=="snipar_hbd"
+    if native:
+        from snipar.rdr_ibd import mask_and_origins
+        from snipar.rdr_sibling_hbd import HEADER,signature
+        header = HEADER.encode()
+    elif caller!="snipar_phased":
+        raise ValueError("Unrecognized sibling caller")
     expected = None
     samples = {i.encode() for i in ids}
     reports = []
@@ -22,7 +31,7 @@ def join_sibling_states(chromosomes, shards, joined, chromosome_qc, ids):
             qc = json.loads(Path(str(prefix)+".sibling_ibd.json").read_text())
             n, markers, intervals = (qc.get(k) for k in ("sibling_pairs","retained_markers","state_intervals"))
             support = qc.get("native_marker_support_cm")
-            if (qc.get("chromosome") != chrom or qc.get("caller") != "snipar_phased" or
+            if (qc.get("chromosome") != chrom or qc.get("caller") != caller or
                     any(type(x) is not int or x < 0 for x in (n, markers, intervals)) or
                     markers > summary["markers"]):
                 raise ValueError(f"{chrom}: invalid phased sibling caller QC")
@@ -32,18 +41,31 @@ def join_sibling_states(chromosomes, shards, joined, chromosome_qc, ids):
             elif (markers < 2 or not n <= intervals <= n*markers or
                     not isinstance(support,(int,float)) or not math.isfinite(support) or support <= 0):
                 raise ValueError(f"{chrom}: inconsistent native sibling coverage QC")
+            if native:
+                mask = mask_and_origins(str(prefix)+".mask.tsv",None)[0][chrom]
+                mask_id,cm = signature(chrom,mask)
+                mask_id = mask_id.encode()
             pairs = set()
             count = 0
             with gzip.open(str(prefix)+".sibling_states.tsv.gz","rb") as src:
                 if src.readline() != header:
                     raise ValueError(f"{chrom}: invalid phased sibling state header")
                 for line in src:
-                    a,b,c,lo,hi,state = line.rstrip(b"\r\n").split(b"\t")
-                    start, end = float(lo), float(hi)
-                    if (a == b or a not in samples or b not in samples or c != chrom.encode()
-                            or state not in (b"0", b"1", b"2") or not math.isfinite(start)
-                            or not math.isfinite(end) or end <= start):
-                        raise ValueError(f"{chrom}: invalid phased sibling state row")
+                    if native:
+                        from snipar.rdr_sibling_hbd import validate
+                        a,b,c,sha,span,f,g,r = line.rstrip(b"\r\n").split(b"\t")
+                        validate(float(f),float(g),float(r))
+                        if (sha!=mask_id or not math.isclose(float(span),cm,rel_tol=1.e-10)
+                                or tuple(sorted((a,b))) in pairs):
+                            raise ValueError(f"{chrom}: incorrect mask or duplicate dyad in sibling HBD output")
+                    else:
+                        a,b,c,lo,hi,state = line.rstrip(b"\r\n").split(b"\t")
+                        start,end = float(lo),float(hi)
+                        if (state not in (b"0", b"1", b"2") or not math.isfinite(start)
+                                or not math.isfinite(end) or end <= start):
+                            raise ValueError(f"{chrom}: invalid phased sibling state row")
+                    if a==b or a not in samples or b not in samples or c!=chrom.encode():
+                        raise ValueError(f"{chrom}: invalid sibling identity or chromosome")
                     pairs.add((a,b) if a<b else (b,a))
                     count += 1
                     dest.write(line)

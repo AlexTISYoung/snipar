@@ -5,6 +5,7 @@ import csv
 import gzip
 import json
 import subprocess
+import sys
 from collections import defaultdict
 from itertools import combinations, groupby
 from pathlib import Path
@@ -141,6 +142,12 @@ def run(args):
                "--p_error", "0.001", "--min_maf", str(args.min_maf), "--threads", str(args.threads),
                "--no-quality-filter", "--ld_out", "--map", str(native_map), "--chr_range", number,
                "--out", str(raw / "chr@")]
+        for key in ("ancestry","ancestry_maps","ibd_reference"):
+            value = getattr(args,key,None)
+            if value:
+                opt.extend(["--"+key.replace("_","-"),str(value)])
+        if getattr(args,"hbd",False):
+            opt.extend(["--hbd","--posterior"])
         ibd.main(ibd.parser.parse_args(opt))
         bp, cm = native_grid(raw / f"chr{number}.l2.ldscore.gz", number, map_bp, map_cm)
         ranges = support_ranges(cm, args.max_gap_cm)
@@ -151,17 +158,51 @@ def run(args):
     ranges = [(lo, hi) for lo, hi in np.round(ranges, 9) if hi > lo]
     if not ranges:
         raise ValueError("No callable sibling-marker intervals on the shared genetic map")
-    intervals = write_states(native, prefix + ".sibling_states.tsv.gz", args.chrom, expected, bp, edges)
+    hbd = getattr(args,"hbd",False)
+    intervals = None if hbd else write_states(native, prefix + ".sibling_states.tsv.gz", args.chrom, expected, bp, edges)
     with open(prefix + ".sibling_support.tsv", "w") as f:
         print("chrom", "start_cm", "end_cm", sep="\t", file=f)
         for lo, hi in ranges:
             print(args.chrom, f"{lo:.9f}", f"{hi:.9f}", sep="\t", file=f)
-    qc = dict(chromosome=args.chrom, caller="snipar_phased", sibling_pairs=len(expected),
+    qc = dict(chromosome=args.chrom, caller="snipar_hbd" if hbd else "snipar_phased", sibling_pairs=len(expected),
               retained_markers=len(bp), state_intervals=intervals, max_marker_gap_cm=args.max_gap_cm,
               native_marker_support_cm=sum(b-a for a,b in ranges) if expected else None,
               genotype_error=0.001, min_maf=args.min_maf, ld_sampling_seed=20261128,
+              ibd_reference=bool(getattr(args,"ibd_reference",None)),
+              ancestry_maps=bool(getattr(args,"ancestry",None)),
               input_phase="filtered_release", internal_parent_phasing=True)
     Path(prefix + ".sibling_ibd.json").write_text(json.dumps(qc, indent=2) + "\n")
+
+
+def integrate(chrom, output):
+    """The final mask becomes available after the two calling steps."""
+    from snipar.rdr_sibling_hbd import summarize
+
+    meta = Path(str(output)+".sibling_ibd.json")
+    qc = json.loads(meta.read_text())
+    if qc["caller"]!="snipar_hbd" or qc["chromosome"]!=chrom:
+        raise ValueError("Expected a native HBD run for this chromosome")
+    posterior = output.parent/"native_siblings"/f"chr{chrom.removeprefix('chr')}.ibd.posterior.hdf5"
+    n = qc["sibling_pairs"]
+    records = summarize([posterior] if n else [], str(output)+".mask.tsv",
+                        str(output)+".sibling_states.tsv.gz",allow_empty=(n==0))
+    if records!=n:
+        raise ValueError("Sibling HBD posterior count disagrees with verified pedigree")
+    qc["state_intervals"] = records
+    meta.write_text(json.dumps(qc,indent=2)+"\n")
+    # This intermediate also contains family genotypes. Do not keep a second
+    # chromosome-sized copy once the signed, mask-specific moments are saved.
+    if n:
+        posterior.unlink()
+
+
+if __name__=="__main__" and sys.argv[1:2]==["integrate"]:
+    parser = argparse.ArgumentParser(description="Integrate HBD calls on the final common mask.")
+    parser.add_argument("--chrom",required=True)
+    parser.add_argument("--out",type=Path,required=True)
+    args = parser.parse_args(sys.argv[2:])
+    integrate(args.chrom,args.out)
+    raise SystemExit(0)
 
 
 if __name__ == "__main__":
@@ -169,6 +210,10 @@ if __name__ == "__main__":
     for name in ("vcf", "pedigree", "map", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--chrom", required=True)
+    parser.add_argument("--hbd",action="store_true",help="Joint sibling IBD and HBD. Run integrate once the mask is ready.")
+    parser.add_argument("--ibd-reference",type=Path)
+    parser.add_argument("--ancestry",type=Path)
+    parser.add_argument("--ancestry-maps",type=Path)
     parser.add_argument("--bcftools", default="bcftools")
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--min-maf", type=float, default=0.01)

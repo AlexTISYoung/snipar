@@ -56,10 +56,14 @@ def build_design(args):
         raise FileExistsError(f"choose a new design path: {out}")
     out.parent.mkdir(parents=True, exist_ok=True)
     sibling_states = getattr(args, "sibling_states", None)
-    if sibling_states and not getattr(args, "hbd", None):
+    from .rdr_sibling_hbd import is_summary
+    posterior_siblings = is_summary(sibling_states)
+    if posterior_siblings and getattr(args,"copy_reference",False):
+        raise ValueError("--copy-reference requires local transmission states, not sibling-hbd summaries")
+    if sibling_states and not posterior_siblings and not getattr(args, "hbd", None):
         raise ValueError("--sibling-states requires measured --hbd on the same mask")
     segments_digest = hashlib.sha256() if sibling_states else None
-    cache_contrasts = bool(getattr(args, 'hbd', None))
+    cache_contrasts = bool(getattr(args, 'hbd', None)) or posterior_siblings
     qc = defaultdict(int)
     qc["one_parent_origin_fractions"] = []
     mask, length, origins = ibd.mask_and_origins(args.mask, args.origins)
@@ -78,6 +82,12 @@ def build_design(args):
     roster = _reference(args.pedigree, args.genotyped)
     if not roster:
         raise ValueError("no genotyped child has an observed sibling or biological parent")
+    if posterior_siblings and not getattr(args,"hbd",None):
+        from collections import Counter
+        sizes = Counter(row[2] for row in roster)
+        covered = {row[0] for row in roster if sizes[row[2]]>1}
+        if any(row["id"] not in covered for row in ibd.records(args.genotyped, ["id"])):
+            raise ValueError("Supply --hbd for genotyped people without a sibling in the native HBD analysis")
     ix = {row[0]: j for j, row in enumerate(roster)}
     block_names = sorted({row[1] for row in roster})
     block_ix = {name:i for i,name in enumerate(block_names)}
@@ -159,8 +169,8 @@ def build_design(args):
                     qc["segments_signature"] = segments_digest.hexdigest()
                     qc["genotyped_signature"] = ibd.roster_signature(
                         row["id"] for row in ibd.records(args.genotyped, ["id"]))
-                if getattr(args,"hbd",None):
-                    rdr_hbd.update_siblings(dest,args.segments,args.hbd,mask,length,qc,scratch,sibling_states)
+                if cache_contrasts:
+                    rdr_hbd.update_siblings(dest,args.segments,getattr(args,"hbd",None),mask,length,qc,scratch,sibling_states)
                 original_segments = {}
                 if sibling_states:
                     # Siblings can also occur as parents of children in other trios.
@@ -172,6 +182,11 @@ def build_design(args):
                             original_segments[pair] = trio_kin.replace(dest, pair, r)
                 rdr_trios.store(dest,families,ix,trio_kin,mask,length,getattr(args,"hbd",None),
                                 segment_overrides=original_segments)
+                if posterior_siblings:
+                    # An offspring can also be a parent in another trio.
+                    dest.execute("""UPDATE trio_members SET f=COALESCE((
+                        SELECT s.f FROM people p JOIN self_relatedness s ON s.person=p.person
+                        WHERE p.id=trio_members.id),f)""")
                 qc["trio_sibling_substitutions"] = len(original_segments)
                 dest.execute("CREATE TABLE metadata(json TEXT)")
                 dest.execute("INSERT INTO metadata VALUES(?)",(json.dumps(dict(qc),allow_nan=False),))

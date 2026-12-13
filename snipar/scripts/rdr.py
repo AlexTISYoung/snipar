@@ -7,6 +7,9 @@ from snipar import rdr
 
 def main(argv=None):
     argv=list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["sibling-hbd"]:
+        from snipar.rdr_sibling_hbd import main as sibling_hbd
+        return sibling_hbd(argv[1:])
     if argv[:1] == ["balance"]:
         from snipar.rdr_balance import main as balance
         return balance(argv[1:])
@@ -48,6 +51,7 @@ def main(argv=None):
         return mask_parents(argv[1:])
     p=argparse.ArgumentParser(prog="snipar-rdr",description=__doc__)
     commands=p.add_subparsers(dest="command",required=True)
+    commands.add_parser("sibling-hbd",help="integrate native sibling IBD and HBD posteriors on the analysis mask")
     compact=commands.add_parser("pack",help="make a separate lossless design for faster repeated fits")
     compact.add_argument("--design", required=True)
     compact.add_argument("--out", required=True)
@@ -58,7 +62,7 @@ def main(argv=None):
                    help="Use lossless numerical blocks. Automatic for large designs. "
                         "Use --no-pack-pairs for row-wise SQLite storage.")
     d.add_argument("--hbd",help="observed within-person IBD tracts, complete on the same callable mask; enables self-adjusted sibling sum and difference")
-    d.add_argument("--sibling-states",help="complete phased full-sib IBD states in cM (id1,id2,chrom,start_cm,end_cm,state); use with --hbd")
+    d.add_argument("--sibling-states",help="Full-sib IBD state intervals in cM with --hbd, or output from sibling-hbd. Supply --hbd for other people.")
     d.add_argument("--copy-reference", action="store_true",
                    help="research option for ≥3 siblings. Count distinct observed copies once on untyped sides. Requires --sibling-states")
     d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
