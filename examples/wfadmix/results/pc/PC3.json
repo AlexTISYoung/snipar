@@ -1,0 +1,285 @@
+{
+  "audit": {
+    "pc": "PC3",
+    "loading_sha256": "a1e9c3644ea2562c086f42f4f1ee253bb8410171aaad885600244863879e7daf",
+    "M": 200,
+    "requested_nonzero": 200,
+    "matched": 200,
+    "min_coverage": 0.98,
+    "variant_status": {
+      "used": 200
+    },
+    "families": 48,
+    "retained": 48,
+    "snipar_eligible": 80,
+    "snipar_center_shift": 0.007384617356821056,
+    "snipar_sha": "e2afa3c65e486503a97da92f01e18a90862a8e43"
+  },
+  "calibration": {
+    "pairs": 60,
+    "transmitted_on_parent": 0.5699847542915562,
+    "trios": 20,
+    "max_trio_sum_error": 1.1102230246251565e-16
+  },
+  "child_fit": {
+    "axes": [
+      "PC3"
+    ],
+    "baseline": null,
+    "covariates": [],
+    "units": "outcome per specified diploid score unit",
+    "rows": 88,
+    "models": {
+      "pooled": {
+        "children": 88,
+        "families": 48,
+        "residual_ss": [
+          0.10197041955706532
+        ],
+        "status": "ok",
+        "beta": [
+          1.5619766946846605
+        ],
+        "se": [
+          7.754436044459181
+        ],
+        "covariance": [
+          [
+            60.13127836760775
+          ]
+        ],
+        "lower": [
+          -14.037936457080264
+        ],
+        "upper": [
+          17.161889846449583
+        ],
+        "condition": 1.0
+      },
+      "trios": {
+        "children": 20,
+        "families": 16,
+        "residual_ss": [
+          0.020132228162691602
+        ],
+        "status": "ok",
+        "beta": [
+          -2.7628145599972544
+        ],
+        "se": [
+          14.54436952499328
+        ],
+        "covariance": [
+          [
+            211.53868487955327
+          ]
+        ],
+        "lower": [
+          -33.76340437449764
+        ],
+        "upper": [
+          28.237775254503127
+        ],
+        "condition": 1.0,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable."
+      },
+      "duos": {
+        "children": 20,
+        "families": 16,
+        "residual_ss": [
+          0.016052049097873233
+        ],
+        "status": "ok",
+        "beta": [
+          -1.6130467179492316
+        ],
+        "se": [
+          33.506172876755954
+        ],
+        "covariance": [
+          [
+            1122.6636208470566
+          ]
+        ],
+        "lower": [
+          -73.02976366955801
+        ],
+        "upper": [
+          69.80367023365955
+        ],
+        "condition": 1.0,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable."
+      },
+      "sibs_only": {
+        "children": 48,
+        "families": 16,
+        "residual_ss": [
+          0.06578614229650048
+        ],
+        "status": "ok",
+        "beta": [
+          3.6601893453010304
+        ],
+        "se": [
+          7.676423264644261
+        ],
+        "covariance": [
+          [
+            58.92747413797166
+          ]
+        ],
+        "lower": [
+          -12.70171953364947
+        ],
+        "upper": [
+          20.022098224251533
+        ],
+        "condition": 1.0,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable."
+      },
+      "observed_parents": {
+        "children": 40,
+        "families": 32,
+        "residual_ss": [
+          0.036184277260564834
+        ],
+        "status": "ok",
+        "beta": [
+          -2.252755184793849
+        ],
+        "se": [
+          16.64526128165577
+        ],
+        "covariance": [
+          [
+            277.0647231345887
+          ]
+        ],
+        "lower": [
+          -36.2009893875123
+        ],
+        "upper": [
+          31.695479017924605
+        ],
+        "condition": 1.0
+      },
+      "sibling_differences": {
+        "children": 64,
+        "families": 24,
+        "residual_ss": [
+          0.08009170346124878
+        ],
+        "status": "ok",
+        "beta": [
+          -1.82306160807241
+        ],
+        "se": [
+          7.673983485056181
+        ],
+        "covariance": [
+          [
+            58.890022528915004
+          ]
+        ],
+        "lower": [
+          -17.697905946663973
+        ],
+        "upper": [
+          14.051782730519152
+        ],
+        "condition": 1.0,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable."
+      }
+    }
+  },
+  "parent_fit": {
+    "families": 32,
+    "residual_ss": [
+      20.896480037664077,
+      48.1060273045211,
+      48.0
+    ],
+    "status": "ok",
+    "beta": [
+      -0.06459814195586944,
+      -0.49096450864086094,
+      170.44654701514145
+    ],
+    "se": [
+      1.13569565149242,
+      0.8506022183986771,
+      0.5388262763292536
+    ],
+    "covariance": [
+      [
+        1.2898046128187919,
+        -0.8065912509802479,
+        -0.0485953269189804
+      ],
+      [
+        -0.8065912509802483,
+        0.7235241339447508,
+        0.12485088652296601
+      ],
+      [
+        -0.04859532691898032,
+        0.12485088652296596,
+        0.2903337560628492
+      ]
+    ],
+    "lower": [
+      -2.3808646941885887,
+      -2.2257791705995773,
+      169.34760357929622
+    ],
+    "upper": [
+      2.25166841027685,
+      1.2438501533178552,
+      171.54549045098668
+    ],
+    "condition": 3.8266706967142983,
+    "terms": [
+      "transmitted",
+      "parent",
+      "intercept"
+    ],
+    "parents": 48,
+    "pairs": 60,
+    "parent_sd": 0.08265320642433586,
+    "outcome": "parent"
+  },
+  "correlation_with_A": {
+    "child": {
+      "n": 88,
+      "r": 0.025244463834377607
+    },
+    "transmitted": {
+      "n": 40,
+      "r": -0.18136182053105857
+    },
+    "transmission_residual": {
+      "n": 40,
+      "r": -0.3566181131167035
+    }
+  },
+  "snipar": {
+    "child": {
+      "n": 80,
+      "r": 0.9999999999999999,
+      "rmse": 3.745067208511912e-17,
+      "max_abs": 1.1102230246251565e-16
+    },
+    "parent": {
+      "n": 48,
+      "r": 0.9999999999999998,
+      "rmse": 3.679776423370324e-17,
+      "max_abs": 1.249000902703301e-16
+    },
+    "transmitted": {
+      "n": 48,
+      "r": 0.9999999999999999,
+      "rmse": 3.368933276624725e-17,
+      "max_abs": 8.326672684688674e-17
+    }
+  }
+}

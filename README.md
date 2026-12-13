@@ -18,6 +18,13 @@
 
 SNIPar (single nucleotide imputation of parents) uses the genotypes of relatives to infer sibling identity by descent (IBD), impute missing parental genotypes, and estimate direct and indirect genetic effects in family GWAS and polygenic score analyses.
 
+## Estimate within-family ancestry associations
+
+Use [snipar-admix](docs/wfadmix.rst) to estimate ancestry contrasts from
+trios, single-parent transmissions and sibling differences without imputing missing
+parents. The [worked example](examples/wfadmix/README.md) includes local ancestry,
+parental origin, projected PCs and simulations with known transmissions.
+
 ## Run a family analysis
 
 The combined `family.py` workflow is part of the development branch. Install this checkout in your Python environment before running the examples. [Installing from source](#installing-from-source)

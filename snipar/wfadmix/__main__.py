@@ -1,0 +1,74 @@
+"""Command-line entry points for transmission analysis."""
+import argparse
+import json
+import sys
+from importlib import import_module
+from pathlib import Path
+
+
+def _json(path, obj):
+    path = Path(path)
+    path.parent.mkdir(exist_ok=True, parents=True)
+    path.write_text(json.dumps(obj, indent=2, allow_nan=False)+"\n")
+
+
+def main(argv=None):
+    args = list(sys.argv[1:] if argv is None else argv)
+    helpers = {"workbench": "Prepare pedigrees and phased VCFs or generate a synthetic demo",
+               "lai": "Convert FLARE output and check haplotype order",
+               "pc": "Project fixed loadings and fit PC regressions",
+               "validate": "Audit orientation accuracy on the synthetic demo"}
+    if args and args[0] in helpers:
+        return import_module("."+args[0], __package__).main(args[1:])
+    parser = argparse.ArgumentParser(prog="snipar-admix", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    for name, help_text in helpers.items():
+        sub.add_parser(name, help=help_text)
+    score = sub.add_parser("score", help="Infer origins and integrate ancestry calls")
+    for name in ("families", "calls", "vcf"):
+        score.add_argument("--"+name, required=True)
+    score.add_argument("--map", required=True, dest="map_path")
+    score.add_argument("--joint", help="Native SNIPar joint HDF5 pattern with @ for chromosome")
+    score.add_argument("--sources", nargs="+", required=True)
+    score.add_argument("--weighting", choices=("bp", "cm"), default="bp")
+    score.add_argument("--min-confidence", type=float, default=0.)
+    score.add_argument("--min-posterior", type=float, default=.9)
+    score.add_argument("--min-coverage", type=float, default=.95)
+    score.add_argument("--switch-rate", type=float, default=.05, help="switches per Morgan")
+    fit = sub.add_parser("fit", help="Fit transmission models to a score table")
+    fit.add_argument("--scores", required=True, dest="path")
+    fit.add_argument("--axes", nargs="+", required=True)
+    fit.add_argument("--baseline", help="Omitted ancestry. Leave out only for PC scores.")
+    fit.add_argument("--covariates", nargs="+", default=[])
+    sim = sub.add_parser("simulate", help="Run synthetic repeated-meiosis experiments")
+    sim.add_argument("--families", type=int, default=700)
+    sim.add_argument("--reps", type=int, default=250)
+    sim.add_argument("--seed", type=int, default=7431)
+    sim.add_argument("--scenarios", nargs="+")
+    mcps = sub.add_parser("mcps", help="Audit published MCPS summary estimates and power")
+    mcps.add_argument("--workbook", dest="path",
+                      default="references/mcps/41586_2026_11039_MOESM3_ESM.xlsx")
+    for p in (score, fit, sim, mcps):
+        p.add_argument("--out", required=True)
+    args = vars(parser.parse_args(argv))
+    command = args.pop("command")
+    if command == "score":
+        from .origin import score as process
+        process(**args)
+    elif command == "fit":
+        from .estimate import fit_file
+        dest = args.pop("out")
+        result = fit_file(**args)
+        _json(dest, result)
+        if result["models"]["pooled"]["status"] != "ok":
+            parser.error("Pooled fit unavailable. Inspect " + dest)
+    elif command == "simulate":
+        from .simulate import run
+        run(**args)
+    else:
+        from .benchmark import benchmark
+        _json(args["out"], benchmark(args["path"]))
+
+
+if __name__ == "__main__":
+    main()

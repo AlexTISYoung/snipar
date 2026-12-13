@@ -1,0 +1,30 @@
+{
+  "counts": {
+    "unknown_parent1_roles": 8,
+    "markers": 200,
+    "hard_sample_sites": 0,
+    "parent_child_sites": 8000,
+    "anchors": 2487,
+    "unresolved": 0,
+    "switches": 0,
+    "anchor_conflicts": 0,
+    "parent1_lai_conflicts": 41,
+    "assessable_parent1_lai": 8000,
+    "children_failing_coverage": 0,
+    "duos_failing_coverage": 0
+  },
+  "joint": false,
+  "lengths": {
+    "1": 99000000.0,
+    "2": 99000000.0
+  },
+  "weighting": "bp",
+  "sources": [
+    "A",
+    "B"
+  ],
+  "switch_rate": 0.05,
+  "min_confidence": 0.0,
+  "min_posterior": 0.9,
+  "min_coverage": 0.95
+}
