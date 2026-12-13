@@ -82,9 +82,10 @@ def _paths(posteriors, masks):
 
 
 def validate(f, g, r):
-    if not (
-        0 <= f <= 1 and 0 <= g <= 1 and 0 <= r <= 2 and r <= math.sqrt((1.0 + f) * (1.0 + g)) + 1.0e-6
-    ):
+    # R exceeds one only if both siblings carry two copies of the
+    # same lineage. This gives a stronger bound on posterior averages
+    # than the positive-semidefinite bound on their two-by-two block.
+    if not (0 <= f <= 1 and 0 <= g <= 1 and 0 <= r <= 2 and r <= 1 + min(f, g) + 1.e-6):
         raise ValueError("Invalid posterior sibling F or R")
 
 
@@ -132,6 +133,7 @@ def summarize(posteriors, mask, out, *, allow_empty=False):
                             or x.min() < 0.0
                             or x[:, :2].max() > 1.0
                             or x[:, 2].max() > 2.0
+                            or np.any(x[:, 2] > 1.0 + np.minimum(x[:, 0], x[:, 1]) + 1.e-6)
                         ):
                             raise ValueError("Invalid marker-specific sibling F or R")
                         f, g, r = np.clip(np.einsum("i,ij->j", w, x), 0.0, [1.0, 1.0, 2.0])

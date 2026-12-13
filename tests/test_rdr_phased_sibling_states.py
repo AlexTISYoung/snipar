@@ -258,3 +258,61 @@ def test_batched_hbd_summary_requires_exactly_one_row_per_pair_and_chromosome(tm
         summarize([batches[0],tmp_path/"batch1_2"],args.mask,tmp_path/"missing")
     with pytest.raises(ValueError,match="duplicate"):
         summarize(batches+batches,args.mask,tmp_path/"duplicated")
+
+
+@pytest.mark.parametrize("f1, r, expected", [(0., .5, .5), (1., 0., -.5)])
+def test_zero_physical_sharing_does_not_identify_sibling_distance(tmp_path, f1, r, expected):
+    """AB x AC, children AC/BA or AA/BC. Both have physical IBD0."""
+    import numpy as np
+    import h5py
+    from snipar.rdr_sibling_hbd import summarize
+
+    args = inputs(tmp_path)
+    args.genotyped = table(tmp_path/"gen", "id", [("a",), ("b",)])
+    args.pedigree = table(tmp_path/"ped", "family_id child_id mother_id father_id block_id",
+                          [("f", k, "m", "p", "f") for k in "ab"])
+    args.mask = table(tmp_path/"mask", "chrom start_cm end_cm", [(1, 0, 10)])
+    args.hbd = None
+    args.segments = table(tmp_path/"seg", "id1 hap1 id2 hap2 chrom start_cm end_cm", [])
+    args.sibling_states = tmp_path/"joint"
+    with h5py.File(tmp_path/"states.h5", "w") as h:
+        h.attrs["chromosome"] = "1"
+        h["pairs"] = np.asarray([["a", "b"]], dtype="S")
+        h["genetic_map_cm"] = [0., 10.]
+        group = h.create_group("hbd")
+        group.attrs["version"] = 1
+        group["sharing"] = np.array([[[f1, 0., r]]*2])
+        group["sharing"].attrs["columns"] = "F1 F2 R"
+    summarize(tmp_path/"states.h5", args.mask, args.sibling_states)
+    rdr.build_design(args)
+    with sqlite3.connect(args.out) as db:
+        relation, difference = db.execute("SELECT r, r_self FROM sib_pairs").fetchone()
+    assert (relation, difference) == pytest.approx((r, expected))
+    kfile = tmp_path/"matrix.npz"
+    build(args.genotyped, args.segments, args.mask, None, kfile, sibling_design=args.out)
+    kin, ids = load(kfile)
+    assert list(ids) == ["a", "b"]
+    np.testing.assert_allclose(kin.toarray(), [[1 + f1, r], [r, 1]])
+    z = np.array([1., -1.]) / np.sqrt(2)
+    assert z @ kin @ z == pytest.approx(1 - expected)
+
+
+def test_hbd_posterior_respects_copy_matching_bound(tmp_path):
+    import h5py
+    from snipar.rdr_sibling_hbd import summarize, validate
+
+    # Autozygosity in just one child cannot produce more than two
+    # cross-child matches. Positive semidefiniteness alone misses this.
+    for f1, f2 in [(0., 1.), (1., 0.), (.05, .8)]:
+        validate(f1, f2, 1. + min(f1, f2))
+        with pytest.raises(ValueError, match="posterior sibling"):
+            validate(f1, f2, 1.1)
+    validate(1., 1., 2.)
+    args = inputs(tmp_path)
+    _posterior_for_mask(tmp_path/"bad.h5", 1)
+    with h5py.File(tmp_path/"bad.h5", "r+") as h:
+        # One impossible marker can be hidden by an otherwise valid mean.
+        h["hbd/sharing"][0, 0] = [0., 1., 1.1]
+    with pytest.raises(ValueError, match="marker-specific"):
+        summarize(tmp_path/"bad.h5", args.mask, tmp_path/"bad")
+    assert not (tmp_path/"bad").exists()
