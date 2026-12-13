@@ -1,0 +1,17 @@
+{
+  "id_count": 144,
+  "release_edges": 220,
+  "kinship_cutoff": 0.1,
+  "components": 28,
+  "singletons": 0,
+  "oversized_components": 0,
+  "individuals_in_oversized_components": 0,
+  "largest_component": 8,
+  "max_batch": 32,
+  "batch_count": 5,
+  "max_actual_batch": 32,
+  "counts": {
+    "PO": 96,
+    "FS": 60
+  }
+}

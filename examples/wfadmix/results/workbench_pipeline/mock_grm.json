@@ -1,0 +1,80 @@
+{
+  "axes": [
+    "C1"
+  ],
+  "baseline": "C2",
+  "covariates": [
+    "age",
+    "male"
+  ],
+  "rows": 46,
+  "units": "outcome per full fraction replacing C2",
+  "method": "joint sparse GLS",
+  "variance_method": "REML",
+  "variance_components": {
+    "grm": 0.0,
+    "family": 0.0,
+    "residual": 13.596611927598916
+  },
+  "redundant_components": [],
+  "sparse_threshold": 0.05,
+  "graph": {
+    "retained_pairs": 67,
+    "between_family_pairs": 44,
+    "connected_components": 12,
+    "largest_component": 4
+  },
+  "models": {
+    "pooled": {
+      "children": 46,
+      "families": 23,
+      "transformed_rows": 31,
+      "trios": 8,
+      "duos": 8,
+      "sibs_only": 30,
+      "design_rank": 12,
+      "zero_contrast_families": 0,
+      "contrast_condition": 1.0,
+      "status": "ok",
+      "beta": [
+        -99.33324140693433
+      ],
+      "covariance": [
+        [
+          2817.686699232035
+        ]
+      ],
+      "se": [
+        53.08188673391362
+      ],
+      "lower": [
+        -203.3718276368395
+      ],
+      "upper": [
+        4.705344822970844
+      ],
+      "component_sandwich": {
+        "status": "ok",
+        "groups": 12,
+        "covariance": [
+          [
+            1660.0335412737325
+          ]
+        ],
+        "se": [
+          40.743509191940404
+        ],
+        "lower": [
+          -189.00910050845243
+        ],
+        "upper": [
+          -9.657382305416249
+        ]
+      }
+    }
+  },
+  "warnings": [
+    "Few or uneven independent components can invalidate sandwich intervals.",
+    "A fitted variance is at or near zero."
+  ]
+}

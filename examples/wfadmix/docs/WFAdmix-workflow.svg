@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="39 -4 517.28 332" role="img" aria-labelledby="title explanation" font-family="DejaVu Sans, Arial, sans-serif">
+<title id="title">From phased genotypes to within-family admixture estimates</title>
+<desc id="explanation">Train common components on unrelated genotypes and orient child copies using relatives. Infer ancestry along the corrected haplotypes, then fit transmission contrasts jointly across family designs.</desc>
+<rect x="43.00" y="0" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
+<text x="297.64" y="20" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">Statistically phased VCFs  •  unknown ancestry</text>
+<text x="297.64" y="37" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Autosomal genotypes, genetic map, family links, phenotype and covariates</text>
+<path d="M166.57,52 V67 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<path d="M428.71,52 V67 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="68" width="247.14" height="52" rx="5" fill="#E9F1FA"/>
+<text x="166.57" y="88" font-size="10.5" fill="#2E5D92" font-weight="700" text-anchor="middle">1   Learn shared sources</text>
+<text x="166.57" y="105" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Compare source counts K in unrelated people</text>
+<rect x="305.14" y="68" width="247.14" height="52" rx="5" fill="#E2F3EF"/>
+<text x="428.71" y="88" font-size="10.5" fill="#006D69" font-weight="700" text-anchor="middle">2   Phase by pedigree</text>
+<text x="428.71" y="105" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Infer which copy came from each typed parent</text>
+<path d="M166.57,120 V135 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<path d="M428.71,120 V135 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="136" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
+<text x="297.64" y="156" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">3   Infer local ancestry on the oriented haplotypes</text>
+<text x="297.64" y="173" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Allow one source across both copies or a mosaic  ·  retain origin probabilities</text>
+<path d="M297.64,188 V203 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="204" width="509.28" height="52" rx="5" fill="#F1F5F7"/>
+<text x="297.64" y="224" font-size="10.5" fill="#15364C" font-weight="700" text-anchor="middle">4   Build one contrast per eligible child and source axis</text>
+<text x="297.64" y="241" font-size="8.7" fill="#1D3747" font-weight="400" text-anchor="middle">Trio deviation  ·  observed-parent transmission  ·  full-sibling difference</text>
+<path d="M297.64,256 V271 l-3.2,-4 m3.2,4 l3.2,-4" stroke="#425F71" stroke-width="1.1" fill="none"/>
+<rect x="43.00" y="272" width="509.28" height="52" rx="5" fill="#15364C"/>
+<text x="297.64" y="292" font-size="10.5" fill="#FFFFFF" font-weight="700" text-anchor="middle">5   Estimate within-family associations and intervals</text>
+<text x="297.64" y="309" font-size="8.7" fill="#FFFFFF" font-weight="400" text-anchor="middle">Fit K − 1 substitutions jointly  ·  cluster by family or include SNIPar’s sparse GRM</text>
+</svg>

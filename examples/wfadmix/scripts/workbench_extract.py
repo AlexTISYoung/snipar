@@ -55,14 +55,18 @@ def heights(ids, project, out):
     return selected
 
 
-def cohort(kin_path, qc_path, out, project):
+def cohort(kin_path, qc_path, out, project, issue8):
     out.mkdir(exist_ok=True, parents=True)
+    excluded = {line.strip() for line in Path(issue8).read_text().splitlines() if line.strip()}
+    excluded -= {"research_id", "sample_id", "s", "person_id", "id"}
+    if not excluded or any(not s.isdigit() for s in excluded):
+        raise ValueError("Expected the v9 issue 8 one-column exclusion list")
     candidates = set()
     for row in _rows(kin_path, "i.s j.s kin"):
-        if _finite(row["kin"]) >= .177:
+        if _finite(row["kin"]) >= .177 and not excluded.intersection((row["i.s"], row["j.s"])):
             candidates.update((row["i.s"], row["j.s"]))
     scores, seen = {}, set()
-    audit = Counter()
+    audit = Counter(known_issue_8_release=len(excluded))
     for row in _rows(qc_path, "s pca_features"):
         ident = row["s"]
         if ident not in candidates:
@@ -151,7 +155,7 @@ def merge(kin_path, rel_path, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="stage", required=True)
-    for name, flags in (("cohort", "kin qc out project"), ("relate", "vcf scores dest scratch"),
+    for name, flags in (("cohort", "kin qc out project issue8"), ("relate", "vcf scores dest scratch"),
                         ("merge", "kin rel out")):
         sub = commands.add_parser(name)
         for opt in flags.split():
@@ -160,7 +164,7 @@ def main():
     if args.stage == "cohort":
         if os.environ.get("WORKSPACE_CDR") != CDR:
             raise ValueError(f"Check the selected Controlled Tier release. Expected WORKSPACE_CDR={CDR}")
-        cohort(args.kin, args.qc, args.out, args.project)
+        cohort(args.kin, args.qc, args.out, args.project, args.issue8)
     elif args.stage == "relate":
         relate(args.vcf, args.scores, args.dest, args.scratch)
     else:

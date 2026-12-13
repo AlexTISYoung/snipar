@@ -1,5 +1,7 @@
 # From All of Us CDRv9 to within-family estimates
 
+Start with the [family-batched Workbench driver](workbench_pipeline.md) for unknown ancestries, explicit pedigree phase correction and reuse of the GRDR intake. The alternative below uses Hail, a narrower age window, preselected donor labels and a common complete-case mask suitable for small samples.
+
 The local run below is entirely synthetic. The remaining steps form a Controlled Tier protocol and executable adapters. No All of Us genotypes, pedigrees, phenotypes or workspace files were retrieved or analyzed here. The BigQuery, Hail and cloud file steps require an authorized Researcher Workbench environment and a pilot before use at scale.
 
 ## Run the local example
@@ -36,14 +38,14 @@ The [CDRv9 genomic guide, pp. 16–26](https://support.researchallofus.org/hc/en
 
 ## Extract and confirm pedigrees
 
-Run the following from the examples/wfadmix directory **inside** an authorized workspace. Use a fresh secure working directory outside the checkout. Configure `WORKSPACE_CDR` with the [Workbench setup notebooks](https://support.researchallofus.org/hc/en-us/articles/52861503885460-Frequently-Asked-Questions). Set `PROJECT` to the billing project, `W` to a local Workbench directory and `STORE` to a fresh permitted workspace bucket prefix. Stage `kin.tsv`, `qc.tsv` and the indexed `GRCh38.fa` at `$W` using the data dictionary. The cloud steps additionally use google-cloud-bigquery, Hail 0.2 with Spark and storage access, the gcloud CLI and bcftools.
+Run the following from the examples/wfadmix directory **inside** an authorized workspace. Use a fresh secure working directory outside the checkout. Configure `WORKSPACE_CDR` with the [Workbench setup notebooks](https://support.researchallofus.org/hc/en-us/articles/52861503885460-Frequently-Asked-Questions). Set `RELEASE` to the mounted v9 directory, `PROJECT` to the billing project, `W` to a local Workbench directory and `STORE` to a fresh permitted workspace bucket prefix. Stage `kin.tsv`, `qc.tsv` and the indexed `GRCh38.fa` at `$W` using the data dictionary. The cloud steps additionally use google-cloud-bigquery, Hail 0.2 with Spark and storage access, the gcloud CLI and bcftools.
 
 Prepare `$W/shards.tsv` as an ascending, headerless two-column TSV of autosome number and indexed VCF path readable by HTSlib. `$W/related.tsv` holds two columns, e.g. `chr1` and one-based POS, for a genome-wide common SNP set with one variant per position. A suitable starting set is the release's ancestry projection sites after removing ambiguous/multiallelic loci and long-range LD regions. Check candidate counts before launching PC-Relate, whose pair space grows quadratically. Start with a bounded pilot containing entire connected components and a diverse calibration set.
 
 ```bash
 set -euo pipefail
 python -m scripts.workbench_extract cohort --project "$PROJECT" --kin "$W/kin.tsv" \
-  --qc "$W/qc.tsv" --out "$W/in"
+  --qc "$W/qc.tsv" --issue8 "$RELEASE/known_issues/v9_known_issue_8_wgs.txt" --out "$W/in"
 bash scripts/workbench_subset.sh "$W/shards.tsv" "$W/in/candidates.txt" \
   "$W/related.tsv" "$W/GRCh38.fa" "$W/related.vcf.gz"
 gcloud storage cp "$W/related.vcf.gz" "$W/in/scores.tsv" "$STORE/"

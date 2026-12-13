@@ -7,8 +7,47 @@ inferred source in place of a baseline source, holding the remaining
 fractions fixed. It can also score a fixed PC axis in parents and children.
 It requires no imputed parental ancestry.
 
-Run the example
----------------
+Development release · 13 December 2026
+--------------------------------------
+
+Download the :download:`one-page release note <../examples/wfadmix/docs/WFAdmix-release-note.pdf>`
+or the :download:`illustrated guide <../examples/wfadmix/docs/WFAdmix-guide.pdf>`.
+The guide follows statistically phased VCFs through pedigree phasing and
+local ancestry inference to the fitted contrasts. It includes a Beagle
+example, multiple unlabeled sources and single-source families, a sparse
+GRM check, joint assortment on ancestry and phenotype, and an All of Us v9
+pilot protocol. All worked results are simulations.
+
+.. image:: ../examples/wfadmix/docs/WFAdmix-workflow.svg
+   :alt: Learn shared components and phase by pedigree, infer copy-specific ancestry, then fit transmission contrasts.
+   :width: 100%
+
+Start without source labels
+---------------------------
+
+After installing this development checkout, run these commands from its root.
+
+.. code-block:: bash
+
+   cd examples/wfadmix
+   bash scripts/workbench_pipeline.sh demo runs/demo
+   snipar-admix learn demo --out runs/learned
+   cat runs/learned/audit.json
+
+The first command after changing directories tests the batch driver. The
+second fits one model on 180 unrelated synthetic genomes and projects 120
+families. It recovers three components for this seed. Another simulation
+selected four despite three generating sources. Check source stability on
+independent samples and marker panels. One supported source leaves no
+contrast. Keep single-source people in a mixed sample and check rank.
+
+The driver uses ``phase`` to order child copies before ``learn project``.
+Use ``score --phase-dir`` with the corrected VCF to retain the original
+assignment uncertainty. See the guide for the native joint posterior
+option, a fixed FLARE comparison and the required file schemas.
+
+Run the known-tract example
+---------------------------
 
 Install SNIPar from this branch and run the commands in an empty directory.
 All people and genotypes in this example are simulated.
@@ -74,7 +113,11 @@ subtract the sibship means from both phenotype and ancestry. Each family
 contributes once to the pooled fit. The comparison fits overlap and must
 not be meta-analyzed as independent. This implementation uses a shared
 linear slope with stratum-specific nuisance controls and a family sandwich.
-It differs from the mixed models used for SNPs in SNIPar.
+When relatives cross family boundaries, ``snipar-admix grm`` adds a sparse
+relationship kernel alongside the family and residual variance components.
+Use the same score file and supply ``--grm`` with one coefficient of
+relationship per pair of children. See the guide for model checks and
+the alternative connected-component intervals.
 
 Under heterogeneous effects the informative transmissions weight families
 unequally. Recruitment, sibling effects, phase errors and mismatched source

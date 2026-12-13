@@ -126,12 +126,17 @@ def _chromosomes(map_path, vcf, ancestry):
 
 
 def score(families, vcf, calls, map_path, sources, out, weighting="bp",
-          min_confidence=0., min_posterior=.9, min_coverage=.95, switch_rate=.05, joint=None):
+          min_confidence=0., min_posterior=.9, min_coverage=.95, switch_rate=.05, joint=None, phase_dir=None):
+    from .learn import projection_metadata
+
     if len(sources) < 2 or len(set(sources)) != len(sources):
         raise ValueError("Use >=2 unique ancestry sources")
     if not (0 <= min_confidence <= 1 and .5 < min_posterior <= 1 and 0 < min_coverage <= 1):
         raise ValueError("Invalid thresholds")
     out = Path(out)
+    if phase_dir and Path(phase_dir).resolve() == out.resolve():
+        raise ValueError("Keep the original orientation evidence in a separate directory")
+    learned = projection_metadata(calls, vcf, map_path, sources)
     out.mkdir(exist_ok=True, parents=True)
     with read_text(families) as src:
         rows = list(csv.DictReader(src, delimiter="\t"))
@@ -148,6 +153,12 @@ def score(families, vcf, calls, map_path, sources, out, weighting="bp",
     span = 0.
     qc, lengths = Counter(), {}
     qc["unknown_parent1_roles"] = sum(rows[i]["role1"] not in ("mother", "father") for i in ids)
+    evidence = None
+    if phase_dir:
+        if joint:
+            raise ValueError("Supply joint evidence at phasing time")
+        from .phase import aligned_evidence
+        evidence = aligned_evidence(phase_dir, vcf, map_path, rows, ids)
     markers = _markers(vcf, people)
     ancestry = _ancestry(calls, people, sources, min_confidence)
     with read_text(out/"orientation.tsv", "wt") as dest:
@@ -165,7 +176,10 @@ def score(families, vcf, calls, map_path, sources, out, weighting="bp",
                 a[:, trio], err[:, trio] = anchors(gt[:, child[j]], gt[:, p1[j]], gt[:, p2[j]])
             if err.any():
                 raise ValueError("Mendelian inconsistency after QC. Resolve before scoring.")
-            prob = posterior(a, cm, switch_rate)
+            if evidence is None:
+                prob = posterior(a, cm, switch_rate)
+            else:
+                prob = np.stack([next(evidence) for bp in pos])
             if joint:
                 from .joint import joint_origin
                 prob, counts = joint_origin(joint, chrom, pos, rows, ids, prob, a, gt, index,
@@ -209,6 +223,8 @@ def score(families, vcf, calls, map_path, sources, out, weighting="bp",
             for k in range(len(sources)):
                 total[ids, 3, k] += (weight[:, None]*mask*(transmitted == k)).sum(axis=0)/2
 
+    if evidence is not None and next(evidence, None) is not None:
+        raise ValueError("Unexpected extra orientation records")
     # A trio's optional transmitted marker set can differ from the full
     # parent's. Only store a paired score if the two spans agree.
     observed[(p2 >= 0) & ~np.isclose(observed[:, 3], observed[:, 1], rtol=1e-12), 3] = 0
@@ -230,5 +246,10 @@ def score(families, vcf, calls, map_path, sources, out, weighting="bp",
     report = dict(counts=dict(qc), joint=bool(joint), lengths=lengths, weighting=weighting, sources=sources,
                   switch_rate=switch_rate, min_confidence=min_confidence,
                   min_posterior=min_posterior, min_coverage=min_coverage)
+    if learned is not None:
+        report["learned_projection"] = learned
+    if phase_dir:
+        meta = json.loads((Path(phase_dir)/"phase.json").read_text())
+        report.update(phase_reused=True, switch_rate=meta["switch_rate"], joint=meta["joint"])
     (out/"diagnostics.json").write_text(json.dumps(report, indent=2)+"\n")
     return report

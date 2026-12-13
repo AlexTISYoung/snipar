@@ -53,7 +53,7 @@ Recruitment follows meiosis and phenotype generation. Weak individual enrollment
 
 ## Reproduce
 
-Run from the examples/wfadmix directory after installation. The first command reruns 23 scenarios, 250 replications and 700 candidate families. The second runs 12 scenarios with 800 replications and 2,000 families using four worker processes and writes aggregate files under `aggregate/`. Both generate every genome in memory and read no participant records.
+Run from examples/wfadmix after installation. The first command reruns 23 scenarios, 250 replications and 700 candidate families. The second runs 12 scenarios with 800 replications and 2,000 families using four worker processes and writes aggregate files under `aggregate/`. Both generate every genome in memory and read no participant records.
 
 ```bash
 snipar-admix simulate --out runs/sweep --seed 7431 --families 700 --reps 250
@@ -61,3 +61,30 @@ OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m scripts.expanded_simulation
 ```
 
 See the [sweep settings](../results/simulation/settings.json), [expanded settings](../results/expanded/settings.json) and [expanded driver](../scripts/expanded_simulation.py). The latter run used NumPy 2.5.1, SciPy 1.16.3 and Python 3.12.13. Each stream uses the seed, CRC32 of the scenario name and replication number. Simulation coverage uses the estimated ratio target aggregated over the same replicates. This introduces a small additional Monte Carlo dependence for nonconstant targets. The tabulated `mcse_mean` is for the fitted mean only. The saved runs used the equivalent scalar normal-equation solver before the numerical switch to SVD. Expect small platform and rounding differences. All reported fit groups completed all planned repetitions.
+
+## Joint assortment on ancestry and phenotype
+
+Run the factorial experiment and an independent replication from the example directory. Both commands simulate from scratch. The [primary run](../results/assortment/summary.tsv) has 500 draws of 1,500 families per cell. The [replication](../results/assortment_check/summary.tsv) checks the ancestry-only and joint cells with 1,500 new draws apiece.
+
+```bash
+snipar-admix simulate --families 1500 --reps 500 --seed 110003 \
+  --scenarios match_random match_ancestry match_phenotype match_both match_enrolled match_null \
+  --out runs/assortment
+snipar-admix simulate --families 1500 --reps 1500 --seed 230019 \
+  --scenarios match_ancestry match_both --out runs/assortment_check
+```
+
+For each proposed pair, the matching phenotype is P = u + 2.5(q − 0.5) + ε, with u standard normal and independent ε of SD 0.5. Accept the pair before meiosis with probability exp[−0.5{(Δq/0.24)² + (ΔP/0.85)²}]. Single-factor cells omit the unused term. The random cell accepts all pairs. The same source-specific tract tags described above apply in every non-null cell. The joint null removes both the base effect and inherited tags but keeps parental environment and both matching terms. Strong individual enrollment occurs after mating and phenotype generation in the enrolled cell only. The experiment uses known tracts and transmissions to isolate these mechanisms. It does not simulate local ancestry errors or clustered recruitment.
+
+| Matching | Spouse r, realized A | Spouse r, P | Transmission target | Marginal slope | Mean fit | MCSE of mean | Coverage |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Random | 0.000 | −0.001 | 2.000 | 3.874 | 2.009 | 0.021 | 93.6% |
+| Ancestry | 0.580 | 0.152 | 2.001 | 3.914 | 1.934 | 0.021 | 93.8% |
+| Phenotype | 0.124 | 0.708 | 1.892 | 3.803 | 1.902 | 0.021 | 93.8% |
+| Both | 0.604 | 0.736 | 1.964 | 3.870 | 1.945 | 0.020 | 93.0% |
+| Both, then enrollment | 0.606 | 0.736 | 1.966 | 3.870 | 1.618 | 0.027 | 90.4% |
+| Both, null | 0.603 | 0.735 | 0 | 1.906 | −0.014 | 0.017 | 96.4% |
+
+Each slope is in synthetic outcome units per full A-for-B replacement. In the [joint cell](../results/assortment/diagnostics.tsv) the average source tag contrast changes from 2 in candidate parents to 1.921 in formed pairs. A different weighting gives the transmission target of 1.964. Strong enrollment retains 59.3% of children, shifts mean ancestry by 8.21 percentage points and reduces the mean fit by 0.348 relative to its target. The joint null rejects zero in 3.6% of replicates. These models are illustrative.
+
+The ancestry-only mean differed from its target by −0.067 in the first experiment, about three Monte Carlo SEs of the mean. The independent replication gives 2.003 vs 1.999 with coverage 95.4% for ancestry alone, and 1.966 vs 1.965 with coverage 95.7% for both. The Monte Carlo SE of the mean is about 0.011 in each replicated cell.

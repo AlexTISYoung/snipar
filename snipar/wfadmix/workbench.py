@@ -5,6 +5,7 @@ import csv
 import gzip
 import json
 import math
+import sys
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from itertools import combinations
@@ -60,7 +61,7 @@ def _nuclear(members, samples, edges):
             return "additional_relative"
         if kin >= .354:
             return "duplicate_or_mz"
-        if -.05 <= ibd0 <= .04:
+        if ibd0 == "PO" or (isinstance(ibd0, float) and -.05 <= ibd0 <= .04):
             bi, bj = samples[i]["birth_year"], samples[j]["birth_year"]
             if not bi or not bj or not 15 <= abs(int(bi) - int(bj)) <= 60:
                 return "uncertain_direction"
@@ -68,7 +69,7 @@ def _nuclear(members, samples, edges):
             directed.add((parent, child))
             parents.add(parent)
             offspring.add(child)
-        elif .12 <= ibd0 <= .38:
+        elif ibd0 == "FS" or (isinstance(ibd0, float) and .12 <= ibd0 <= .38):
             sibs.add((i, j))
         else:
             return "ambiguous_ibd"
@@ -117,7 +118,12 @@ def pedigree(samples_path, pairs_path, out, available=None):
         if any(x not in samples or samples[x]["pass_qc"] == "0" for x in (i, j)):
             excluded["pair_failed_qc_or_unavailable"] += 1
             continue
-        edges[i, j] = (kin, _finite(row["ibd0"]) if row["ibd0"] else None)
+        if row.get("king"):
+            if row["ibd0"] or row["king"] not in ("PO", "FS", "Dup/MZ"):
+                raise ValueError("Use a verified KING type or measured IBD0, never both")
+            edges[i, j] = (kin, row["king"])
+        else:
+            edges[i, j] = (kin, _finite(row["ibd0"]) if row["ibd0"] else None)
         graph[i].add(j)
         graph[j].add(i)
     families, seen = [], set()
@@ -155,13 +161,15 @@ def pedigree(samples_path, pairs_path, out, available=None):
     if not families:
         raise ValueError("No eligible families. See pedigree.json")
     columns = list(FIELDS)
-    if "age" in samples[families[0][1]]:
-        columns.append("age")
+    for covariate in ("age", "male"):
+        if covariate not in samples[families[0][1]]:
+            continue
+        columns.append(covariate)
         for row in families:
-            age = samples[row[1]]["age"]
-            if age:
-                _finite(age)
-            row.append(age)
+            value = samples[row[1]][covariate]
+            if value:
+                _finite(value)
+            row.append(value)
     _table(out / "families.tsv", columns, families)
     (out / "ids.txt").write_text("".join(x + "\n" for x in ids))
     return families, ids
@@ -345,6 +353,10 @@ def prepare(directory, out, **kwargs):
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "pipeline":
+        from .workbench_pipeline import main as pipeline
+        return pipeline(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
     for action in ("demo", "pedigree", "prepare"):
@@ -358,6 +370,7 @@ def main(argv=None):
             sub.add_argument("--allow-dot", action="store_true", help="Accept FILTER=. on prefiltered release inputs")
             sub.add_argument("--source-lai", action="store_true", help="Keep CDRv9 AN1 and AN2")
             sub.add_argument("--max-error", type=float, default=.005)
+    commands.add_parser("pipeline", help="Stages used by workbench_pipeline.sh")
     args = parser.parse_args(argv)
     if args.action == "demo":
         from .workbench_demo import generate

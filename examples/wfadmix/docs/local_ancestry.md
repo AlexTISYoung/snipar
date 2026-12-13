@@ -1,5 +1,7 @@
 # Local ancestry for inheritance analyses
 
+For unknown sources, start with [source discovery](learned.md) and the [batched pipeline](workbench_pipeline.md). This page covers the alternative with labeled references.
+
 **Use phased, per-copy calls with a fixed component key.** For the [All of Us example](workbench.md), fit FLARE on all eligible families to obtain allele-specific posteriors. [CDR v9 release calls](https://support.researchallofus.org/hc/en-us/article_attachments/52660257034132) cover an ancestry-selected subset. Use them in a sensitivity analysis on the same families. When donor labels are only rough proxies, test FLARE's clustered model against the labeled fit. A donor-free linkage model is useful as a small-scale check on component identifiability. An ancestry label describes similarity under a particular model and reference set. It cannot establish maternal or paternal identity.
 
 ## Run the family example

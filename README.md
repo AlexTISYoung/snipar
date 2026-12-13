@@ -22,8 +22,12 @@ SNIPar (single nucleotide imputation of parents) uses the genotypes of relatives
 
 Use [snipar-admix](docs/wfadmix.rst) to estimate ancestry contrasts from
 trios, single-parent transmissions and sibling differences without imputing missing
-parents. The [worked example](examples/wfadmix/README.md) includes local ancestry,
-parental origin, projected PCs and simulations with known transmissions.
+parents. With statistically phased VCFs, the [worked pipeline](examples/wfadmix/README.md)
+learns ancestry components, orients parental transmissions and infers local
+ancestry. Use SNIPar’s sparse GRM when relatives span families.
+The [release note](examples/wfadmix/docs/WFAdmix-release-note.pdf) and
+[illustrated guide](examples/wfadmix/docs/WFAdmix-guide.pdf) include synthetic
+checks and an All of Us v9 protocol.
 
 ## Run a family analysis
 

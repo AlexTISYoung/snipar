@@ -106,12 +106,14 @@ def test_mendel_errors_reported_before_filter_and_no_partial_commit(tmp_path):
 
 def test_release_sample_qc_and_kinship_comparison(tmp_path, monkeypatch):
     kin, qc, rel = (tmp_path / f for f in ("kin.tsv", "qc.tsv", "rel.tsv"))
-    kin.write_text("i.s\tj.s\tkin\n1\t2\t.25\n2\t3\t.25\n4\t5\t.25\n")
+    kin.write_text("i.s\tj.s\tkin\n1\t2\t.25\n2\t3\t.25\n4\t5\t.25\n1\t6\t.25\n")
+    issue8 = tmp_path / "known_issue_8_wgs.txt"
+    issue8.write_text("research_id\n6\n")
     qc.write_text("s\tpca_features\tfail_x\n" + "".join(
-        f"{i}\t{json.dumps([.1]*16)}\t{i == 3}\n" for i in range(1, 6)))
+        f"{i}\t{json.dumps([.1]*16)}\t{i == 3}\n" for i in range(1, 7)))
     monkeypatch.setattr(extract, "heights", lambda ids, *args:
                         {x: (1950, None, None) if x == "1" else (1980, 37, 166) for x in ids})
-    extract.cohort(kin, qc, tmp_path, "test")
+    extract.cohort(kin, qc, tmp_path, "test", issue8)
     assert (tmp_path / "candidates.txt").read_text().splitlines() == ["1", "2", "4", "5"]
     rel.write_text("i.s\tj.s\tkin\tibd0\n2\t1\t.24\t.01\n4\t5\t.14\t.21\n")
     extract.merge(kin, rel, tmp_path)

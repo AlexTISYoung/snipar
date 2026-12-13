@@ -1,0 +1,103 @@
+{
+  "beagle_sha256": "7319f4af9638be05c18dcc1bfb8fb41a58a09293507ebf0d54617d0e40df5a70",
+  "k": 2,
+  "positive_source": "C1",
+  "dosage_checks": 27200,
+  "phase": {
+    "anchor_conflicts_masked": 78,
+    "anchors": 2487,
+    "swapped": 3830,
+    "child_sites": 8000,
+    "markers": 200,
+    "unresolved": 1344,
+    "dosage_checks": 27200,
+    "changed_het": 1840,
+    "unknown_role": 8
+  },
+  "heterozygotes": 3777,
+  "called": 3457,
+  "correct": 3221,
+  "accuracy": 0.9317327162279433,
+  "heldout": {
+    "1": -0.6919627366109511,
+    "2": -0.3108608051014669,
+    "3": -0.3113696030692575,
+    "4": -0.3114278879099816
+  },
+  "statistical": {
+    "pooled": {
+      "estimate": 0.9284726975848715,
+      "se": 0.3243103665566301,
+      "children": 87,
+      "families": 47
+    },
+    "trios": {
+      "estimate": 0.8503377616671441,
+      "se": 0.5730435929624131,
+      "children": 20,
+      "families": 16
+    },
+    "duos": {
+      "estimate": 0.5983678211429597,
+      "se": 1.5764168805708803,
+      "children": 17,
+      "families": 14
+    },
+    "sibs_only": {
+      "estimate": 1.0690192345150096,
+      "se": 0.3248639634586934,
+      "children": 50,
+      "families": 17
+    },
+    "observed_parents": {
+      "estimate": 0.7965489893159396,
+      "se": 0.5549271733416862,
+      "children": 37,
+      "families": 30
+    },
+    "sibling_differences": {
+      "estimate": 1.138980862665179,
+      "se": 0.3086333460328606,
+      "children": 64,
+      "families": 24
+    }
+  },
+  "oriented": {
+    "pooled": {
+      "estimate": 0.9835522413485028,
+      "se": 0.3172601870524891,
+      "children": 87,
+      "families": 47
+    },
+    "trios": {
+      "estimate": 0.8157460038865703,
+      "se": 0.582028172815789,
+      "children": 20,
+      "families": 16
+    },
+    "duos": {
+      "estimate": 1.1673726671510622,
+      "se": 1.592123496985053,
+      "children": 15,
+      "families": 13
+    },
+    "sibs_only": {
+      "estimate": 1.0849761554497468,
+      "se": 0.32076079677224983,
+      "children": 52,
+      "families": 18
+    },
+    "observed_parents": {
+      "estimate": 0.8831392196021886,
+      "se": 0.5521200326997547,
+      "children": 35,
+      "families": 29
+    },
+    "sibling_differences": {
+      "estimate": 1.1315328144334709,
+      "se": 0.30502573690780316,
+      "children": 64,
+      "families": 24
+    }
+  }
+}

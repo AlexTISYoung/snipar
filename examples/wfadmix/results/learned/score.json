@@ -1,0 +1,43 @@
+{
+  "counts": {
+    "unknown_parent1_roles": 24,
+    "markers": 1000,
+    "hard_sample_sites": 0,
+    "parent_child_sites": 96000,
+    "anchors": 24314,
+    "unresolved": 956,
+    "switches": 0,
+    "anchor_conflicts": 0,
+    "parent1_lai_conflicts": 1135,
+    "assessable_parent1_lai": 95583,
+    "children_failing_coverage": 0,
+    "duos_failing_coverage": 0
+  },
+  "joint": false,
+  "lengths": {
+    "1": 99800000.0,
+    "2": 99800000.0
+  },
+  "weighting": "bp",
+  "sources": [
+    "C1",
+    "C2",
+    "C3"
+  ],
+  "switch_rate": 1.2,
+  "min_confidence": 0.0,
+  "min_posterior": 0.9,
+  "min_coverage": 0.95,
+  "learned_projection": {
+    "model_sha256": "372b0046459970a8083c516ad2d5743d97ee95b2a467f23b2e0714616cbad859",
+    "sources": [
+      "C1",
+      "C2",
+      "C3"
+    ],
+    "generations": 10.0,
+    "single_prior": 0.2,
+    "shrink": 0.25
+  },
+  "phase_reused": true
+}

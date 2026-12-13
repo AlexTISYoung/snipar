@@ -33,7 +33,8 @@ results you can expect. Start with :ref:`installation` for a new environment.
    Input files <input files>
    Output files <output files>
    Commands <scripts>
-   Release notes <sibling_release>
+   Within-family admixture <wfadmix>
+   Sibling IBD release notes <sibling_release>
 
 Reference
 ---------
@@ -41,4 +42,7 @@ Reference
 Use the :doc:`guide` to check which relatives and file types you need.
 The :doc:`input files` and :doc:`output files` pages describe the columns
 in each file. See :doc:`scripts` for command options or :ref:`search` for a
-particular estimator. See the :doc:`sibling_release` for the new sibling calls.
+particular estimator. See :doc:`sibling_release` for the new sibling calls.
+The :doc:`within-family admixture release <wfadmix>` includes a
+:download:`one-page overview <../examples/wfadmix/docs/WFAdmix-release-note.pdf>`
+and a :download:`worked guide <../examples/wfadmix/docs/WFAdmix-guide.pdf>`.

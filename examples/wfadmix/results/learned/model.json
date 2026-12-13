@@ -1,0 +1,74 @@
+{
+  "k": 3,
+  "sources": [
+    "C1",
+    "C2",
+    "C3"
+  ],
+  "seed": 625,
+  "starts": 3,
+  "iterations": 25,
+  "candidates": {
+    "2": {
+      "log_likelihood_per_allele": [
+        -0.5384567078811292,
+        -0.5384567078811292,
+        -0.5384567078811292
+      ],
+      "selected_start": 0,
+      "aligned_min_cosine": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "heldout_log_likelihood_per_allele": -0.5549692434318626,
+      "gap_to_best": 0.02493843247755349,
+      "paired_se": 0.0041816654317090385
+    },
+    "3": {
+      "log_likelihood_per_allele": [
+        -0.5162508424257278,
+        -0.5162508424257278,
+        -0.5162508424257278
+      ],
+      "selected_start": 0,
+      "aligned_min_cosine": [
+        0.9999999999999999,
+        0.9999999999999999,
+        0.9999999999999999
+      ],
+      "heldout_log_likelihood_per_allele": -0.530113575672339,
+      "gap_to_best": 8.276471802984914e-05,
+      "paired_se": 0.00020068113195486617
+    },
+    "4": {
+      "log_likelihood_per_allele": [
+        -0.5143395807988375,
+        -0.5143905834547827,
+        -0.5143395807988375
+      ],
+      "selected_start": 0,
+      "aligned_min_cosine": [
+        0.9999999999999999,
+        0.9807607119926942,
+        1.0
+      ],
+      "heldout_log_likelihood_per_allele": -0.5300308109543094,
+      "gap_to_best": 0.0,
+      "paired_se": 0.0
+    }
+  },
+  "validation_people": 36,
+  "validation_sites": 200,
+  "unrelated": 180,
+  "markers": 1000,
+  "mean_membership": [
+    0.35431828634575546,
+    0.345597372908662,
+    0.30008434074558255
+  ],
+  "generations": 10.0,
+  "single_prior": 0.2,
+  "shrink": 0.25,
+  "linked_emission_rmse": 0.021378717541615296
+}

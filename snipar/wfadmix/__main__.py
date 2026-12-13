@@ -15,11 +15,15 @@ def _json(path, obj):
 def main(argv=None):
     args = list(sys.argv[1:] if argv is None else argv)
     helpers = {"workbench": "Prepare pedigrees and phased VCFs or generate a synthetic demo",
+               "learn": "Fit unlabeled ancestry components and project phased genomes",
+               "phase": "Orient child haplotypes by observed pedigree transmissions",
+               "grm": "Fit family contrasts with a sparse relationship matrix",
                "lai": "Convert FLARE output and check haplotype order",
                "pc": "Project fixed loadings and fit PC regressions",
                "validate": "Audit orientation accuracy on the synthetic demo"}
     if args and args[0] in helpers:
-        return import_module("."+args[0], __package__).main(args[1:])
+        import_module("."+args[0], __package__).main(args[1:])
+        return
     parser = argparse.ArgumentParser(prog="snipar-admix", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in helpers.items():
@@ -28,7 +32,9 @@ def main(argv=None):
     for name in ("families", "calls", "vcf"):
         score.add_argument("--"+name, required=True)
     score.add_argument("--map", required=True, dest="map_path")
-    score.add_argument("--joint", help="Native SNIPar joint HDF5 pattern with @ for chromosome")
+    alignment = score.add_mutually_exclusive_group()
+    alignment.add_argument("--phase-dir", help="Use saved phase evidence for the oriented VCF")
+    alignment.add_argument("--joint", help="Native SNIPar joint HDF5 pattern with @ for chromosome")
     score.add_argument("--sources", nargs="+", required=True)
     score.add_argument("--weighting", choices=("bp", "cm"), default="bp")
     score.add_argument("--min-confidence", type=float, default=0.)

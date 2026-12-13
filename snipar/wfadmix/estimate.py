@@ -97,6 +97,21 @@ def solve(blocks):
     return info
 
 
+def design_masks(y, family, x, p1, p2, t1, controls):
+    """Route complete observations once, identically for OLS and sparse GLS."""
+    valid = (np.isfinite(y) & np.isfinite(x).all(axis=1)
+             & np.isfinite(controls).all(axis=1))
+    _, group = np.unique(family, return_inverse=True)
+    counts = np.bincount(group, weights=valid)[group]
+    sibs = valid & (counts >= 2)
+    trio = valid & np.isfinite(p2).all(axis=1) & np.isfinite(p1).all(axis=1)
+    duo = valid & ~trio & np.isfinite(p1).all(axis=1) & np.isfinite(t1).all(axis=1)
+    # A family may only enter the primary estimator once. If any of its
+    # required transmissions is missing, fall back to sibling differences.
+    complete = np.bincount(group, weights=(trio | duo))[group] == counts
+    return trio & complete, duo & complete, sibs & ~complete, sibs
+
+
 def designs(y, family, x, p1, p2, t1, covariates=None):
     """Inputs in diploid units. Missing parents or gametes are NaN.
 
@@ -104,20 +119,8 @@ def designs(y, family, x, p1, p2, t1, covariates=None):
     haploid fraction for ancestry, un-doubled haploid sum for a PC).
     """
     controls = np.empty((len(y), 0)) if covariates is None else covariates
-    valid = (np.isfinite(y) & np.isfinite(x).all(axis=1)
-             & np.isfinite(controls).all(axis=1))
-    y, family, x, p1, p2, t1, controls = (
-        a[valid] for a in (y, family, x, p1, p2, t1, controls))
-    _, family, counts = np.unique(family, return_inverse=True, return_counts=True)
-    sibs = counts[family] >= 2
-    trio = np.isfinite(p2).all(axis=1) & np.isfinite(p1).all(axis=1)
-    duo = ~trio & np.isfinite(p1).all(axis=1) & np.isfinite(t1).all(axis=1)
-    # A family may only enter the primary estimator once. If any of its
-    # required transmissions is missing, fall back to sibling differences.
-    complete = np.bincount(family, weights=(trio | duo))[family] == counts[family]
-    trio &= complete
-    duo &= complete
-    only = sibs & ~complete
+    _, family = np.unique(family, return_inverse=True)
+    trio, duo, only, sibs = design_masks(y, family, x, p1, p2, t1, controls)
     tri = block(x[trio] - (p1[trio]+p2[trio])/2, y[trio], family[trio],
                 np.hstack([p1[trio], p2[trio], controls[trio]]))
     du = block(t1[duo] - p1[duo]/2, y[duo], family[duo],
@@ -129,7 +132,9 @@ def designs(y, family, x, p1, p2, t1, covariates=None):
             "sibling_differences": [all_sibs]}
 
 
-def fit_file(path, axes, baseline=None, covariates=()):
+def load_scores(path, axes, baseline=None, covariates=()):
+    """Parse and validate the common score table for both fitting methods."""
+    axes = list(axes)
     if not axes or len(set(axes)) != len(axes) or baseline in axes:
         raise ValueError("Specify unique contrast columns and omit the baseline")
     with read_text(path) as src:
@@ -169,7 +174,12 @@ def fit_file(path, axes, baseline=None, covariates=()):
             data[3][i] = np.nan
     y = get("", ["y"])[:, 0]
     f = np.unique([r["family"] for r in rows], return_inverse=True)[1]
-    blocks = designs(y, f, *data, get("", covariates))
+    return rows, y, f, *data, get("", covariates)
+
+
+def fit_file(path, axes, baseline=None, covariates=()):
+    rows, *arrays = load_scores(path, axes, baseline, covariates)
+    blocks = designs(*arrays)
     models = {name: solve(b) for name, b in blocks.items()}
     return {"axes": axes, "baseline": baseline, "covariates": list(covariates),
             "units": ("outcome per full fraction replacing " + baseline if baseline

@@ -1,0 +1,31 @@
+{
+  "projection_format": "wfadmix-em-1",
+  "sha256": {
+    "model": "372b0046459970a8083c516ad2d5743d97ee95b2a467f23b2e0714616cbad859",
+    "vcf": "463ee00ec61af9caf6881f7a72f7e350dbf3a0518ad6c37dc32fe120feed9d32",
+    "map": "6b9732879e2d827b942d2092102314a75d12658d11b7662d8444c06445993c89",
+    "calls": "36f7acdd430e671516c8638085cf550058264859272988edf205fd8af1773828"
+  },
+  "samples": 304,
+  "markers": 1000,
+  "chromosomes": {
+    "1": {
+      "training": 500,
+      "projected": 500
+    },
+    "2": {
+      "training": 500,
+      "projected": 500
+    }
+  },
+  "generations": 10.0,
+  "single_prior": 0.2,
+  "shrink": 0.25,
+  "single_weight_ge_0_9": 44,
+  "allow_subset": false,
+  "sources": [
+    "C1",
+    "C2",
+    "C3"
+  ]
+}

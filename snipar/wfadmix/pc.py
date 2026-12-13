@@ -86,7 +86,7 @@ def _snipar_rows(families):
     return rows
 
 
-def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None):
+def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None, include_swap=False, switch_rate=.05):
     """Use the score caller's Mendelian anchors and HMM without loading ancestry calls."""
     from .origin import _markers, anchors, posterior
 
@@ -103,7 +103,7 @@ def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None):
     counts = Counter()
     with out.open("w", newline="") as dest:
         writer = csv.writer(dest, delimiter="\t", lineterminator="\n")
-        writer.writerow(["chrom", "pos", "child", "parent1", "hap", "posterior"])
+        writer.writerow(["chrom", "pos", "child", "parent1", "hap", "posterior"] + (["swap"] if include_swap else []))
         for chrom, block in itertools.groupby(table(genetic_map), key=lambda row: row["chrom"]):
             sites, cm, calls, variants = [], [], [], []
             for row in block:
@@ -122,18 +122,28 @@ def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None):
                 a[:, tri], invalid[:, tri] = anchors(g[:, child[tri]], g[:, p1[tri]], g[:, p2[tri]])
             if invalid.any():
                 raise ValueError("Mendelian inconsistency after QC")
-            prob = posterior(a, np.array(cm))
+            prob = posterior(a, np.array(cm), switch_rate)
             if joint:
                 from .joint import joint_origin
                 prob, qc = joint_origin(joint, chrom, np.array(sites), rows, ids, prob, a, g,
                                         index, cutoff, variants)
                 counts.update(qc)
+            if include_swap:
+                conflict = (a*(prob-.5) < 0)
+                counts["anchor_conflicts_masked"] += int(conflict.sum())
+                counts["anchors"] += int((a != 0).sum())
+                prob = np.where(conflict, .5, prob)
+                counts["swapped"] += int((prob < .5).sum())
+                counts["child_sites"] += int(prob.size)
+                counts["markers"] += int(len(sites))
             conf = np.maximum(prob, 1-prob)
             hap = np.where(conf >= cutoff, np.where(prob > .5, 1, 2), 0)
             counts["unresolved"] += int((hap == 0).sum())
             for k, pos in enumerate(sites):
                 writer.writerows((chrom, pos, rows[i]["child"], rows[i]["parent1"], hap[k,j],
-                                  format(conf[k,j], ".8g")) for j, i in enumerate(ids))
+                                  format(conf[k,j], ".17g" if include_swap else ".8g")) +
+                                 ((int(prob[k,j] < .5),) if include_swap else ())
+                                 for j, i in enumerate(ids))
         if next(markers, None) is not None:
             raise ValueError("Genetic map did not cover VCF")
     return dict(counts)

@@ -31,3 +31,22 @@ The switching GT model made 8 transition errors in 7,226 adjacent called pairs. 
 Scoring materializes one chromosome at a time. Memory scales with markers times people and offspring. Use family-disjoint batches with the **same** marker grid, map, panel, model and component key. Concatenate the resulting score rows once, check unique family IDs, and fit jointly. Avoid averaging per-chromosome percentages or per-batch slopes. The long text format is a transparent interchange for a bounded pedigree subset and is expensive at biobank scale.
 
 Before interpreting cohort estimates, mask observed parents in a held-out family set, check accuracy versus posterior and confidence by ancestry and chromosome, and compare switch and boundary rates after any correction. Use the same families for the comparison and track exclusions. The small synthetic example cannot calibrate a real phase model. [duoHMM](https://pmc.ncbi.nlm.nih.gov/articles/PMC3990520/) and [Gnofix](https://doi.org/10.1038/s41467-026-75391-0) use different evidence. Native duoHMM was checked in the PC comparison. Gnofix is reviewed as an alternative, without a new Gnofix performance claim.
+
+## Phase before calling ancestry
+
+When starting with statistically phased genotypes, run the following from the example directory. Set `p` to the prepared family directory and supply the previously trained, common source model. This illustration assumes three components.
+
+```bash
+p=runs/learned
+snipar-admix phase --vcf "$p/statistical.vcf.gz" --families "$p/families.tsv" \
+  --map "$p/map.tsv" --switch-rate 1.2 --out "$p/rephase"
+snipar-admix learn project --model "$p/model/model.npz" --vcf "$p/rephase/phased.vcf" \
+  --map "$p/map.tsv" --out "$p/recalls.tsv.gz"
+snipar-admix score --families "$p/families.tsv" --map "$p/map.tsv" \
+  --phase-dir "$p/rephase" --vcf "$p/rephase/phased.vcf" \
+  --calls "$p/recalls.tsv.gz" --sources C1 C2 C3 --out "$p/rescore"
+```
+
+The 1.2 rate matches this [three-source simulation](learned.md). Calibrate it separately on study data. Set `--joint` at the phase step if using native joint evidence. [Phase](../../../snipar/wfadmix/phase.py) writes a GT-only VCF with the most likely observed-parent copy first, including uncertain assignments. Ties retain the input order. An anchor conflict is reset to probability 0.5. In `rephase/orientation.tsv`, hap indexes the **input** VCF. A zero records uncertainty at the chosen cutoff. The swap flag records the actual change in order. With `--phase-dir`, scoring verifies SHA-256 hashes for the output VCF, map, assignments and ordered pedigree including roles. It reuses the original probabilities in corrected order, allowing a new posterior threshold. The resulting `rescore/orientation.tsv` refers to the **corrected** VCF. Use the matching version for any PC projection. The genotype check protects dosage, while external LAI still needs its own phase and allele check.
+
+For a separate test beginning with unphased data, obtain the [Beagle 5.5 jar](https://faculty.washington.edu/browning/beagle/beagle.html) dated 27Feb25.75f. Set BEAGLE_JAR to its path. Run `python -m scripts.statistical_demo --beagle "$BEAGLE_JAR" --out runs/beagle`. The [script](../scripts/statistical_demo.py) strips the original phase, runs Beagle with one thread and seed 5931, checks dosages, then compares calling ancestry before and after pedigree correction. It uses 60 anonymized simulated training donors and 48 target families. It unblinds the simulated source labels and original transmissions only to evaluate the results. Check [the archived report](../results/statistical/report.json) for the jar hash and aggregate results.

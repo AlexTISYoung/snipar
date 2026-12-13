@@ -2,7 +2,7 @@
 
 The target is the linear association of a **quantitative child phenotype** with random variation in inherited ancestry, given the parental genomes. In a two-source model, adding 0.10 to the child's fraction from A removes 0.10 from B. Report 0.10 times the fitted slope and SE for that replacement. With more sources, fit all K−1 fractions simultaneously. In `--axes A C --baseline B`, the first coefficient is A replacing B at fixed C, and the second is C replacing B at fixed A. A PC unit is defined by the supplied projection. There is no common natural unit across panels.
 
-The model adapts the observed transmissions in [Guan et al., Table 1 and Methods](https://doi.org/10.1038/s41588-025-02118-0). It works on integrated ancestry fractions or scores. It does not use the paper's locus-specific imputation groups, sparse mixed model or inverse-variance meta-analysis. [The implementation](../../../snipar/wfadmix/estimate.py) returns stratum-specific estimates and a pooled least-squares projection.
+The model adapts the observed transmissions in [Guan et al., Table 1 and Methods](https://doi.org/10.1038/s41588-025-02118-0). It works on integrated ancestry fractions or scores. The standard family fit pools transmissions by regression. The optional [sparse GRM fit](grm.md) estimates covariance across related families using the SNIPar mixed-model solver. [The implementation](../../../snipar/wfadmix/estimate.py) returns stratum-specific estimates and a pooled least-squares projection.
 
 ## Family contributions
 

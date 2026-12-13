@@ -34,8 +34,9 @@ observed-only analyses can start directly from the unpacked genotypes.
    sets of SNP effects. See :doc:`correlate` for the output definitions.
 
 :doc:`Within-family ancestry associations <wfadmix>`
-   Combine observed transmissions with haplotype ancestry calls, test phase
-   against known pedigrees and compare the result with projected PCs.
+   Start with phased genotypes and unknown ancestry. Learn sources, identify
+   parental transmissions, infer local ancestry and model related families.
+   Compare the result with projected PCs.
 
 .. rubric:: Polygenic scores
 

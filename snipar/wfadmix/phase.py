@@ -1,0 +1,130 @@
+"""Orient a statistical VCF before LAI and preserve the original phase uncertainty."""
+import argparse
+import csv
+import hashlib
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+
+from .estimate import pedigree, read_text
+from .pc import genotype_orientation, table
+
+
+def digest(path):
+    sha = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1024*1024), b""):
+            sha.update(block)
+    return sha.hexdigest()
+
+
+def _pedigree_digest(rows):
+    fields = ("family", "child", "parent1", "parent2", "role1", "role2")
+    identity = [[row[k] for k in fields] for row in rows]
+    return hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+
+
+def aligned_evidence(directory, vcf, genetic_map, rows, ids):
+    """Check phase and alignment before yielding P(copy 1 from parent1) in corrected order."""
+    folder = Path(directory)
+    meta = json.loads((folder/"phase.json").read_text())
+    if _pedigree_digest(rows) != meta["sha256"].get("pedigree"):
+        raise ValueError("Pedigree differs from the original phase")
+    labels = folder/"orientation.tsv"
+    for name, path in [("vcf", vcf), ("map", genetic_map), ("orientation", labels)]:
+        if digest(path) != meta["sha256"][name]:
+            raise ValueError("Saved phase does not match " + name)
+    stream = table(labels)
+    for marker in table(genetic_map):
+        p = np.empty(len(ids))
+        for offset, i in enumerate(ids):
+            r = next(stream, None)
+            if (not r or r["chrom"] != marker["chrom"] or r["pos"] != marker["pos"]
+                    or r["child"] != rows[i]["child"] or r["parent1"] != rows[i]["parent1"]):
+                raise ValueError("Pedigree or marker order differs from the original phase")
+            p[offset] = float(r["posterior"])
+        yield p
+    if next(stream, None) is not None:
+        raise ValueError("Unmatched saved parental assignments")
+
+
+def phase(families, vcf, map_path, out, min_posterior=.9, switch_rate=.05, joint=None):
+    """Change only the ordering of child GT alleles. Strip copy-dependent annotations."""
+    out = Path(out)
+    rows = list(table(families))
+    people = set(pedigree(rows))
+    typed = [r["child"] for r in rows if r["parent1"]]
+    out.mkdir(exist_ok=True, parents=True)
+    names = ["orientation.tsv", "phased.vcf", "phase.json"]
+    if any(Path(src).resolve() in [(out/n).resolve() for n in names] for src in (vcf, families, map_path)):
+        raise ValueError("Choose an output directory separate from the phase inputs")
+    with TemporaryDirectory(dir=out) as stage:
+        stage = Path(stage)
+        labels, target, meta = (stage/n for n in names)
+        stats = genotype_orientation(vcf, families, map_path, labels, min_posterior, joint,
+                                     include_swap=True, switch_rate=switch_rate)
+        evidence = table(labels)
+        prev, columns, checks, changed = (0, 0), None, 0, 0
+        with read_text(vcf) as inp, target.open("w") as dest:
+            for line in inp:
+                if line.startswith("##"):
+                    if line.startswith(("##fileformat=", "##contig=", "##reference=")):
+                        dest.write(line)
+                    continue
+                fields = line.rstrip("\r\n").split("\t")
+                if line.startswith("#CHROM"):
+                    if columns is not None or set(fields[9:]) != people:
+                        raise ValueError("Use a VCF restricted to the pedigree sample set")
+                    columns = {s: j for j, s in enumerate(fields[9:])}
+                    print('##FORMAT=<ID=GT,Number=1,Type=String,Description="Phased genotype">',file=dest)
+                    dest.write(line)
+                    continue
+                site = (int(fields[0].removeprefix("chr")), int(fields[1]))
+                if (not columns or site <= prev or not 1 <= site[0] <= 22 or site[1] < 1
+                        or len(fields) != len(columns)+9 or "PS" in fields[8].split(":")):
+                    raise ValueError("Use complete phased autosomes in order with no phase-set breaks")
+                prev = site
+                idx = fields[8].split(":").index("GT")
+                gt = [s.split(":")[idx] for s in fields[9:]]
+                before = [s.count("1") for s in gt]
+                for ident in typed:
+                    record = next(evidence)
+                    if (record["child"],record["chrom"],record["pos"]) != (ident,*fields[:2]):
+                        raise ValueError("Orientation order mismatch")
+                    if int(record["swap"]):
+                        j = columns[ident]
+                        gt[j] = gt[j][::-1]
+                        changed += int(gt[j][0] != gt[j][2])
+                if [s.count("1") for s in gt] != before:
+                    raise ValueError("Phase changed an observed dosage")
+                checks += len(gt)
+                print(*fields[:7], ".", "GT", *gt, sep="\t", file=dest)
+        if not checks or next(evidence, None) is not None:
+            raise ValueError("Empty phase output or extra evidence")
+        result = dict(counts=dict(stats, dosage_checks=checks, changed_het=changed,
+                                  unknown_role=sum(r["role1"] not in ("mother","father")
+                                                   for r in rows if r["parent1"])),
+                      joint=bool(joint), min_posterior=min_posterior, switch_rate=switch_rate,
+                      sha256=dict(vcf=digest(target), map=digest(map_path), orientation=digest(labels),
+                                  pedigree=_pedigree_digest(rows)))
+        meta.write_text(json.dumps(result, indent=2)+"\n")
+        for name in names:
+            (stage/name).replace(out/name)
+    return result
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    for name in ("vcf", "families", "out"):
+        ap.add_argument("--"+name, required=True)
+    ap.add_argument("--map", dest="map_path", required=True)
+    ap.add_argument("--joint", help="Optional SNIPar .ibd.posterior.hdf5 pattern with @")
+    ap.add_argument("--min-posterior", type=float, default=.9)
+    ap.add_argument("--switch-rate", type=float, default=.05)
+    phase(**vars(ap.parse_args(argv)))
+
+
+if __name__ == "__main__":
+    main()

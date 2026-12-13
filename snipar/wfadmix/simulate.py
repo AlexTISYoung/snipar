@@ -54,6 +54,37 @@ EXTRA = [Scenario("weak_individual", enrollment="weak"),
          Scenario("null_similarity", beta=0., enrollment="similar")]
 
 
+# A factorial comparison of mate choice. Each control uses identical source
+# and trait distributions before selection. q is the underlying ancestry
+# proportion, A is its realized finite-genome counterpart.
+ASSORTMENT = [Scenario("match_"+mode, mating="match_"+mode, tagged=1.)
+              for mode in ("random", "ancestry", "phenotype", "both")]
+ASSORTMENT += [Scenario("match_enrolled", mating="match_both", tagged=1., enrollment="individual"),
+               Scenario("match_null", mating="match_both", beta=0.)]
+
+
+def paired_founders(rng, n, mode):
+    """Draw independent proposed pairs. Apply the two similarity kernels before meiosis."""
+    if mode not in {"match_random", "match_ancestry", "match_phenotype", "match_both"}:
+        raise ValueError("Unknown matching model")
+    chunks = []
+    total = 0
+    while total < n:
+        k = max(256, 3*(n-total))
+        q = rng.beta(1.2, 1.2, size=(k, 2))
+        u = rng.standard_normal((k, 2))
+        trait = u + 2.5*(q-.5) + rng.normal(0, .5, q.shape)
+        loss = np.zeros(k)
+        if mode in ("match_ancestry", "match_both"):
+            loss += ((q[:, 0]-q[:, 1])/.24)**2
+        if mode in ("match_phenotype", "match_both"):
+            loss += ((trait[:, 0]-trait[:, 1])/.85)**2
+        keep = rng.random(k) < np.exp(-.5*loss)
+        chunks.append(np.stack((q[keep], u[keep], trait[keep]), axis=1))
+        total += keep.sum()
+    return np.concatenate(chunks, axis=0)[:n].transpose(1, 0, 2)
+
+
 def paths(rng, prob, length, rate, span, chromosomes):
     """Reset ancestry at Poisson events on an equally spaced, multi-chromosome grid."""
     shape = prob.shape + (length,)
@@ -88,6 +119,11 @@ def segregation(a, b, span, chromosomes):
 def _founders(rng, s, n, length, span, chrom):
     # u is a heritable background tag, independent of source in the candidate pool.
     # Generate independent candidate couples, then retain a subset before meiosis.
+    if s.mating.startswith("match_"):
+        q, u, trait = paired_founders(rng, n, s.mating)
+        prob = np.repeat(q[..., None], 2, axis=2)
+        anc = paths(rng, prob, length, s.generations, span, chrom)
+        return anc, u, q, trait
     mult = 16 if s.mating == "trait" else (5 if s.mating == "mixed" else 1)
     q = rng.beta(1.2, 1.2, size=(n*mult, 2))
     u = rng.normal(size=q.shape)
@@ -111,7 +147,7 @@ def _founders(rng, s, n, length, span, chrom):
     if s.history == "two":
         recent = paths(rng, prob*.4, length, 2, span, chrom)
         anc |= recent
-    return anc, u
+    return anc, u, None, None
 
 
 def _mean_contrast(x, y):
@@ -121,7 +157,7 @@ def _mean_contrast(x, y):
 def replicate(s, n, rng, length=64, span=4., chrom=4):
     if n < 30 or length % chrom or length <= chrom:
         raise ValueError("Use >=30 families and at least two markers per equal chromosome")
-    a, u = _founders(rng, s, n, length, span, chrom)
+    a, u, q, mate_trait = _founders(rng, s, n, length, span, chrom)
     f = rng.choice(3, size=n, p=s.mix)
     sibsize = np.where(f == 2, 2 + (rng.random(n) < .35), 1 + (rng.random(n) < .25))
     fam = np.repeat(np.arange(n), sibsize)
@@ -211,12 +247,19 @@ def replicate(s, n, rng, length=64, span=4., chrom=4):
                        enrollment=keep.mean(), mean_shift_pp=100*(x[keep].mean()-x.mean()),
                        variance=variance.sum(1).mean(), mean_direct=b.mean(),
                        switched=switch.mean())
+    if mate_trait is not None:
+        def spouse_r(values):
+            return float(np.corrcoef(values.T)[0, 1])
+        diagnostics.update(spouse_q=spouse_r(q), spouse_ancestry=spouse_r(a.mean(axis=(2,3))),
+                           spouse_phenotype=spouse_r(mate_trait),
+                           cross_half=float(np.mean((q[:,0]>.5) != (q[:,1]>.5))))
     return rows, diagnostics
 
 
 def _write(path, rows):
+    keys = list(dict.fromkeys(key for row in rows for key in row))
     with open(path, "w", newline="") as out:
-        w = csv.DictWriter(out, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
+        w = csv.DictWriter(out, fieldnames=keys, delimiter="\t", lineterminator="\n")
         w.writeheader()
         for r in rows:
             w.writerow({k: format(v, ".8g") if isinstance(v, (float, np.floating)) else v
@@ -227,7 +270,7 @@ def run(out, families=500, reps=100, seed=7431, scenarios=None):
     import zlib
     out = Path(out)
     out.mkdir(exist_ok=True, parents=True)
-    chosen = SCENARIOS if scenarios is None else [s for s in SCENARIOS+EXTRA if s.name in scenarios]
+    chosen = SCENARIOS if scenarios is None else [s for s in SCENARIOS+EXTRA+ASSORTMENT if s.name in scenarios]
     if not chosen or (scenarios and set(scenarios) != {s.name for s in chosen}) or reps < 2:
         raise ValueError("Use named scenarios and at least two replications")
     settings = dict(families=families, reps=reps, seed=seed, scenarios=list(map(asdict, chosen)))

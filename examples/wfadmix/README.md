@@ -4,7 +4,30 @@ Estimate within-family associations with inherited ancestry using observed trios
 
 **All people in the example are synthetic.** The [All of Us CDRv9 workflow](docs/workbench.md) identifies the release, genotype and phenotype inputs, family screens and validation steps to execute inside an authorized Researcher Workbench. The cloud queries and real cohort analysis have not run. The [published MCPS comparison](docs/estimator.md#check-against-published-mcps-results) uses supplementary summaries.
 
-## Reproduce the example
+## From statistical phase to within-family estimates
+
+The [one-page release note](docs/WFAdmix-release-note.pdf) and [illustrated guide](docs/WFAdmix-guide.pdf) give the workflow and expected outputs. The example with unknown ancestry includes both mosaic and single-source genomes.
+
+![Analysis workflow](docs/WFAdmix-workflow.svg)
+
+Install from the repository root, then run the examples in fresh directories.
+
+```bash
+python -m pip install .
+cd examples/wfadmix
+bash scripts/workbench_pipeline.sh demo runs/demo
+snipar-admix learn demo --out runs/learned
+cat runs/learned/audit.json
+```
+
+* [Statistical phasing and parental origin](docs/phase.md#phase-before-calling-ancestry) starts from a simulation with the original phase removed. After Beagle, pedigree correction and source discovery, the family estimate is 0.984 cm per 10 percentage points against a generating value of 1 cm.
+* [Unknown sources](docs/learned.md) demonstrates choosing K, fitting one model across batches, decoding single-source and mosaic genomes, and checking all stages against truth. The first run selects three components. A second simulation selects four despite three true sources.
+* [All of Us implementation](docs/workbench_pipeline.md) includes a synthetic GRDR rehearsal on 22 autosomes, a bounded Controlled Tier pilot, scale checks and a fixed FLARE comparison.
+* [Sparse GRM](docs/grm.md) models relatives across nuclear families. [Mate choice simulations](docs/simulation.md#joint-assortment-on-ancestry-and-phenotype) combine ancestry and phenotype assortment and examine subsequent enrollment.
+
+To regenerate the release documents and SVG in this directory, install `reportlab` and `matplotlib` then run `python scripts/build_guide.py --out docs`. The script reads the aggregate results in this checkout.
+
+## Reproduce the known-tract example
 
 Install SNIPar from the development checkout. From its root run the following commands in an activated environment.
 

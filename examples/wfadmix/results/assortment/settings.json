@@ -1,0 +1,133 @@
+{
+  "families": 1500,
+  "reps": 500,
+  "seed": 110003,
+  "scenarios": [
+    {
+      "name": "match_random",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "match_ancestry",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_ancestry",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "match_phenotype",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_phenotype",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "match_both",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_both",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "match_enrolled",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_both",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "individual"
+    },
+    {
+      "name": "match_null",
+      "beta": 0.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "match_both",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    }
+  ]
+}
