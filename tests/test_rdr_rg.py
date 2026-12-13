@@ -282,9 +282,13 @@ def test_local_restart_and_fingerprints(tmp_path, monkeypatch):
     y3 = np.c_[y, y * y, x[:, 0]].copy()
     y3[:4, 2] = np.nan
     data = (y3, x[:, 1:], f, bins, order, excl, args.traits, [(0, 1), (0, 2), (1, 2)])
-    normal = list(cli.batch(*data, probes=0))
+    # Fresh fits record the available-memory policy in the QC dictionary.
+    # Pin both scratch sizes so a change in host load cannot invalidate
+    # the exact round-trip comparison of records and all QC fields.
+    options = dict(probes=0, tile_mib=16, buffer_mib=16)
+    normal = list(cli.batch(*data, **options))
     assert len(normal) == 2
-    pending = cli.batch(*data, probes=0, checkpoints=ck)
+    pending = cli.batch(*data, checkpoints=ck, **options)
     assert next(pending) == normal[0]
     pending.close()
     count = []
@@ -295,9 +299,9 @@ def test_local_restart_and_fingerprints(tmp_path, monkeypatch):
         return original(*args, **kwargs)
 
     monkeypatch.setattr(rg, "prepare", run)
-    resumed = list(cli.batch(*data, probes=0, checkpoints=Checkpoints(root, sig)))
+    resumed = list(cli.batch(*data, checkpoints=Checkpoints(root, sig), **options))
     assert normal == resumed and count == [len(y) - 4]
-    assert list(cli.batch(*data, probes=0, checkpoints=ck)) == normal
+    assert list(cli.batch(*data, checkpoints=ck, **options)) == normal
     assert count == [len(y) - 4]
     args.tile_mib = 16
     assert signature(args, tmp_path, metadata) == sig
