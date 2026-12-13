@@ -281,7 +281,7 @@ def _overlap(others, f, home):
     return result
 
 
-def _trio_terms(overlap, cross, i, j, q, channel, home):
+def _trio_terms(overlap, cross, i, j, q, channel, home, measured=None):
     for key, (selected, a, af, faf) in overlap.items():
         hit = np.flatnonzero(selected[i] & selected[j])
         if not len(hit):
@@ -290,7 +290,10 @@ def _trio_terms(overlap, cross, i, j, q, channel, home):
         u, v = home[l], home[r]
         # The form is symmetric. Use both entries to preserve roundoff.
         for axis, (M, x, y, z, w) in enumerate(((a, l, r, r, l), (af, l, v, r, u), (faf, u, v, v, u))):
-            raw = np.asarray(M[x, y]).ravel() + np.asarray(M[z, w]).ravel()
+            left, right = np.asarray(M[x, y]).ravel(), np.asarray(M[z, w]).ravel()
+            if measured is not None:
+                measured.add_trio(key, axis, u, v, q[hit], left, right)
+            raw = left + right
             cross[axis, :, key] += np.bincount(channel[hit], q[hit] * raw, minlength=7)
 
 
@@ -472,6 +475,7 @@ def reduce(
     lanczos=None,
     binary_blocks=None,
     scores_only=False,
+    sibling_differences=False,
 ):
     """Accumulate exact traces with the phenotype denominator in the last row.
 
@@ -495,6 +499,13 @@ def reduce(
     if set(other) & set(range(1, 7)):
         raise ValueError("Expected streamed observations in place of transmission matrices")
     f, u = gram.projection(home, x if x.shape[1] > 1 else None)
+    measured = None
+    if sibling_differences:
+        if not scores_only:
+            raise ValueError("The extra comparison is for the separate sharing test only")
+        from .measured import MeasuredSiblings
+
+        measured = MeasuredSiblings(f, home, sizes, u, e, other)
     rank = u.shape[1]
     P = np.column_stack((u, f @ (f.T @ u)))
     variables = [P, e[:, None]]
@@ -513,7 +524,8 @@ def reduce(
     sums = np.zeros(n)
     stats = np.zeros((7, 5))
     overlap = _overlap(other, f, home)
-    cross = np.zeros((3, 7, len(kernels) + 1))
+    vp = len(kernels) + int(sibling_differences)
+    cross = np.zeros((3, 7, vp + 1))
     cached = not scores_only and grm is None and not edges.get("singleton_parent_design", False)
     if cached and metadata.get("sibling_contrast_cache") != 1:
         raise ValueError(
@@ -554,7 +566,9 @@ def reduce(
             _observe(i, j, c, q, r, home, stats, seen, sums, block, variables, act)
             if binary_blocks is not None:
                 binary_blocks.observe_pairs(i,j,c,q)
-            _trio_terms(overlap, cross, i, j, q, c, home)
+            if measured is not None:
+                measured.add(i, j, c, q)
+            _trio_terms(overlap, cross, i, j, q, c, home, measured)
             if parts is not None:
                 for chan in np.unique(c):
                     pick = c == chan
@@ -585,7 +599,8 @@ def reduce(
     available = sorted([*channels, *other])
     if not available:
         raise ValueError("No informative sibling, complete-trio or cross-family scores")
-    vp = len(kernels)
+    if measured is not None:
+        available.append(len(kernels))
     rest = {**other, vp: Quadratic(sparse.eye(n, format="csr") / n)}
     order = available + [vp]
     raw = np.zeros((3, vp + 1, vp + 1))
@@ -611,6 +626,8 @@ def reduce(
             )
         raw[:, j, :] = raw[:, :, j] = cross[:, j, :] / scale
         raw[:, j, j] = stats[j, 2:] * np.array([2.0, 1.0, 2.0]) / (scale * scale)
+    if measured is not None:
+        measured.finish(raw, ab, numerators, e, other, channels, denominators, len(kernels))
     # Correct the raw overlap for fixed effects *jointly* with all other
     # estimates and the denominator. Remove unidentified columns as usual.
     normal = gram.project_gram(raw[:, order][:, :, order], f, u, [ab[k] for k in order])

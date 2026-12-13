@@ -71,7 +71,23 @@ def _ibd(prefix, trait, replay=None):
         digest = hashlib.sha256(Path(str(prefix)+".qc.json").read_bytes()).hexdigest()
         if link["source_sha256"] != digest:
             raise ValueError("Sharing results were recovered from a different IBD fit")
-        if "sharing_test" in qc and qc["sharing_test"] != link["sharing_test"]:
+        if link.get("analysis") == "sibling_differences":
+            # An explicit quantitative reanalysis can use a seventh equation.
+            # Preserve the source estimate under equality and recheck the extra
+            # slope, the original six and the paired change before release.
+            from .rdr_power.sharing import MEASURED_MODEL, from_qc
+
+            replay_fit = link["sharing_test"]
+            if replay_fit.get("model") != MEASURED_MODEL:
+                raise ValueError("Expected the measured-sibling comparison")
+            new = from_qc(dict(qc, sharing_test=replay_fit))
+            old = qc.get("sharing_test", {})
+            if old.get("model") == "sibship" and old.get("available"):
+                for k, original in (("within_h2", "within_h2"), ("within_se", "within_se"),
+                                    ("original_difference", "difference"), ("original_working_se", "working_se")):
+                    if not math.isclose(new[k], old[original], abs_tol=2e-8, rel_tol=2e-6):
+                        raise ValueError("Extended comparison disagrees with the original sharing test")
+        elif "sharing_test" in qc and qc["sharing_test"] != link["sharing_test"]:
             raise ValueError("Two different sharing summaries supplied for one fit")
         qc["sharing_test"] = link["sharing_test"]
     if qc["trait"] != trait:
@@ -318,7 +334,7 @@ def main(argv=None):
     p.add_argument("--scope", choices=("inventory", "pilot", "genome"), required=True)
     p.add_argument("--plan", type=Path, required=True, help="JSON from snipar-rdr plan")
     p.add_argument("--ibd", type=Path, help="Prefix of joint12 output")
-    p.add_argument("--sharing",type=Path,help="Local .sharing.json replay of this older --ibd fit")
+    p.add_argument("--sharing",type=Path,help="Local .sharing.json replay of this --ibd fit, including an optional measured-sibling comparison")
     p.add_argument("--markers", type=Path, help="Prefix of matched exact snp-fit output")
     p.add_argument(
         "--marker-weights",

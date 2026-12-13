@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .quadratic import covariance_weights
+from .measured import LABEL as MEASURED
 from .trio_score import DISJOINT, LABEL as ADJUSTED_TT
 
 WITHIN = ("within", "within_sum", "sibship_fisher")
@@ -32,6 +33,11 @@ COLUMNS = (
     "p_two_sided",
 )
 NORMAL_975 = 1.959963984540054
+MEASURED_MODEL = "sibship_measured_siblings"
+MEASURED_FIELDS = (
+    "measured_siblings_h2", "measured_siblings_weight", "original_between_h2",
+    "original_difference", "original_working_se", "difference_change", "difference_change_se",
+)
 
 
 def _check_covariance(cov):
@@ -62,7 +68,7 @@ def sharing_test(labels, values, traces, pilot, *, model="sibship", partial=Fals
     if not np.isfinite(pilot):
         raise ValueError("Invalid shared pilot")
     within = [k for k in WITHIN if k in labels]
-    between = [k for k in (*BETWEEN, DISJOINT) if k in labels]
+    between = [k for k in (*BETWEEN, DISJOINT, MEASURED) if k in labels]
     if not within or not between:
         missing = "within-sibship" if not within else "between-family"
         if not partial or not (within or between):
@@ -150,6 +156,37 @@ def sharing_test(labels, values, traces, pilot, *, model="sibship", partial=Fals
         trace_labels=[*use, "phenotype_variance"],
         standardized_trace_gram=g.tolist(),
     )
+
+
+def _with_sibling_differences(labels, values, traces, pilot):
+    """Retain the original comparison on the same working model and phenotype scale."""
+    labels = list(labels)
+    values = np.asarray(values)
+    traces = np.asarray(traces)
+    result = sharing_test(labels, values, traces, pilot, model=MEASURED_MODEL)
+    result["measured_siblings_h2"] = float(values[labels.index(MEASURED)])
+    result["measured_siblings_weight"] = result["weights"]["between"][MEASURED]
+    use = [i for i, key in enumerate(labels) if key != MEASURED]
+    ix = [*use, len(labels)]
+    base = sharing_test(
+        [labels[i] for i in use], values[use], traces[np.ix_(ix, ix)], pilot, partial=True
+    )
+    if base["available"]:
+        # W and the pilot cancel in D_extended - D_original = B_original - B_extended.
+        change = result["difference"] - base["difference"]
+        v = np.array([base["weights"]["between"].get(k, 0) - result["weights"]["between"].get(k, 0)
+                      for k in labels] + [-change])
+        if not np.isclose(v[:-1] @ values, change, atol=1e-10):
+            raise ValueError("The original and extended fits used different sibling estimates")
+        var = float(2 * v @ traces @ v)
+        if var < -1e-10:
+            raise ValueError("Negative variance for change in sharing estimate")
+        result.update(
+            original_between_h2=base["between_h2"], original_difference=base["difference"],
+            original_working_se=base["working_se"], difference_change=change,
+            difference_change_se=math.sqrt(max(var, 0.0)),
+        )
+    return result
 
 
 def convert_sharing(observed, names, response, covariance, method):
@@ -244,10 +281,16 @@ def from_qc(qc):
         pilot = qc["h_pilot"]
     if not labels or labels[-1] != "phenotype_variance":
         raise ValueError("Missing phenotype denominator in saved traces")
-    result = sharing_test(
-        labels[:-1], [qc["components"][k] for k in labels[:-1]], traces, pilot, model=model, partial=True
-    )
-    keys = [k for k in COLUMNS if k in result]
+    if saved and model == MEASURED_MODEL:
+        if qc.get("binary_outcome") or labels[-2] != MEASURED or not np.isclose(pilot, qc["h_pilot"]):
+            raise ValueError("Invalid measured-sibling replay")
+        values = [qc["components"][k] for k in labels[:-2]] + [saved["measured_siblings_h2"]]
+        result = _with_sibling_differences(labels[:-1], values, traces, pilot)
+    else:
+        result = sharing_test(
+            labels[:-1], [qc["components"][k] for k in labels[:-1]], traces, pilot, model=model, partial=True
+        )
+    keys = [k for k in (*COLUMNS, *MEASURED_FIELDS) if k in result]
     if saved and not np.allclose(
         [saved[k] for k in keys], [result[k] for k in keys], rtol=1e-7, atol=1e-10
     ):
@@ -309,6 +352,7 @@ def score_bank(
     adjusted=True,
     converged=False,
     disjoint=False,
+    sibling_differences=False,
 ):
     """Recompute only the pure scores on a measured roster, with no contrast or trio REML.
 
@@ -347,6 +391,10 @@ def score_bank(
         else None
     )
     kernels.extend([sib, None, tt])
+    if sibling_differences:
+        if "stream" not in edges:
+            raise ValueError("For sibling differences use the ordered SQLite design")
+        names.append(MEASURED)
     if "stream" in edges:
         from .stream import reduce
 
@@ -365,6 +413,7 @@ def score_bank(
             duo_trio_denominator,
             {},
             scores_only=True,
+            sibling_differences=sibling_differences,
         )
         ix = part.available
         values = part.numerators / vp
@@ -386,7 +435,7 @@ def score_bank(
     return labels, values, traces, dict(people=n, sibling_pairs=len(si), rho=rho, reference_variance=vp)
 
 
-def recover(qc, database, phenotypes, trio_grms=None):
+def recover(qc, database, phenotypes, trio_grms=None, *, sibling_differences=False):
     """Recover older conventional fits and check the roster against the saved scores."""
     from .cli import read_edges, read_trios
     from ..rdr import load_design, phenotypes as read_traits
@@ -395,6 +444,8 @@ def recover(qc, database, phenotypes, trio_grms=None):
     data, fam = read_edges(database, des, stream=True)
     yy, xx = read_traits(des, phenotypes, qc["trait"], qc["covariates"])
     ok = np.isfinite(yy) & np.isfinite(xx).all(axis=1)
+    if sibling_differences and (qc.get("binary_outcome") or np.isin(yy[ok], [0.0, 1.0]).all()):
+        raise ValueError("Sibling differences currently support quantitative outcomes only")
     saved = qc["components"]
     labels, vals, traces, check = score_bank(
         database,
@@ -408,6 +459,7 @@ def recover(qc, database, phenotypes, trio_grms=None):
         duo_trio_denominator=qc.get("duo_trio_first_stage", {}).get("method", "qr"),
         adjusted=ADJUSTED_TT in saved,
         disjoint=DISJOINT in saved,
+        sibling_differences=sibling_differences,
         converged="converged_components" in qc.get("working_component_diagnostics", {}),
     )
     for k, a in check.items():
@@ -419,6 +471,8 @@ def recover(qc, database, phenotypes, trio_grms=None):
     for label, v in zip(labels, vals):
         if label in use and not np.isclose(v, saved[label], rtol=2e-6, atol=2e-8):
             raise ValueError(f"Cannot reproduce the original {label} component")
+    if sibling_differences:
+        return _with_sibling_differences(labels, vals, traces, qc["h_pilot"])
     return sharing_test(labels, vals, traces, qc["h_pilot"], partial=True)
 
 
@@ -496,6 +550,7 @@ def write_summary(prefix, trait, result):
     path = Path(str(prefix) + ".sharing.tsv")
     path.parent.mkdir(parents=True, exist_ok=True)
     cols = ["trait", "available", "model", "scale", *COLUMNS, "within_scores", "between_scores", "reason"]
+    cols.extend(field for field in MEASURED_FIELDS if field in result)
     if "liability" in result:
         extra = {"liability_" + k: v for k, v in reviewed(result["liability"]).items() if k != "scale"}
         if "sibship_only" in result["liability"]:
@@ -526,16 +581,27 @@ def main(argv=None):
         description="Compare sibling IBD and segregation between distinct families in a saved IBD fit.",
     )
     p.add_argument("--ibd", type=Path, required=True, help="Prefix of a joint12 fit or its .qc.json file")
-    p.add_argument("--design", type=Path, help="Original SQLite design for older fits without score traces")
-    p.add_argument("--phenotypes", type=Path, help="Original phenotype table for older fits")
+    p.add_argument("--design", type=Path, help="Original SQLite design for older fits or --sibling-differences")
+    p.add_argument("--phenotypes", type=Path, help="Original phenotype table for older fits or --sibling-differences")
     p.add_argument("--trio-grms", type=Path, help="Trio file if supplied in the original fit")
+    p.add_argument(
+        "--sibling-differences", action="store_true",
+        help="Also compare measured sibling differences across families. "
+             "Requires --design and --phenotypes. Uses sibship covariance on quantitative outcomes.",
+    )
     p.add_argument("--out", type=Path, required=True, help="Output prefix for .sharing.tsv")
     a = p.parse_args(argv)
     path = a.ibd if str(a.ibd).endswith(".qc.json") else Path(str(a.ibd) + ".qc.json")
     try:
         original = path.read_bytes()
         qc = json.loads(original)
-        if "sharing_test" in qc or "trace_gram" in qc.get("working_component_diagnostics", {}).get(
+        if a.sibling_differences:
+            if a.design is None or a.phenotypes is None:
+                raise ValueError("--sibling-differences needs both --design and --phenotypes")
+            if Path(str(a.out) + ".qc.json").resolve() == path.resolve():
+                raise ValueError("Use a new --out prefix to retain the original sharing test")
+            result = recover(qc, a.design, a.phenotypes, a.trio_grms, sibling_differences=True)
+        elif "sharing_test" in qc or "trace_gram" in qc.get("working_component_diagnostics", {}).get(
             "ibd_working_weights", {}
         ):
             result = from_qc(qc)
@@ -545,6 +611,9 @@ def main(argv=None):
             result = from_qc(qc)
         write_summary(a.out, qc["trait"], result)
         link = dict(source_sha256=hashlib.sha256(original).hexdigest(), sharing_test=result)
+        if a.sibling_differences:
+            link["analysis"] = "sibling_differences"
+            print("Also comparing measured sibling differences using sibship covariance")
         Path(str(a.out) + ".sharing.json").write_text(json.dumps(link, indent=2, allow_nan=False) + "\n")
         if not result["available"]:
             print(result["reason"])

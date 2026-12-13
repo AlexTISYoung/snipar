@@ -152,6 +152,85 @@ family environment, or differences in the populations, weighting and
 accuracy of IBD calls. It cannot identify any of these mechanisms on its
 own. For a measured family exposure or a parental score, see :doc:`rdr_axc`.
 
+.. _rdr_sibling_differences:
+
+Comparing sibling differences across families
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Suppose two siblings were both measured for height. Subtract their heights.
+Do the same for a second pair. When the two taller children and the two shorter children share more DNA
+in total than the two tall–short comparisons, the contribution is positive. Reversing the order of either pair changes the signs
+of both differences in the regression and gives the same estimate.
+
+This comparison uses products **between** families. It can be useful
+even when parents are genotyped. A height difference removes the part of
+height shared by the two siblings. For highly correlated siblings the difference can also have lower
+variance than either height. To add this comparison to the usual between-family
+equations for a quantitative trait, use a separate output prefix.
+
+.. code-block:: bash
+
+   snipar-rdr sharing-test --ibd ibd_fit --design design.sqlite \
+       --phenotypes phenotypes.tsv --sibling-differences --out extra
+
+Use the original design, phenotype file and, if applicable, ``--trio-grms``.
+The command reads the original trait and covariates from the QC file.
+It uses the sibship working covariance for both versions of the test.
+If you used fitted IBD weights initially, compare ``difference`` to
+``original_difference`` in ``extra.sharing.tsv`` to hold the weighting model fixed.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 36 64
+
+   * - Column
+     - Interpretation
+   * - ``difference``, ``working_se``, ``p_two_sided``
+     - Within minus the extended between-family estimate, its paired SE
+       and the test of equality.
+   * - ``measured_siblings_h2``, ``measured_siblings_weight``
+     - The slope from comparing sibling differences and its weight
+       among the between-family equations.
+   * - ``original_between_h2``, ``original_difference``, ``original_working_se``
+     - The comparison before adding this equation, with the same
+       phenotypes, pilot and covariance model.
+   * - ``difference_change``, ``difference_change_se``
+     - Extended minus original difference and the SE of the change.
+       The within-sibship estimate cancels.
+
+Use ``report --ibd ibd_fit --sharing extra.sharing.json`` with the usual
+report options to release an explicitly labelled alternative after local
+review. This retains the same common estimate. For meta-analysis, specify
+the comparison in advance and use one version per cohort. Keep both
+analyses out of the same manifest if they reuse participants.
+
+**How the replay works.** For sibling pairs 1, 2 and 3, 4, define
+
+.. math::
+
+   d_R = R_{13} - R_{14} - R_{23} + R_{24}.
+
+Regress :math:`(e_1-e_2)(e_3-e_4)` on :math:`d_R` through the origin
+and divide by the same residual variance as the other equations.
+The reference genotype subtracted from each child's genotype is the
+same for all siblings in a family. It cancels from the double difference.
+For larger families let :math:`C` subtract the mean of the measured
+siblings, including the focal child. On an eligible pair of families,
+the centered signed sharing :math:`C Q C` equals :math:`C R C`.
+The command uses the original signed entries, including the signed
+complete-family entries before adjustment. No new IBD calls or separate
+genome-wide matrix are required. The existing component slopes alone
+cannot recover the extra equation.
+
+The additional calculation streams the same ordered pairs and accounts
+for overlap among all equations. It requires informative sharing between
+at least two measured sibships. In a sample of complete sibling pairs
+without parents or other genotyped siblings the equation duplicates the
+ordinary sibling–sibling comparison. Rank reduction handles this case.
+The calculation is exploratory. It leaves the ordinary ``joint12`` fit
+and the default test unchanged. It has not been calibrated for binary
+outcomes.
+
 .. _rdr_ibd_meta:
 
 Combining independent studies

@@ -128,6 +128,9 @@ PY
 
 # 7. Replay the paired comparison, then test a measured family exposure.
 snipar-rdr sharing-test --ibd ibd_fit --out replay
+# Optional. Retain sibling differences as a separate comparison across families.
+snipar-rdr sharing-test --ibd ibd_fit --design design.sqlite \
+  --phenotypes phenotypes.tsv --sibling-differences --out extra
 snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
   --trait trait_y --covariates age --moderators families.tsv \
   --moderator exposure --out exposed
@@ -139,6 +142,12 @@ with open("ibd_fit.sharing.tsv") as f:
     r = next(csv.DictReader(f, delimiter="\t"))
 with open("replay.sharing.tsv") as f:
     assert r == next(csv.DictReader(f, delimiter="\t"))
+with open("extra.sharing.tsv") as f:
+    extra = next(csv.DictReader(f, delimiter="\t"))
+assert math.isclose(float(extra["within_h2"]), float(r["within_h2"]))
+assert math.isclose(float(extra["original_difference"]), float(r["difference"]))
+assert math.isclose(float(extra["difference_change"]),
+                    float(r["between_h2"]) - float(extra["between_h2"]), abs_tol=1.e-9)
 v = float(r["within_se"])**2 + float(r["between_se"])**2 - 2*float(r["sampling_covariance"])
 assert math.isclose(v, float(r["working_se"])**2, rel_tol=1e-9)
 with open("review_summary.json") as f:

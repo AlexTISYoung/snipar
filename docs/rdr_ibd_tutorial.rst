@@ -110,7 +110,15 @@ difference of −0.114. The test of equality gives *P* = 0.891.
 whose likelihood uses both sources of sharing. Subtracting it from the
 sibling estimate would give a different comparison.
 
-The second command uses a simulated exposure shared by the siblings.
+The second command adds a comparison of :ref:`sibling differences across
+families <rdr_sibling_differences>`. In ``extra.sharing.tsv`` the sibling
+estimate is still 0.322. The extra equation gets weight 0.380 in the
+between-family estimate, which becomes −0.151 (SE 0.563). The new
+difference is 0.473 (SE 0.779). Its change is 0.587 (paired SE 0.301).
+This small example illustrates why both estimates and the uncertainty of
+their change are useful. It uses a single simulated chromosome.
+
+The last command uses a simulated exposure shared by the siblings.
 Read the two-parameter test in ``exposed.axc.json``. Here the exposure has
 no effect by construction. This experimental analysis asks whether genetic
 effects vary with that particular exposure. The paired test above asks the
