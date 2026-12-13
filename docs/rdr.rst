@@ -348,15 +348,13 @@ Use the same genome build throughout. The example assumes the first
 BGEN allele is the reference allele. Check this against the reference
 panel before using the files with a separate scaffold.
 
-1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs the phased
-   ``ibd.py`` caller once. This is the same caller used by
-   ``family.py --ibd --phased-ibd``. The script converts its output
-   automatically. SNIPar uses genotyped parents in its own phase
-   correction. Its :ref:`segment file <ibd_segments_file>` gives inclusive
-   positions in base pairs. The script uses the markers from ``--ld_out``,
-   places each change in state halfway between adjacent markers and maps
-   the boundary to cM. Keep all three states, including IBD0. The joined
-   file is ``sibling_states.tsv.gz``.
+1. **SNIPar for full siblings.** ``sibling_ibd.py`` runs phased
+   ``ibd.py --auto-hbd --posterior`` on the released haplotypes. SNIPar
+   uses genotyped parents for its own phasing. It :ref:`checks for
+   evidence of related parental copies <choose_sibling_model>`. After
+   determining the common mask it integrates the sibling relationship
+   and both inbreeding coefficients over that mask. The joined file
+   ``sibling_states.tsv.gz`` contains one row per pair and chromosome.
 2. **hap-IBD for haplotype sharing.** First run duoHMM on observed
    parent–offspring pairs. Run hap-IBD on the corrected VCF to call
    shared segments between individuals and homozygosity by descent
@@ -380,19 +378,23 @@ distinguish those cases. GRDR also needs the locations of HBD. Even
 with identical coverage and no HBD, an average of hard state calls can
 differ from the posterior mean.
 
-**How the default calls are combined.** On intervals without HBD, a full-sibling
-state of 0, 1 or 2 contributes 0, 0.5 or 1 to the sibling relationship,
-weighted by genetic length. Where either sibling has HBD, the design
-counts sharing between individual haplotypes instead. Comparisons between
-families use the haplotype segments, including their copy labels.
+**Which source supplies each entry?** In the default
+``SIBLING_HBD=auto`` mode, the :ref:`SNIPar posteriors <sibling_hbd_design>`
+supply the sibling relationships and the inbreeding coefficients for
+the covered siblings. Hap-IBD supplies sharing between families and HBD
+for other individuals. For a GRM use ``reml-grm --sibling-design`` with
+the matching design so that both outputs use the same values.
 
-**Alternative for inbred families.** Set ``SIBLING_HBD=1`` to estimate
-the sibling relationship and both inbreeding coefficients directly from
-:ref:`native joint posteriors <sibling_hbd_design>`. The script integrates
-them once on the final mask. Between families it still uses hap-IBD.
+Set ``SIBLING_HBD=1`` to fit the full family model everywhere. The earlier
+``SIBLING_HBD=0`` workflow uses ordinary IBD0, IBD1 and IBD2 intervals
+and counts hap-IBD matches where either sibling has HBD. You can
+:ref:`repeat only the sibling step <rerun_sibling_hbd>` on saved shards.
+
 To calibrate a small panel set ``IBD_REFERENCE`` to the
-:ref:`AF and LD file <ibd_reference_panel>`. Use ``ANCESTRY`` and
-``ANCESTRY_MAPS`` to customize the :ref:`native crossover maps <ibd_transition_maps>`.
+:ref:`AF and LD file <ibd_reference_panel>`. Phased inference defaults to
+:ref:`bundled paternal and maternal deCODE crossover maps <ibd_sex_maps>`.
+Use ``PATERNAL_MAP`` and ``MATERNAL_MAP`` together for custom curves. Use
+``SIBLING_SEX_AVERAGED=1`` to use the common map for both parents.
 
 Input files for the IBD analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

@@ -77,7 +77,7 @@ Genetic map
 
 On GRCh38 autosomes, SNIPar can use the bundled deCODE map. The program
 warns when it selects this default. A populated BIM cM column takes
-precedence. See the :ref:`population map options <ibd_transition_maps>`
+precedence. See the :ref:`crossover map options <ibd_transition_maps>`
 and :ref:`independent AF and LD reference format <ibd_reference_panel>`.
 
 For sibling IBD or duoHMM, ``--map chr_@.map`` supplies one map per

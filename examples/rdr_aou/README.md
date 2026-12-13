@@ -76,7 +76,7 @@ The wrapper performs the following steps.
 
 1. Discover indexed phased VCF shards, array scaffold, ancestry and kinship records. Exclude flagged and issue-8 genomes. Use the first qualifying adult program height, age at measurement, recorded sex and ten ancestry PCs. Keep genotyped relatives who lack a measured outcome.
 2. Screen PC-Relate at kinship 0.15 and run KING on candidate families to distinguish full siblings and parent–offspring relationships. Orient parentage using age and sex. Build dependence blocks from kinship connections at 0.10. Inspect the family roster, counts by parental configuration and largest blocks.
-3. Extract the fully called, phased, biallelic SNP scaffold. Call **within-sibship IBD0, IBD1 and IBD2 with phased snipar** for each verified full-sibling pair, including pairs without a typed parent. Give snipar the filtered v9 phase and observed pedigree. Its internal family phaser can use a genotyped parent. Independently, run standalone duoHMM on the same starting VCF using the observed parent–child edges. Run hap-IBD on that corrected VCF for between-family haplotype sharing and within-person homozygosity by descent (HBD). Use the same corrected copy order to label parent of origin for the between-family transmission terms.
+3. Extract the fully called, phased, biallelic SNP scaffold. Call **sibling sharing and inbreeding with phased snipar** for each verified full-sibling pair, including pairs without a typed parent. Give snipar the filtered v9 phase and observed pedigree. Its internal family phaser can use a genotyped parent. Independently, run standalone duoHMM on the same starting VCF using the observed parent–child edges. Run hap-IBD on that corrected VCF for between-family haplotype sharing and within-person homozygosity by descent (HBD). Use the same corrected copy order to label parent of origin for the between-family transmission terms.
 4. Join the chromosomes on a common callable map. The `design --hbd` step writes `design.sqlite`, including the finalized sibling states, self-relatedness and additional diploid entries needed by the sibling contrast. Supply `CALLABLE_MASK` to restrict the analysis further.
 5. Read **row `joint12` in `height_joint12.estimates.tsv`**. Report `h2` and `working_se`. The script fits the complete measured sample once, with zero pedigree deletions. The `existing` row combines the sibling and complete-trio estimators available on that sample. The QC JSON includes the component estimates, weights and working information. The `joint` row omits the sibling-contrast likelihood. The default `--trio-score adjusted` projects between-trio child sharing on a constant, midparent sharing and the symmetric child–midparent term. Check `working_component_diagnostics.between_trios` for the number of eligible pairs or the reason the extra equation was omitted. The raw trio score in the diagnostics need not have a coefficient in `joint12`. Set `RUN_LEGACY_FIT=1` only to reproduce the separate nine-score calculation.
 
@@ -136,20 +136,39 @@ export IBD_REFERENCE='/workspace/reference/chr@.ibd.reference.tsv.gz'
 
 Set this before the pilot and use the same reference for the full run if comparing them. The builder writes A1 frequencies and inverse LD scores. The caller reports match counts, checks both alleles and drops unmatched SNPs. With supplied AF the sibling HMM applies its MAF threshold to the reference. The earlier bcftools scaffold filters and hap-IBD still use the released samples. If the pilot and full sample retain different sets of markers, compare their callable masks before comparing results. This option is independent of the SNP GRDR MAF/LD annotation.
 
-### Optional population maps and joint sibling HBD
+### Crossover maps
 
-All participants remain eligible. Without any new settings, all families use the common map. To change crossover probabilities within the native caller, use a label file with columns `IID ancestry` containing any combination of the 26 1000 Genomes population codes and five superpopulation codes. A second format allows columns of ancestry proportions. Use `DEFAULT` for an explicit common map. The choices and [worked example](../../docs/ibd_hbd.rst) also describe how to use custom maps.
+For phased GRCh38 input, SNIPar uses bundled paternal and maternal deCODE crossover maps for every family. Check the father and mother columns. There is no ancestry filter. No additional map preparation is required. These curves apply to SNIPar’s own parent-of-origin and sibling inference. Standalone duoHMM, hap-IBD, the mask and length summaries continue to use one common map. PC adjustment and the AF and LD reference are separate choices.
+
+For custom crossover curves, set `PATERNAL_MAP` and `MATERNAL_MAP` together. Use `@` for the chromosome number. Each file needs `pposition gposition` columns in bp and cumulative cM. Use `SIBLING_SEX_AVERAGED=1` to reproduce the earlier common transitions. See [map options](../../docs/ibd_hbd.rst#which-map-does-the-phased-caller-use).
+
+### Sibling IBD and inbreeding
+
+The workflow sets `SIBLING_HBD=auto` by default. A long run of homozygosity or additional sharing that ordinary sibling IBD fails to explain triggers the full model for that pair and chromosome. A match can reach one child through each parent without making either child autozygous. The log and `joined/sibling_qc.json` give counts for each reason. For the exact scan thresholds and fallback cases see [Choosing a sibling model](../../docs/ibd_hbd.rst#which-sibling-model-should-i-use).
+
+Set `SIBLING_HBD=1` to fit the general model in every family. In either mode the workflow averages each sibling's inbreeding and the pair's total ancestral sharing over the final mask. It removes the temporary family posterior after writing the mask-specific summary. Each row of `sibling_states.tsv.gz` represents a sibling pair on one chromosome. The design and the matching GRM use the same estimates. Hap-IBD supplies between-family sharing and HBD for uncovered people. Set `SIBLING_HBD=0` to reproduce the earlier combination of ordinary sibling states and hap-IBD. Use a fresh output directory and one mode across chromosomes.
+
+#### Compare a completed run with joint sibling IBD and HBD
+
+Keep the original run and restore the original AF and LD reference. The script uses the bundled crossover maps by default. To retain the common transitions of a legacy run add `--sex-averaged`. If the chromosome shards still include the filtered phased VCFs and `native_siblings/` files, run the following from the repository root. The script reads the saved map for each chromosome. It runs one chromosome at a time. It repeats native parental phasing, leaving KING, standalone duoHMM and hap-IBD results in place. The example switches an ordinary run to automatic selection. Omit `--auto-hbd` for the full model. Add `--allow-subset` to the Python command for a one-chromosome pilot.
 
 ```bash
-# Public data only. Prepare before entering a restricted environment if needed.
-snipar-maps prepare --groups ALL --out /workspace/resources/maps
-export ANCESTRY=/workspace/labels.tsv
-export ANCESTRY_MAPS=/workspace/resources/maps
+old=results/phased
+new=results/auto_hbd
+python examples/rdr_aou/recall_sibling_hbd.py --run "$old" --auto-hbd --out "$new" --threads 1
+snipar-rdr design --genotyped "$old/genotyped.tsv" --pedigree "$old/families.tsv" \
+  --origins "$old/joined/origins.tsv" --mask "$old/joined/mask.tsv" \
+  --segments "$old/joined/segments.tsv.gz" --hbd "$old/joined/hbd.tsv.gz" \
+  --sibling-states "$new/sibling_states.tsv.gz" --out "$new/design.sqlite"
+cov=(age male)
+for ((i=1; i<=${N_PCS:-10}; i++)); do cov+=("pc$i"); done
+snipar-rdr joint12 --design "$new/design.sqlite" \
+  --phenotypes "$old/inputs/phenotypes.tsv" --trait y --covariates "${cov[@]}" \
+  --duo-trio-denominator "${DUO_TRIO_DENOMINATOR:-qr}" \
+  --interval-se working --jackknife-groups 0 --out "$new/height_joint12"
 ```
 
-Keep the label file in the workspace. Labels select native transition maps. Standalone duoHMM, hap-IBD, LD windows, mask lengths and all comparison cutoffs use the same common map. The map setting does not stratify the sample, replace PC adjustment or choose separate frequency panels.
-
-For a paired sensitivity run set `SIBLING_HBD=1` before the chromosome calls and choose a fresh output directory. This experimental option fits sibling autozygosity and sharing together. It integrates each sibling's inbreeding and the pair's ancestral sharing once on the final mask. It removes the temporary family posterior after writing the mask-specific summary. The joined `sibling_states.tsv.gz` then contains one row per pair per chromosome. The design reuses these values for sibling pairs and for their entries in the trio and REML matrices. It continues to use hap-IBD for sharing between families and HBD in other participants. Combining hard-state and posterior shards in one run is rejected.
+Use the original trait, covariates, scaling, cutoff and analysis settings if they differed from the height example. If the family file is elsewhere, supply `--pedigree` to the Python command as well. The output contains new sibling summaries and QC. The script checks samples, pedigree, map, support, LD weights and masks. New runs record checksums of the external calibration, labels and optional maps. A mismatch stops the comparison. If an older run lacks checksums, verify the inputs from your records. Keep the original VCFs unchanged. A matching sample order alone cannot establish that every genotype is the same. A new design and any derived GRM must use the new sibling calls together. No further segment inference is needed for this comparison. If only the final design survives, return to the phased genotypes for sibling inference.
 
 ### Starting from phased BGEN in another cohort
 
@@ -176,7 +195,9 @@ Inspect `shards/chr*/chr*.family_phase.json` for the number of typed edges, geno
 
 ### How the workflow measures sibling relatedness
 
-At a locus, IBD0, IBD1 and IBD2 count how many parental copies the two siblings share. Their contributions to the diploid relationship are 0, ½ and 1. The design averages these values by genetic length. Where a sibling has HBD, the two homologs can share ancestry within that person. The design uses the observed haplotype-edge counts on those intervals to account for the additional copies. Elsewhere the phased snipar state supplies the sibling value. hap-IBD still supplies the haplotype identities needed to compare transmissions **between** families.
+IBD0, IBD1 and IBD2 count the parents who transmitted the **same physical homolog** to both siblings. Mendelian imputation uses this information. GRDR uses all matches **by descent**. If the siblings receive different homologs from each parent, but one paternal copy in one sibling matches the other sibling’s maternal copy by descent, their transmission state is IBD0 and their relationship is ½. Neither sibling need be autozygous.
+
+`sibling-hbd` integrates the posterior relationship R and both autozygosities F over the common mask. The GRM uses R off the diagonal and 1 + F on the diagonal. The squared-difference analysis uses R − (F₁ + F₂)/2. The automatic screen assigns zero F and uses the expected transmission count divided by two on unflagged chromosomes. Use `SIBLING_HBD=1` for known inbred pedigrees. Between families hap-IBD supplies the copy matches. [Worked example](../../docs/ibd_hbd.rst#which-sharing-measure-should-i-use)
 
 In five sequenced 1000 Genomes families on chromosome 22, mean absolute error in relatedness on intervals validated by parental transmissions was 0.0229 for native phased snipar and 0.0940 for 2 cM hap-IBD with neither parent available. With one parent available it was 0.0081 and 0.0357. With a larger phasing panel and 1 cM hap-IBD, the methods nearly tied on individual IBD states (92.28% and 91.89%), while relatedness error still favored snipar (0.0214 and 0.0546). These are parent-masked, single-chromosome measurements in five families. These historical results predate the current LD sampling rule. Repeating the phased comparison on the same five families and 34,350 SNPs with both parents masked, mean absolute error for the hard calls was 0.0253 with ten siblings supplying frequencies and LD and 0.0034 with an external panel of 728 people. Use `IBD_REFERENCE` to apply this calibration. [Calibration and limitations](../../docs/ibd_hbd.rst#validation-and-limits) · [Chromosome 22 results and pipeline replay](sibling_chr22_validation.json) · [Quad validation method](https://doi.org/10.1038/s41588-022-01085-0) · [1000 Genomes release](https://doi.org/10.1016/j.cell.2022.08.004)
 

@@ -98,7 +98,7 @@
       <rect class="box family" x="10" y="144" width="191" height="97" rx="8"/>
       <text x="106" y="170" text-anchor="middle" class="strong blue">SNIPar sibling IBD</text>
       <text x="106" y="196" text-anchor="middle" class="flag blue">family.py --ibd</text>
-      <text x="106" y="222" text-anchor="middle" class="brief">IBD states or joint IBD/HBD</text>
+      <text x="106" y="222" text-anchor="middle" class="brief">Automatic IBD/HBD model</text>
       <rect class="box hap" x="216" y="144" width="200" height="97" rx="8"/>
       <text x="316" y="170" text-anchor="middle" class="strong amber">duoHMM → hap-IBD</text>
       <text x="316" y="196" text-anchor="middle" class="brief">Haplotype segments</text>

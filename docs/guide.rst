@@ -91,7 +91,7 @@ Workflow
   SNIPar supplies local sibling sharing. The chromosome script prepares
   VCF for duoHMM and hap-IBD. Both inputs enter ``snipar-rdr design``.
   Use ``joint12`` for total heritability. For GRCh38 the default map
-  is bundled. See :doc:`reference panels, population maps and the
+  is bundled. See :doc:`reference panels, crossover maps and the
   optional IBD and HBD model <ibd_hbd>`.
 * **SNPs alone.** Use ``snp-grm`` with BED, :ref:`phased BGEN
   <rdr_phased_bgen>` or VCF. Reuse the matrices for :doc:`SNP
@@ -230,10 +230,14 @@ the genotype data and the sharing information you need.
   for two siblings, sibships of more than four, and incomplete sets of
   reported sibling pairs.
 
-* **Autozygosity or related parents.** The experimental ``--hbd``
-  option models identity within a person and between siblings. Use the
-  :doc:`worked example <ibd_hbd>` to distinguish sharing of physical
-  parental homologs from sharing by descent.
+* **Related parents.** The GRDR workflow automatically checks for long
+  homozygous tracts and additional sharing between siblings. Select
+  ``--auto-hbd`` in standalone inference to do the same. Use ``--hbd`` to
+  fit the general model throughout. The :doc:`worked example <ibd_hbd>`
+  explains how to read both types of sharing.
+* **A genotyped father or mother.** Phased inference uses
+  :ref:`sex-specific maps <ibd_sex_maps>` by default on GRCh38. Haplotype order in
+  the input can change along the chromosome.
 
 **Working with a few families?** Supply frequencies and LD weights
 from a larger, ancestry-matched sample of unrelated people with
@@ -246,9 +250,9 @@ The map must use the same genome build as the genotypes. With
 ``--map``, SNIPar interpolates at typed markers and linearly extends
 the nearest terminal interval beyond each end. Without this option it
 uses informative BIM cM positions when available, otherwise the bundled
-GRCh38 deCODE map with a warning. Add :ref:`population labels or
-ancestry proportions <ibd_transition_maps>` to vary the map used for
-meioses while keeping a common scale for lengths.
+GRCh38 deCODE map with a warning. Supply a pair of :ref:`custom crossover
+maps <ibd_transition_maps>` to change the transition probabilities, or
+use ``--sex-averaged`` to use the common map for both transmissions.
 For the HMM observation error, ``family.py`` estimates
 a rate from informative parent–offspring genotypes or falls back to 0.001.
 Set ``--p_error`` to provide a known rate. See the
@@ -265,10 +269,12 @@ One offspring with a genotyped parent can be imputed without sibling IBD.
 On phased data with a genotyped parent, ``--parent-origin-out`` exports
 ordered haplotypes for reuse with ``pgs.py --parent-origin``.
 
-For a single measure of sibling sharing, use ``PropIBD_cM`` or
+To measure sharing by **parental transmission**, use ``PropIBD_cM`` or
 ``PropIBD_Mb`` in the :ref:`pair summary <family_posterior_output>`.
-For GRDR, the :ref:`phased genotype workflow <rdr_ibd_inputs>` automatically
-maps the segment calls to cM for ``snipar-rdr design --sibling-states``.
+When the parents are related, :ref:`ancestral sharing <two_kinds_of_ibd>`
+can be higher. Run ``--auto-hbd`` or ``--hbd`` for ``R_cM`` and ``R_Mb``.
+The :ref:`GRDR workflow <rdr_ibd_inputs>` uses the marker-level posteriors
+of ancestral sharing and autozygosity on the common callable mask.
 
 For two genotyped siblings, ordinary imputation averages compatible
 parental estimates over the IBD probabilities where available. With

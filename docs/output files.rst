@@ -33,8 +33,8 @@ the standalone commands.
        on genotyped parent–child pairs.
    * - ``family_genome.ibd.relatedness.tsv.gz``
      - One row per sibling pair. ``PropIBD_cM`` and ``PropIBD_Mb`` give
-       posterior mean sharing weighted by genetic and physical distance.
-       With ``--hbd``, the table also gives :ref:`inbreeding, ancestral
+       posterior mean sharing of physical parental homologs weighted
+       by genetic and physical distance. With ``--auto-hbd`` or ``--hbd``, the table also gives :ref:`inbreeding, ancestral
        sharing and corrected sharing <family_hbd>`.
    * - ``family_1.hdf5``
      - Imputed parental dosages when eligible families are analyzed with
@@ -91,7 +91,8 @@ In the posterior HDF5 file, ``pairs`` gives the two sibling IIDs for each
 row and ``positions``, ``variant_ids`` and ``genetic_map_cm`` describe
 the retained marker grid. The float32 dataset ``probabilities`` has shape
 (number of pairs, number of markers, 3). Its last dimension gives the
-probabilities of IBD0, IBD1 and IBD2 in that order. Under joint inference,
+probabilities of inheriting the same physical homolog from zero, one
+or two parents, in that order. Under joint inference,
 these are the pair marginals of the family model. Use the reported segment
 calls for a mutually consistent hard assignment to multiple pairs.
 
@@ -104,6 +105,20 @@ the analyzed chromosomes. The span runs from the first to last retained
 marker on each chromosome. In each unit, the proportion shared equals
 ``(0.5 * IBD1 + IBD2) / Span``. It is missing for a zero span. A
 one-chromosome run therefore summarizes only that chromosome.
+
+With ``--auto-hbd`` or ``--hbd``, ``hbd/sharing`` in the posterior archive
+gives the posterior means of F1, F2 and R. R includes **all** matches
+by descent, including those between distinct parental homologs.
+Consequently ``R_cM`` can exceed ``PropIBD_cM``, even if both siblings
+have zero inbreeding. The same distinction applies to Mb. For an example
+and the interpretation of ``D_cM``, see :ref:`two_kinds_of_ibd`.
+Use the posterior archive for ``snipar-rdr sibling-hbd`` so the estimates
+are evaluated on the same intervals as the between-family sharing.
+
+The ``quantity`` attributes distinguish ``shared_parental_homologs``
+(``probabilities``), ``ancestral_copy_matches`` (``hbd/sharing``) and
+``parental_homolog_dosage`` (``hbd/parental``). Earlier version-1 archives
+without these attributes remain readable.
 
 .. _family_origin_output:
 

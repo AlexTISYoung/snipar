@@ -60,7 +60,7 @@ For phased cohorts with a mixture of sibling pairs and larger sibships, run `fam
 | --- | --- |
 | Infer sibling sharing and relatedness in cM and Mb | `family.py --ibd` with the genotype and relationship inputs. Add `--posterior` for per-marker IBD0, IBD1 and IBD2 probabilities. |
 | Calibrate sibling IBD in a small sample | Use `ibd.py --make-reference` on unrelated people, then `--ibd-reference` with `family.py` or `ibd.py`. [Reference panel and worked example](docs/ibd_hbd.rst) |
-| Use population maps or model autozygosity | The default map assumes GRCh38. Use `snipar-maps prepare` and `--ancestry` for population maps. Add `--hbd` for the experimental joint family model. [Maps and interpretation](docs/ibd_hbd.rst) |
+| Distinguish parental transmission from ancestral IBD | Phased inference uses bundled sex-specific deCODE maps on GRCh38. Use `--auto-hbd` for automatic selection or `--hbd` in known inbred pedigrees. [Map options and examples](docs/ibd_hbd.rst) |
 | Obtain mutually consistent sharing calls for three or four genotyped full siblings | Add `--joint` to `--ibd` or `--impute`. It derives all pair segments from one family inheritance path. Pairs are fitted independently by default. |
 | Export offspring haplotypes in paternal–maternal order | Add `--parent-origin-out offspring_@.vcf.gz` to a phased analysis with a genotyped parent, or use this option on its own. BGEN export is also supported. |
 | Reuse existing sibling segments to impute parents | Use `family.py --impute --ibd-input PREFIX` with observed genotypes and a pedigree. For larger sibships, supply joint segments to retain consistent hard calls. |

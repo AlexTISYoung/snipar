@@ -58,12 +58,16 @@ def prepare(out):
     names, gt = [], []
     with (out / "ped.txt").open("w") as ped:
         print("FID IID FATHER_ID MOTHER_ID", file=ped)
-        for i, k in enumerate((2, 2, 3)):
+        for i, k in enumerate((2, 2, 3, 2)):
             father, mother = people(2)
             if i == 1:
                 # A cross-parent match on homolog 0 makes child 0 autozygous
                 # here. Child 1 inherits the other maternal homolog.
                 mother[100:500, 0] = father[100:500, 0]
+            if i == 3:
+                # The children inherit AC and BD. A and D are copies of one
+                # ancestral sequence, even though no child is autozygous.
+                mother[180:420, 1] = father[180:420, 0]
             if i:
                 names.append(f"father{i}")
                 gt.append(father)
@@ -72,6 +76,8 @@ def prepare(out):
                 names.append(child)
                 print(f"f{i}", child, f"father{i}", f"mother{i}", file=ped)
                 paternal = np.full(len(bp), int(j == 2))
+                if i == 3:
+                    paternal[:] = j
                 if i == 0 and j == 1:
                     paternal[300:] = 1
                 maternal = np.full(len(bp), j % 2)
@@ -127,12 +133,12 @@ def run(out):
         ]
     )
     with h5py.File(out / "family22.hdf5") as h:
-        assert (h["hbd_num_sibships"][:] == 3).all()
+        assert (h["hbd_num_sibships"][:] == 4).all()
     with gzip.open(out / "sibling_states.tsv.gz", "rt") as f:
         moments = {(row["id1"], row["id2"]): row for row in csv.DictReader(f, delimiter="\t")}
     with gzip.open(out / "familygenome.ibd.relatedness.tsv.gz", "rt") as f:
         rows = list(csv.DictReader(f, delimiter="\t"))
-    assert len(rows) == len(moments) == 5
+    assert len(rows) == len(moments) == 6
     print("Sibling 1   Sibling 2    T/2     F1     F2      R      D")
     for row in rows:
         a, b = row["ID1"], row["ID2"]
@@ -141,6 +147,9 @@ def run(out):
         np.testing.assert_allclose(
             [f, g, r], [float(moments[a, b][k]) for k in ("F1", "F2", "R")], atol=1.0e-7
         )
+        if a.startswith("child3"):
+            # Transmission count T is zero. GRDR still detects relatedness.
+            assert tx < 0.01 and max(f, g) < 0.01 and r > 0.05
         print(f"{a:11} {b:11} {tx:6.3f} {f:6.3f} {g:6.3f} {r:6.3f} {d:6.3f}")
 
 

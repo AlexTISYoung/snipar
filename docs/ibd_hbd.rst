@@ -9,8 +9,10 @@ ancestral copies the siblings share, including matches within each person.
 
 This example runs both analyses on a laptop. It uses a separate reference
 panel for allele frequencies and linkage disequilibrium (LD). Reference
-panels and population maps can also be used with the ordinary sibling
-caller.
+panels and crossover maps can also be used with the ordinary sibling
+caller. See :ref:`maternal and paternal crossovers <ibd_sex_maps>` to use
+the sex of the transmitting parent and :ref:`choosing the sibling model
+<choose_sibling_model>` to allow for related parents.
 
 .. rubric:: Run the example
 
@@ -19,9 +21,9 @@ and choose a new directory. With SNIPar installed, run::
 
    python family_ibd_reference.py sibling_example
 
-The script creates 600 independent reference people, two sibling pairs
+The script creates 600 independent reference people, three sibling pairs
 and a family with three children. It simulates 600 SNPs on chromosome 22, writes
-the pedigree and VCFs, runs the commands below and checks the five sibling
+the pedigree and VCFs, runs the commands below and checks the six sibling
 comparisons. No network access or hap-IBD installation is required.
 The script omits the genotype quality filter because these simulated
 genotypes are already hard calls.
@@ -31,7 +33,9 @@ child inherited this sequence from both parents. The other inherited it
 from the father only. Over that stretch both of the first child's copies
 match one of the second child's copies. There are **two** matches between
 ancestral copies, but only **one** transmission of the same physical
-parental homolog to the two children.
+parental homolog to the two children. In the last family the siblings
+share an ancestral copy even though each received a different homolog
+from each parent. See :ref:`the calculation <two_kinds_of_ibd>` below.
 
 .. _ibd_reference_panel:
 
@@ -55,9 +59,9 @@ even if the VCF originally contained many more people.
 **Choose a panel** of unrelated people with similar ancestry, on the same
 genome build, strand and SNP scaffold as the study. Exclude the test
 families when evaluating accuracy. A large biobank can set aside
-unrelated individuals from the same release. Ancestry labels for maps do
-not change the allele frequencies or LD weights. Supply a panel that
-represents the population being analyzed.
+unrelated individuals from the same release. Changing the crossover map
+leaves allele frequencies and LD weights unchanged. Choose the reference
+panel separately.
 
 **Build once.** The example uses the following command from inside the
 example directory, with a fresh output prefix::
@@ -134,107 +138,116 @@ coordinates. To write the common map in PLINK format for hap-IBD, use::
 
    snipar-maps export --chrom chr22 --out chr22.map
 
-**Optional population maps.** Download and prepare the GRCh38 panel
-once, on a machine with network access. The first command prepares the
-26 constituent populations. The second illustrates a smaller selection
-when only a few codes are needed::
+.. _ibd_sex_maps:
 
-   snipar-maps prepare --groups ALL --out maps
-   snipar-maps prepare --groups CEU YRI SAS --out maps
+Which map does the phased caller use?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-These are 1000 Genomes maps inferred from LD by
-`Spence and Song (2019) <https://doi.org/10.1126/sciadv.aaw9206>`_.
-SNIPar verifies the public archives against the checksums in the
-`stdpopsim catalog <https://github.com/popsim-consortium/stdpopsim/blob/main/stdpopsim/catalog/HomSap/genetic_maps.py>`_.
-Only the preparation command downloads files. For offline use copy the
-prepared directory or supply ``--archives DIRECTORY`` containing
-``PyrhoCEU_GRCh38.tar.gz`` and the other requested archives.
-Without ``--out`` the command uses the cache in ``SNIPAR_MAP_DIR`` or
-under ``~/.cache/snipar``.
+The common map answers **how long is the segment?** Two different
+maps answer **how likely is a crossover in the father or the mother?**
+On GRCh38 autosomes, phased SNIPar uses the bundled paternal and maternal
+deCODE crossover maps automatically. It prints the assumed genome build.
+No map download or participant labels are needed. For example::
 
-.. list-table:: Supported labels
-   :class: estimator-options
-   :header-rows: 1
-   :widths: 32 68
+   family.py --vcf chr@.vcf.gz --pedigree ped.txt --ibd --auto-hbd \
+       --posterior --out sib_@
 
-   * - Superpopulation
-     - Population codes
-   * - AFR
-     - ACB, ASW, ESN, GWD, LWK, MSL, YRI
-   * - AMR
-     - CLM, MXL, PEL, PUR
-   * - EAS
-     - CDX, CHB, CHS, JPT, KHV
-   * - EUR
-     - CEU, FIN, GBR, IBS, TSI
-   * - SAS
-     - BEB, GIH, ITU, PJL, STU
+Check the ``FATHER_ID`` and ``MOTHER_ID`` columns of the pedigree. The
+first haplotype in a phased file need not be paternal.
 
-Supply either level, or both in one file. An optional leading ``FID``
-column is ignored. For the example, a file ``labels.txt`` could contain::
+* For a genotyped mother and child, SNIPar's parent-of-origin model
+  uses the maternal crossover probabilities to follow which of the
+  mother's two physical homologs she transmitted.
+* The phased sibling model follows transmissions from **both** parents.
+  It averages over uncertain parental assignments. With neither parent
+  genotyped, the rate differences alone cannot establish parental origin
+  with certainty.
+* The common map sets the scale for LD windows, renewal of older
+  ancestral sharing, interval lengths, masks and summaries. The
+  external duoHMM and hap-IBD commands in the Workbench workflow
+  also use the common map. Unphased sibling inference uses this map.
 
-   IID        ancestry
-   child0_0   CEU
-   child0_1   EUR
-   father1    YRI
-   child1_0   AFR
-   child1_1   AFR
-   father2    DEFAULT
-   child2_0   DEFAULT
+For a distance :math:`d` cM on the relevant parent's map, the probability
+that one child's transmitted homolog changes is
+:math:`(1-\exp(-2d/100))/2`. If the state records only whether two children
+received the same homolog, it changes when exactly one of their two
+transmissions changes, with probability :math:`(1-\exp(-4d/100))/2`.
+A phasing switch changes the order of the recorded haplotypes and
+has a separate probability.
 
-These arbitrary labels illustrate syntax. They convey no ancestry
-information about the synthetic genotypes. A population code selects
-one map. A superpopulation code averages the maps of its constituent
-populations equally. ``DEFAULT`` selects the common map. For an admixed
-sample you can instead provide nonnegative weights, normalized within
-each row, for example::
+**Custom maps.** Supply both cumulative curves as two-column text files
+headed ``pposition gposition`` (bp and cM). The ``@`` expands to a chromosome
+number. The following example also overrides the common reporting map::
 
-   IID        AFR   EUR   SAS
-   child0_0   0.6   0.4   0
-   child1_0   0     0.3   0.7
-   child2_0   0     0.3   0.7
+   ibd.py --bgen chr@ --pedigree ped.txt --phased-ibd --map average_@.txt \
+       --paternal-map paternal_@.txt --maternal-map maternal_@.txt --out sib_@
 
-Run with the relevant labels in ``labels.txt`` and a directory containing
-all the corresponding maps::
+To use one curve for all transmissions, supply ``--sex-averaged``. For
+example, use ``--map study_@.txt --sex-averaged`` to supply a single custom
+map. On GRCh37 and outside autosomes 1–22, the caller uses the common map
+unless you provide both crossover curves. All coordinates must be on the
+same build. To inspect a bundled curve, run::
 
-   family.py --ibd --hbd --vcf children.vcf --pedigree ped.txt \
-       --ancestry labels.txt --ancestry-maps maps \
-       --ibd-reference panel@.ibd.reference.tsv.gz \
-       --no-quality-filter --p_error 0.001 --out mapped_@
+   snipar-maps export --chrom 22 --sex maternal --format snipar --out mother22.txt
 
-For custom maps use ``--ancestry-maps manifest.txt`` with columns
-``ancestry map`` and one SHAPEIT-format map path per label. Relative
-paths are resolved against the manifest directory. For example::
+The bundled sex-specific curves integrate the 1-Mb **crossover** rates
+from `Halldorsson et al. (2019) <https://doi.org/10.1126/science.aau1043>`_
+as distributed in the `deCODE tables
+<https://github.com/DecodeGenetics/PalssonEtAl_Nature_2024/tree/v1.0.0/data/maps>`_
+accompanying `Pálsson et al. (2025) <https://doi.org/10.1038/s41586-024-08450-5>`_.
+SNIPar linearly interpolates cumulative cM within each bin. The original
+higher-resolution sex-averaged map still supplies the common scale.
 
-   ancestry map
-   PANEL1   panel1/chr@.txt
-   PANEL2   panel2/chr@.txt
+.. _choose_sibling_model:
 
-**Whose meiosis?** A labelled parent supplies the map on that side.
-Otherwise the caller uses the mean weights of labelled siblings in the
-family. Supply at least one labelled sibling or labels for both parents.
-The joint HBD model uses a separate transition rate for each parental
-side. The ordinary sibling model uses their mean. Native duoHMM uses
-the transmitting parent's label, then the child's label, then the family
-mean. Use ``DEFAULT`` to specify the common map explicitly.
+Which sibling model should I use?
+----------------------------------
 
-**Which distance?** The transition maps change the prior probability of
-a crossover. They do not change the cM used for the LD window, segment
-lengths, common mask, hap-IBD or GRDR. The prepared maps preserve the
-deCODE distance between successive anchors spaced about 1 cM apart.
-Within each interval, local increments are proportional to the LD map
-after setting aside gaps over 100 kb, raw jumps over 0.5 cM and regions
-outside its support. Those regions retain the deCODE increments. This
-calibration is part of SNIPar. The source maps themselves estimate
-historical recombination. A family-wide mixture does not identify local
-ancestry or provide a sex-specific pedigree map.
+For the GRDR chromosome workflow, leave ``SIBLING_HBD=auto`` at its
+default. To make the same choice with the standalone caller, use::
+
+   ibd.py --phased-ibd --auto-hbd --posterior \
+       --vcf children.vcf --pedigree ped.txt --out sib_@
+
+Imagine that the siblings' father and mother inherited a copy of the
+same ancestral haplotype. One child may receive it from the father and
+the other from the mother. They can share the segment even if neither
+has a run of homozygosity. The automatic choice therefore uses two
+checks. It never uses the phenotype.
+
+1. Look for a long homozygous tract in either child or a genotyped
+   parent. A positive screen selects the model that allows identical
+   parental homologs.
+2. Also look for sharing unexplained by the ordinary phased path. This
+   includes a long shared haplotype during IBD0, or matching diploid
+   genotypes during a run with fewer than two shared parental copies.
+   A positive screen on either test selects the general model for the
+   entire pair and chromosome.
+
+Each run must span at least 2 cM and 100 retained markers with at most
+one mismatch. A gap over 0.5 cM breaks the run. An unflagged pair gets
+the ordinary posterior and zero inferred inbreeding on that chromosome.
+The full model is used directly for larger sibships, unphased input,
+missing calls, spans below 2 cM and scaffolds outside 50–300 retained
+markers per cM or below 100 markers. In groups over four siblings or
+incomplete sets of pairs the full model is fitted pairwise.
+
+The log gives counts for each decision. With ``--posterior``, indices in
+``hbd/selection`` correspond to the rows of ``pairs``. The ``codes``
+attribute lists the reasons in order from zero. A negative screen can
+miss short or poorly marked tracts. Use ``--hbd`` to model related
+parental copies in every family, particularly for known consanguinity
+or if the defaults have not been checked in your population. Standalone
+``ibd.py`` and ``family.py`` retain ordinary inference if neither flag is
+given. For imputation in an inbred pedigree use ``family.py --impute --hbd``
+to retain the full parental posterior for every eligible family.
 
 .. _family_hbd:
 
 Joint inference of sibling IBD and autozygosity
 -----------------------------------------------
 
-Use ``--hbd`` to fit the **experimental** joint model. It accepts phased
+Use ``--hbd`` to fit the general model to every family. It accepts phased
 haplotypes or unphased dosages. The ordinary sibling model remains the
 default. The following example generates both the local posteriors and
 imputed genotypes::
@@ -256,7 +269,7 @@ when you need marker probabilities, the GRDR mask or later imputation.
    * - Column
      - Quantity averaged over the chromosome or genome
    * - ``PropIBD_cM``
-     - Fraction of parental homologs transmitted to both siblings, :math:`T/2`.
+     - Expected fraction of the two transmissions shared, :math:`E[T]/2`.
    * - ``F1_cM``, ``F2_cM``
      - Probability that the two homologs in each child descend from the same ancestral copy.
    * - ``R_cM``
@@ -270,7 +283,49 @@ example, ``child1_0`` and ``child1_1`` share one paternal homolog. The
 script gives approximately :math:`F_1=0.664`, :math:`F_2=0` and
 :math:`R=0.832` across the observed chromosome. Thus
 :math:`D=0.832-0.664/2=0.500`. The agreement with :math:`T/2` in this
-particular family need not hold in another one.
+particular family need not hold in another one. For example, the last pair
+gives the following map averages (rounded)::
+
+   Sibling 1   Sibling 2    T/2     F1     F2      R      D
+   child3_0    child3_1     0.000  0.000  0.000  0.236  0.236
+
+The imputation uses information from four distinct parental homologs.
+The GRDR design retains their ancestral matches. Passing the transmission
+fraction directly to GRDR would discard them.
+
+.. _two_kinds_of_ibd:
+
+Which sharing measure should I use?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Suppose the father's two homologs are A and B, and the mother's are C
+and D. A and D descend from the same ancestral copy on this interval.
+The first sibling inherits A and C. The second inherits B and D.
+The middle interval for ``child3_0`` and ``child3_1`` in the example
+above has exactly this configuration. Their father was genotyped.
+
+* **For imputation**, the children received different homologs from
+  both parents. This is transmission IBD0. Together they reveal all
+  four parental homologs. In the absence of error, subtracting the
+  known father's genotype from the sum of the two offspring genotypes
+  gives the mother's genotype.
+* **For GRDR**, one of the four comparisons between a copy in the
+  first child and a copy in the second matches by descent (A with D).
+  Thus :math:`R=1/2`. Neither child is autozygous, so
+  :math:`F_1=F_2=0` and :math:`D=1/2`. Screening only for runs of
+  homozygosity can miss this example.
+
+Now let the same parents transmit AD and BC. There is still no shared
+physical transmission. The first child is autozygous and there is no
+match between the children. This gives :math:`R=0`, :math:`F_1=1`,
+:math:`F_2=0` and :math:`D=-1/2`. A negative :math:`D` is possible.
+
+These are calculations with known transmissions. With untyped parents,
+a long shared segment can be consistent with either transmission of a
+single homolog twice or sharing of different homologs by descent. The
+caller averages over the possible states. A confident estimate of
+:math:`R` can coexist with uncertainty about how many parental
+homologs the children received.
 
 **How the calculation works.** At each marker, label the four physical
 parental homologs. There are 15 ways to partition them into ancestral
@@ -287,8 +342,7 @@ be combined with an HBD fit.
 
 Between markers a meiosis changes homolog with probability
 :math:`(1-\exp(-2d/100))/2` over :math:`d` cM. The ancestral partition
-is redrawn with probability :math:`1-\exp(-d/L)` using the mean of the
-two parental map distances. The working parameter ``--hbd-tract-cm``
+is redrawn with probability :math:`1-\exp(-d/L)` on the common reporting map. The working parameter ``--hbd-tract-cm``
 sets :math:`L` (12.5 cM by default). It is a mean renewal distance.
 The same partition can recur. ``--hbd-prior 0.03 0.009 0.001`` gives
 the respective prior masses for one cross-parent match, one
@@ -318,8 +372,15 @@ ordinary model uses a path across markers.
 In ``*.ibd.posterior.hdf5``, ``probabilities`` refers to physical
 transmissions. ``hbd/sharing`` holds :math:`F_1,F_2,R` for each pair
 and marker. A family posterior also stores the genotype evidence needed
-to verify reuse. Protect it like the input genotypes. ``--impute``
-averages over the joint states for the unobserved parent or the mean of
+to verify reuse. Protect it like the input genotypes. ``hbd/parental``
+contains the dosage intercept, the coefficient of the allele frequency
+for unseen ancestral copies, and the expected count of **physical**
+parental homologs represented by the family. Each dataset has a
+``quantity`` attribute. With neither parent typed, the two siblings
+represent :math:`4-T` physical copies. They can represent fewer than
+four physical copies and still reveal every ancestral allele.
+
+``--impute`` averages over the joint states for the unobserved parent or the mean of
 the two unobserved parents. A shared ancestral allele contributes once
 to its likelihood and once for each copy in the target genotype.
 For an unseen lineage the prediction uses the reference AF when supplied,
@@ -369,12 +430,59 @@ segments, HBD file if applicable and ``--sibling-design design.sqlite``
 when building a GRM. The local ``--copy-reference`` construction requires
 intervals and cannot use chromosome summaries.
 
-In the All of Us workflow set ``SIBLING_HBD=1`` before
-``call_chromosome.sh`` or ``run_workbench.sh``. It performs the integration
-after defining the common mask. Use ``IBD_REFERENCE``, ``ANCESTRY`` and
-``ANCESTRY_MAPS`` to pass the corresponding files. The external duoHMM
-and hap-IBD steps still use one common map. Changing the reference, masks
-or caller requires new chromosome output, the design and any derived GRM.
+In the All of Us workflow, ``call_chromosome.sh`` and
+``run_workbench.sh`` use ``SIBLING_HBD=auto``. Set it to ``1`` for the
+full model throughout or ``0`` for the earlier combination of hard
+sibling states and hap-IBD. Only the automatic and full modes integrate
+the native posteriors over the final mask. Use ``IBD_REFERENCE`` to supply
+the AF and LD reference. For two custom curves set ``PATERNAL_MAP`` and
+``MATERNAL_MAP`` together. External duoHMM and hap-IBD still use the
+common map. Changing the caller requires new sibling summaries, a new
+design and a new GRM if the analysis uses one.
+
+.. _rerun_sibling_hbd:
+
+Repeat only the sibling analysis
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+If you kept the original workbench shards, you can test the alternative
+without repeating phasing or segment detection. From the repository root
+point ``old`` to the completed run. It must contain ``families.tsv``,
+``genotyped.tsv``, ``shards/`` and ``joined/``. Restore any original
+AF and LD reference first. Sibling inference uses the new bundled
+crossover curves by default. Supply ``--sex-averaged`` to retain the
+common transitions of older runs. The script checks the common map,
+mask, roster and LD scores and records the chosen crossover curves.
+The example switches an ordinary run to automatic selection. Omit
+``--auto-hbd`` to fit the full model throughout. Use a new directory::
+
+   old=results/phased
+   new=results/auto_hbd
+   python examples/rdr_aou/recall_sibling_hbd.py --run "$old" --auto-hbd --out "$new"
+   snipar-rdr design --genotyped "$old/genotyped.tsv" \
+       --pedigree "$old/families.tsv" --mask "$old/joined/mask.tsv" \
+       --segments "$old/joined/segments.tsv.gz" --hbd "$old/joined/hbd.tsv.gz" \
+       --origins "$old/joined/origins.tsv" \
+       --sibling-states "$new/sibling_states.tsv.gz" --out "$new/design.sqlite"
+
+For a one-chromosome pilot, add ``--allow-subset`` to the Python command.
+Use the same phenotypes, covariates and options with the new design in
+``snipar-rdr joint12``. If you supply a separate relationship matrix, rebuild
+it with ``--sibling-design "$new/design.sqlite"``. A matrix built with the
+ordinary sibling states cannot be reused.
+
+The script needs each saved filtered release VCF, native pedigree, map,
+marker and LD file, and quality checks. It checks the masks, sample order,
+sibling pairs, marker support and LD values. New runs also record SHA-256
+digests for the external calibration panel and crossover maps.
+A change to the reference panel stops the rerun. You can repeat the
+sibling analysis with different crossover maps. If an older run lacks
+reference digests, check the panel against your original records. Keep the original filtered VCFs unchanged.
+The script checks their sample order. It does not verify every genotype. Temporary
+family posteriors are removed after integration. Keep the new summaries
+inside the same secure environment.
+If you retained only the final design or the hard-state intervals,
+recompute sibling inference from the phased genotypes.
 
 .. _ibd_reference_validation:
 
@@ -442,9 +550,11 @@ A separate chromosome 22 test simulated 360 sibling pairs on phased donor
 haplotypes, with an independent panel of 500 people for calibration.
 Six equally weighted mating designs included first cousins, double
 first cousins, an inbred father and families with mixed ancestry.
-The table compares the ordinary phased caller combined with 2 cM
-hap-IBD tracts against the joint model. The target is the chromosome
-average of :math:`D` from the simulated pedigree.
+This first test combined ordinary sibling states with 2 cM hap-IBD
+tracts called on the children under both masks. The target was the
+chromosome average of :math:`D` from the simulated pedigree. The
+workbench comparison below also uses the typed parents during phase
+correction and hap-IBD calling.
 
 .. list-table:: Prediction of sibling sharing on simulated chromosome 22
    :class: estimator-options

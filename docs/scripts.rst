@@ -232,9 +232,13 @@ See :doc:`ibd_hbd` for the following options shared with ``family.py``.
 * ``--ibd-reference`` accepts A1 frequencies and/or inverse LD scores.
   Create a panel with ``ibd.py --make-reference`` and optional
   ``--reference-keep``.
-* ``--ancestry`` selects transition maps using population codes,
-  superpopulation codes or weights. Run ``snipar-maps prepare`` once,
-  or supply a custom manifest with ``--ancestry-maps``.
+* Phased inference uses the :ref:`bundled paternal and maternal deCODE
+  maps <ibd_sex_maps>` on GRCh38 autosomes. Supply a custom
+  ``--paternal-map`` and ``--maternal-map`` pair to change the crossover
+  rates, or ``--sex-averaged`` to use the reporting map for both parents.
+* ``--auto-hbd`` :ref:`selects a model for each sibship and chromosome
+  <choose_sibling_model>`. Add ``--posterior`` to retain marker probabilities
+  and the decision for each pair.
 * ``--hbd`` estimates autozygosity and ancestral sharing jointly with
   transmission. Add ``--posterior`` to retain the data for GRDR or imputation.
   With no informative parent–offspring pairs, the default observation
@@ -280,8 +284,8 @@ sibling model's switch probability per retained heterozygote (default 0.002).
 the sibling model, and the imputer can still use the original phased
 genotypes. Use it with ``--joint`` to fit the
 joint dosage model even with phased inputs. ``--joint --phased-ibd`` requires
-phased input. Without ``--joint`` or ``--hbd``, SNIPar fits pairs
-separately. With ``--hbd``, complete sets of two to four siblings enter
+phased input. SNIPar fits pairs separately by default. With ``--hbd``,
+complete sets of two to four siblings enter
 one family model, including observed parental genotypes.
 
 DuoHMM uses the genetic map on the input marker grid before the IBD MAF,

@@ -47,8 +47,8 @@
     <text class="file blue" x="27" y="246">*.ibd.relatedness.tsv.gz</text>
     <line class="rule" x1="27" y1="259" x2="331" y2="259"/>
     <text class="strong blue" x="27" y="283">Sibling inputs for GRDR</text>
-    <text x="27" y="307">IBD states or joint IBD/HBD posteriors</text>
-    <text x="27" y="334"><tspan class="file blue">sibling_ibd.py</tspan> uses the common map.</text>
+    <text x="27" y="307">Automatic sibling IBD and HBD</text>
+    <text x="27" y="334"><tspan class="file blue">sibling_ibd.py</tspan> on the final mask.</text>
     <text class="file blue" x="27" y="366">sibling_states.tsv.gz</text>
   </g>
   <g id="haplotype-calls">
