@@ -15,13 +15,15 @@ def _error_basis(x):
     return q[:,rank:]
 
 
-def _finish(names, theta, observed, gradient, iterations, nll, dropped):
+def _finish(names, theta, observed, gradient, iterations, nll, dropped, jacobian=None):
     size = len(names)
     try:
         fac = linalg.cho_factor(observed, lower=True, check_finite=True)
         covariance = linalg.cho_solve(fac, np.eye(size), check_finite=False)
-        norm = np.sqrt(max(0., gradient @ covariance @ gradient))
-        ok = np.isfinite(norm) and norm < 2e-5
+        norm = np.sqrt(np.maximum(0., gradient @ covariance @ gradient))
+        if jacobian is not None:
+            covariance = jacobian @ covariance @ jacobian.T
+        ok = np.isfinite(norm) and norm < 2e-5 and np.isfinite(covariance).all()
     except (linalg.LinAlgError, ValueError):
         covariance = np.full((size, size), np.nan)
         norm, ok = np.inf, False
@@ -40,57 +42,86 @@ def _diagonal(lam, y, x, household):
         k = q.T @ (lam[:,None] * q)
         lam, evec = linalg.eigh(k, driver="evd", check_finite=False, overwrite_a=True)
         y = evec.T @ (q.T @ y)
+    return _diagonal_modes(lam, y, household)[0]
+
+
+def _diagonal_modes(lam, y, household=False):
+    """Fit signed REML and return the fitted variance of each error contrast.
+
+    Parameterize the covariance by the variances at the two spectral
+    endpoints. Positivity at these endpoints is necessary and sufficient.
+    Even if an endpoint is very small, computing the variance by interpolation
+    avoids subtracting two nearly equal variance components.
+    """
     df = len(y)
-    center = lam.mean()
-    t = lam - center
-    if df < 2 or np.ptp(lam) < 1e-12 * max(1., np.max(np.abs(lam))):
+    if not np.isfinite(lam).all() or not np.isfinite(y).all():
+        raise ValueError("Non-finite eigenvalues or phenotype in sibling-contrast REML")
+    lo, hi = (lam.min(), lam.max()) if df else (0., 0.)
+    span = hi - lo
+    if df < 2 or span < 1e-12 * max(1., abs(lo), abs(hi)):
         raise ValueError("Additive IBD is indistinguishable from residual variance in the retained data")
-    sq = y*y
+    sq = y * y
     if not np.any(sq > 0):
         raise ValueError("The residualized phenotype has zero variance")
-    lo, hi = -1./t.max(), -1./t.min()
-    def objective(shape):
-        v = 1. + shape*t
-        if v.min() <= 0: return np.inf
-        return .5 * (np.log(v).sum() + df * np.log(np.mean(sq/v)))
-    # Search each sampled basin on the full positive-definite interval, with
-    # extra interior points near each potentially singular endpoint.
-    edge = np.logspace(-12,-2,15)
-    u = np.unique(np.r_[np.linspace(.001,.999,101), edge, 1.-edge])
-    grid = np.unique(np.r_[lo + u*(hi-lo), 0.])
+    left, right = (hi - lam) / span, (lam - lo) / span
+
+    # Profile out the variance at lo, and optimize the log ratio of the
+    # variances at hi and lo. The slope can have either sign.
+    def objective(log_ratio):
+        v = left + np.exp(log_ratio) * right
+        return .5 * (np.log(v).sum() + df * np.log(np.mean(sq / v)))
+
+    def derivative(log_ratio):
+        high = np.exp(log_ratio) * right
+        v = left + high
+        w = sq / v
+        # Adding a constant to all log-derivatives cancels after profiling.
+        frac = (high if log_ratio <= 0 else -left) / v
+        return .5 * (frac.sum() - df * (w @ frac) / w.sum())
+
+    # Retain the grid in the original linear shape coordinate and check
+    # every sampled basin. The equal-variance model has log ratio zero.
+    edge = np.logspace(-12, -2, 15)
+    u = np.unique(np.r_[np.linspace(.001, .999, 101), edge, 1. - edge])
+    offset = np.log(left.sum() / right.sum())
+    grid = np.unique(np.r_[offset + np.log(u) - np.log1p(-u), 0.])
     losses = np.array([objective(s) for s in grid])
     minima = 1 + np.flatnonzero((losses[1:-1] <= losses[:-2]) & (losses[1:-1] <= losses[2:]))
-    if not len(minima) or min(losses[0],losses[-1]) < np.min(losses[minima]):
+    if (not len(minima) or min(losses[0], losses[-1]) < np.min(losses[minima])
+            or not np.any(sq[lam == lo]) or not np.any(sq[lam == hi])):
         raise ValueError("Sibling restricted likelihood reaches the singular covariance boundary")
-    fits = [optimize.minimize_scalar(objective, bounds=(grid[j-1],grid[j+1]), method="bounded",
-                                     options={"xatol":1e-13}) for j in minima]
-    best = min(fits, key=lambda v:v.fun)
-    shape = best.x
-    # Bounded minimization can stop when log likelihood values tie at
-    # machine precision. Refine the same interior solution using its score
-    # so small differences in sparse accumulation order do not move it.
-    def derivative(shape):
-        inv = 1./(1.+shape*t)
-        w = sq*inv
-        return .5*(np.sum(t*inv)-df*np.dot(w,t*inv)/w.sum())
-    loc = minima[next(i for i,v in enumerate(fits) if v is best)]
-    left, right = grid[loc-1], grid[loc+1]
-    if derivative(left) <= 0 <= derivative(right):
-        polished, info = optimize.brentq(derivative,left,right,xtol=1.e-14,full_output=True)
+    fits = [optimize.minimize_scalar(objective, bounds=(grid[j-1], grid[j+1]),
+                                     method="bounded", options={"xatol": 1.e-13}) for j in minima]
+    index = min(range(len(fits)), key=lambda j: fits[j].fun)
+    best = fits[index]
+    log_ratio = best.x
+    loc = minima[index]
+    lower, upper = grid[loc-1], grid[loc+1]
+    if derivative(lower) <= 0 <= derivative(upper):
+        polished, info = optimize.brentq(derivative, lower, upper, xtol=1.e-14, full_output=True)
         loss = objective(polished)
-        if loss <= best.fun + 32*np.finfo(float).eps*max(1.,df,abs(best.fun)):
-            shape = polished
+        if loss <= best.fun + 32*np.finfo(float).eps*max(1., df, abs(best.fun)):
+            log_ratio = polished
             best.fun = loss
             best.nfev += info.function_calls
-    scale = np.mean(sq/(1.+shape*t))
-    a = scale*shape
-    theta = np.array([a,scale-a*center])
-    v = theta[0]*lam + theta[1]
-    k = np.stack([lam, np.ones(df)])
-    gradient = .5 * k @ ((1.-sq/v)/v)
-    observed = .5 * (k*((2.*sq/v-1.)/v**2)) @ k.T
+
+    high = np.exp(log_ratio) * right
+    unit = left + high
+    scale = np.mean(sq / unit)
+    v = scale * unit
+    a = scale * np.expm1(log_ratio) / span
+    theta = np.array([a, scale - a * lo])
+
+    # Work in fractional changes of the two endpoint variances, then
+    # transform the covariance to (additive, residual). Direct inversion
+    # on that scale can lose a whole direction near a singular endpoint.
+    k = np.stack([left, high]) / unit
+    gradient = .5 * k @ (1. - sq / v)
+    observed = .5 * (k * (2. * sq / v - 1.)) @ k.T
+    jacobian = np.array([[-1., 1.], [hi, -lo]]) * (scale / span * np.array([1., np.exp(log_ratio)]))
     dropped = {s:"vanishes after projection" for s in (["b","c","h"] if household else ["b","c"])}
-    return _finish(["a","e"], theta, observed, gradient, best.nfev, best.fun, dropped)
+    fit = _finish(["a","e"], theta, observed, gradient, best.nfev, best.fun, dropped, jacobian)
+    return fit, v
 
 
 def _keep_components(kernels):

@@ -653,6 +653,16 @@ an explanation if recovery would require too much memory. The checks
 apply to the sibling component. They do not bound numerical error in
 the pooled result.
 
+In the exact fit, each independent contrast has variance
+:math:`a\\lambda+e`, where :math:`\\lambda` is an eigenvalue of the
+relatedness matrix after taking contrasts and removing covariates.
+The solver estimates the two variances at the smallest and largest
+eigenvalues. All other variances lie on the line joining them. This
+calculation remains accurate when one is very small. The reported
+slope and its SE are on the original additive scale. A negative slope
+is allowed. A solution at zero variance in any direction still fails the
+interior check.
+
 For replication, pin ``--contrast-solver exact`` or use a fixed set
 of Lanczos controls. For example, to check another seed use
 

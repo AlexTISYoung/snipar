@@ -3,7 +3,7 @@ import numpy as np
 from scipy import linalg, sparse
 from scipy.linalg import lapack
 
-from snipar.rdr_reml_subsets import _diagonal
+from snipar.rdr_reml_subsets import _diagonal_modes
 
 
 def sibling_basis(family):
@@ -165,17 +165,23 @@ def fit_modes(t, residuals, lam, basis):
     return fit_rotated(lam, z)
 
 
+def _mode_slope(lam, v):
+    """Fisher slope with zero intercept response and unit additive response."""
+    # If one mode has almost all the precision, subtract its eigenvalue
+    # before centering. Centering the raw values can erase its contribution.
+    j = np.argmin(v)
+    precision = (v[j] / v)**2
+    delta = lam - lam[j]
+    centered = delta - np.average(delta, weights=precision)
+    return (precision * centered) / np.dot(precision, centered**2)
+
+
 def fit_rotated(lam, z):
     """Fit the diagonal likelihood in already rotated coordinates."""
-    fit = _diagonal(lam, z, np.empty((len(z), 0)), False)
+    fit, v = _diagonal_modes(lam, z)
     if not fit["converged"]:
         raise ValueError("Sibling-contrast REML has no verified interior solution")
-    a, e = fit["theta"]
-    v = a * lam + e
-    weights = 1 / v**2
-    centered = lam - np.average(lam, weights=weights)
-    c = weights * centered / np.dot(weights, centered**2)
-    return fit, c
+    return fit, _mode_slope(lam, v)
 
 
 def pilot_slope(lam, fixed_pilot):
@@ -183,9 +189,7 @@ def pilot_slope(lam, fixed_pilot):
     pilot_v = pilot_a * lam + pilot_e
     if np.any(pilot_v <= 0):
         raise ValueError("Fixed sibling-contrast pilot has nonpositive covariance")
-    precision = 1 / pilot_v**2
-    delta = lam - np.average(lam, weights=precision)
-    return precision * delta / (precision @ delta**2)
+    return _mode_slope(lam, pilot_v)
 
 
 def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, accelerated=False, retain_influence=False,

@@ -74,6 +74,53 @@ def test_sparse_projection():
     assert not parts.release(0).nnz
 
 
+
+@pytest.mark.parametrize("lo,hi", [(1., 2.), (.01, .8), (-.2, .3)])
+@pytest.mark.parametrize("v0,v1", [(1., 1.e-10), (1.e-10, 1.), (.5, .5)])
+def test_exact_contrast_slope_and_curvature_at_both_spectral_endpoints(lo, hi, v0, v1):
+    # For two eigenvalues the endpoint variances are the two mean squares.
+    # This is also an independent closed-form check of the REML covariance.
+    sizes = np.array([37, 41])
+    lam = np.repeat([lo, hi], sizes)
+    var = np.array([v0, v1])
+    z = np.sqrt(np.repeat(var, sizes))
+    transform = np.array([[-1., 1.], [hi, -lo]]) / (hi - lo)
+    expected = transform @ np.diag(2. * var**2 / sizes) @ transform.T
+    fit, w = contrast.fit_rotated(lam, z)
+    assert fit["converged"] and fit["score_norm"] < 1.e-8
+    np.testing.assert_allclose(fit["theta"], transform @ var, atol=1.e-12, rtol=1.e-12)
+    np.testing.assert_allclose(fit["covariance"], expected, rtol=1.e-10, atol=1.e-19)
+    np.testing.assert_allclose(fit["se_a"], np.sqrt(expected[0, 0]), rtol=1.e-10)
+    np.testing.assert_allclose(w, np.repeat(transform[0] / sizes, sizes), rtol=1.e-10)
+    np.testing.assert_allclose([w.sum(), w @ lam, w @ (z*z)], [0., 1., fit["theta"][0]], atol=1.e-11)
+
+
+@pytest.mark.parametrize("zero", [0., 1.])
+def test_contrast_does_not_accept_a_genuinely_singular_endpoint(zero):
+    lam = np.repeat([0., .4, 1.], [6, 9, 8])
+    with pytest.raises(ValueError, match="singular covariance boundary"):
+        contrast.fit_rotated(lam, (lam != zero).astype(float))
+
+
+def test_exact_contrast_rejects_nonfinite_data():
+    with pytest.raises(ValueError, match="Non-finite"):
+        contrast.fit_rotated(np.array([0., .1, .2]), np.array([1., np.nan, 0.]))
+
+
+def test_contrast_weights_and_curvature_agree_with_direct_likelihood():
+    rng = np.random.default_rng(1004145)
+    lam = rng.uniform(-.05, 1., 180)
+    z = rng.normal(size=len(lam)) * np.sqrt(.58 * lam + .45)
+    fit, w = contrast.fit_rotated(lam, z)
+    k = np.stack((lam, np.ones_like(lam)))
+    v = fit["theta"] @ k
+    assert v.min() > .1
+    observed = .5 * (k * ((2 * z**2 / v - 1) / v**2)) @ k.T
+    np.testing.assert_allclose(fit["covariance"], np.linalg.inv(observed), rtol=1.e-10)
+    np.testing.assert_allclose([w @ lam, w.sum(), w @ (z*z)], [1., 0., fit["theta"][0]], atol=1.e-11)
+    np.testing.assert_allclose(fit["nll"], .5 * np.log(v).sum(), atol=1.e-11)
+
+
 def test_curvature_profile_against_diagonal():
     from snipar.rdr_reml_subsets import _diagonal
 
