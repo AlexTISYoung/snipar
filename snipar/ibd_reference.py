@@ -27,6 +27,23 @@ def add_options(parser):
     )
 
 
+def frequency_difference(observed, supplied, markers):
+    """Mean absolute frequency difference on the final IBD grid.
+
+    Use observed sibling frequencies computed during packing. Exclude sites
+    with no called sibling alleles. Avoid a second full set of marker arrays.
+    """
+    total = 0.0
+    count = 0
+    for start in range(0, len(markers), 65536):
+        keep = markers[start:start + 65536]
+        delta = np.abs(observed[keep] - supplied[keep])
+        finite = np.isfinite(delta)
+        count += int(finite.sum())
+        total += delta[finite].sum(dtype=np.float64)
+    return count, (total / count if count else None)
+
+
 def calibration_rows(rows, pairs, reference):
     """Choose distinct siblings for LD and count independent sibships for QC.
 

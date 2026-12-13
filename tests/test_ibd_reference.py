@@ -142,6 +142,8 @@ def test_build_and_reuse_reference_without_ld_or_parents(tmp_path, capsys, monke
     captured = capsys.readouterr()
     assert "GRCh38" in captured.err and "Small in-sample" not in captured.err
     assert "no informative" in captured.out
+    difference = np.mean(np.abs(1 - sib.mean(axis=(1, 2)) - data[:, 5].astype(float)))
+    assert f"difference from reference = {difference:.4f} on 42 retained SNPs in 2 siblings" in captured.out
     with h5py.File(tmp_path / "sib22.ibd.posterior.hdf5") as h:
         assert len(h["positions"]) == 42 and h["positions"][0] == 20101000
         np.testing.assert_allclose(h["hbd/reference_frequency"][:], data[:, 5].astype(float))
@@ -266,7 +268,9 @@ def test_partial_references_apply_only_requested_quantities(tmp_path, capsys, co
         str(tmp_path / "fam@"),
     ]
     ibd.main(ibd.parser.parse_args(opts))
-    msg = capsys.readouterr().err
+    log = capsys.readouterr()
+    msg = log.err
+    assert ("difference from reference" in log.out) == ("AF" in columns)
     assert "Dropping 1 unmatched" in msg
     assert ("Small in-sample" in msg) == (columns != "AF WEIGHT")
     assert ("frequencies from" in msg) == ("AF" not in columns)
@@ -278,3 +282,17 @@ def test_partial_references_apply_only_requested_quantities(tmp_path, capsys, co
     with gzip.open(tmp_path / "fam22.l2.ldscore.gz", "rt") as stream:
         ld = np.loadtxt(stream, skiprows=1, usecols=3)
     np.testing.assert_allclose(ld, 5.0 if "WEIGHT" in columns else 1.0)
+
+
+def test_reference_difference_uses_observed_sibling_sites_across_blocks():
+    x = np.arange(70000) / 70000
+    q = x.copy()
+    q[0] = .1
+    q[-1] -= .15
+    x[7] = np.nan
+    # An uncalled site and an explicitly excluded site have no weight.
+    q[3] = .5
+    m = np.delete(np.arange(len(x)), 3)
+    n, gap = ref.frequency_difference(x, q, m[::-1])
+    assert n == len(x) - 2 and gap == pytest.approx(.25 / n)
+    assert ref.frequency_difference(x, q, np.array([7])) == (0, None)

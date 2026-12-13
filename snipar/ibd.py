@@ -979,9 +979,10 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
             index = IdIndex(error_probs.sid).lookup(sids)
             valid = index >= 0
             p_error[valid] = error_probs.error_ests[index[valid]]
+        observed_freqs = None
         if reference is not None:
             if reference.freq is not None:
-                freqs = reference.freq
+                observed_freqs, freqs = freqs, reference.freq
             else:
                 freqs[~reference.keep] = np.nan
         markers = np.flatnonzero((freqs > min_maf) & (freqs < 1 - min_maf)
@@ -1001,6 +1002,16 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
         markers, genetic_map = markers[keep], genetic_map[keep]
         if not len(markers) or np.any(np.diff(genetic_map) < 0):
             raise ValueError('SNPs must have increasing genetic map positions')
+        if observed_freqs is not None:
+            from snipar.ibd_reference import frequency_difference
+            sites, gap = frequency_difference(observed_freqs, freqs, markers)
+            if sites:
+                print(f'Mean absolute frequency difference from reference = {gap:.4f} '
+                      f'on {sites:,} retained SNPs in {n:,} siblings. '
+                      'Small samples increase this difference. A pooled average can hide subgroup differences.')
+            else:
+                print('No sibling calls at retained SNPs for the reference frequency comparison.')
+            del observed_freqs
         if need_ld:
             print('Computing LD weights')
             # Keep the original cache on disk and pass retained column indices.

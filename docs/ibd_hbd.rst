@@ -123,6 +123,16 @@ When the table includes ``N``, the caller also warns if fewer than
 500 people contributed to at least half the matched sites. The log
 reports the source of each quantity and the retained marker count.
 
+With external allele frequencies the log also reports the mean absolute
+difference from the frequencies observed in genotyped siblings. The program
+compares the same counted allele on the retained sites with observed
+sibling calls. The diagnostic reuses counts from the genotype read. It
+never changes the fitted model. If the difference is unexpectedly large,
+check allele coding, genome build and the populations represented in the
+panel. Even a well matched reference can differ appreciably in a small
+sample. A single cohort average can conceal a poorly represented group or
+a mismatch in LD.
+
 .. _ibd_transition_maps:
 
 Choose the recombination map
@@ -394,6 +404,34 @@ number of replacements per marker. ``robust_imputed_par_gts`` retains
 the physical-transmission construction. Supplying ``--ibd-reference``
 alone calibrates the caller, without changing the ordinary imputer's
 frequency model.
+
+Using PCs for parental imputation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A panel may give accurate chromosome sharing while predicting an
+unobserved parental allele poorly. For example, if both siblings
+inherited the same allele from an ungenotyped parent, that parent's
+other homolog may carry an allele that is common in one population
+and rare in another. Its frequency affects the imputed dosage even when
+the inheritance state is known exactly.
+
+For phased family data with adequate numbers at each ancestry, use
+the imputation frequency regression. For example, with ten PCs::
+
+   family.py --ibd --impute --phased-ibd --hbd \
+       --vcf children.vcf --pedigree ped.txt \
+       --ibd-reference panel@.ibd.reference.tsv.gz \
+       --pcs cohort.pcs --pc_num 10 --out adjusted_@
+
+The whitespace-delimited PC file has a header and columns ``FID IID PC1
+PC2 ...``. Supply scores for all genotyped relatives. Choose the number
+of PCs for your cohort. The program fits a regression of the frequency at
+each marker on these scores. It uses the sibling mean prediction or, with
+one parent observed, twice this mean minus the observed parent's prediction,
+clipped to the unit interval. The reference still controls the allele
+frequencies and LD weights in the IBD model. PCs supplied here affect
+parental imputation. They have no effect on the phenotype adjustments
+in GRDR, which uses observed transmissions.
 
 .. _sibling_hbd_design:
 
