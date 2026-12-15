@@ -12,10 +12,10 @@ The [saved FLARE calls](../results/lai/workbench_calls.tsv.gz) cover the [synthe
 
 ```sh
 f=examples/workbench/prepared
-snipar-admix score --families "$f/families.tsv" --vcf "$f/phased.vcf" \
+pgs.py --transmission score --families "$f/families.tsv" --vcf "$f/phased.vcf" \
   --map "$f/map.tsv" --calls results/lai/workbench_calls.tsv.gz \
   --sources A B --out runs/flare
-snipar-admix fit --scores runs/flare/scores.tsv --axes A \
+pgs.py --transmission fit --scores runs/flare/scores.tsv --axes A \
   --baseline B --out runs/flare/fit.json
 ```
 
@@ -34,7 +34,7 @@ awk 'NR>1 {print $1, ".", $3, $2}' "$d/prepared/map.tsv" > runs/lai/plink.map
 java -Xmx1g -jar "$FLARE_JAR" gt="$d/prepared/phased.vcf" \
   ref="$d/reference.vcf" ref-panel="$d/reference.tsv" map=runs/lai/plink.map \
   out=runs/lai/toy probs=true nthreads=1 seed=2418 min-mac=0 min-maf=0
-snipar-admix lai convert --input runs/lai/toy.anc.vcf.gz \
+pgs.py --transmission lai convert --input runs/lai/toy.anc.vcf.gz \
   --phased "$d/prepared/phased.vcf" --out runs/lai/calls.tsv.gz
 ```
 
@@ -45,7 +45,7 @@ The [converter](../../../snipar/wfadmix/lai.py) streams FLARE VCF into sorted lo
 If a prepared release subset contains only GT, AN1 and AN2, supply `--allow-hard` to preserve confidence as `NA`. If metadata were stripped, use `--labels` with the verified zero-based order from that release. The five-source example below assumes the CDR v9 mapping in the [release report](https://support.researchallofus.org/hc/en-us/article_attachments/52660257034132). Verify the codebook on the original file before subsetting. Leave `--min-confidence` at zero for these hard calls.
 
 ```sh
-snipar-admix lai convert --input prepared/phased.vcf \
+pgs.py --transmission lai convert --input prepared/phased.vcf \
   --allow-hard --labels EAS,AMR,EUR,AFR,SAS --out calls.tsv.gz
 ```
 

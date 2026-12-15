@@ -33,11 +33,6 @@ observed-only analyses can start directly from the unpacked genotypes.
    Use the GWAS results and LD scores to estimate correlations between
    sets of SNP effects. See :doc:`correlate` for the output definitions.
 
-:doc:`Within-family ancestry associations <wfadmix>`
-   Start with phased genotypes and unknown ancestry. Learn sources, identify
-   parental transmissions, infer local ancestry and model related families.
-   Compare the result with projected PCs.
-
 .. rubric:: Polygenic scores
 
 :ref:`Compute and analyze a polygenic score <tutorial_imputed_pgs>`
@@ -47,6 +42,10 @@ observed-only analyses can start directly from the unpacked genotypes.
 :ref:`Estimate PGS effects from observed relatives <tutorial_observed_pgs>`
    Compare unphased allele counts with phased transmissions in the same
    families. See :doc:`pgs` for model choices and score scaling.
+
+:doc:`Score ancestry and PC transmissions with pgs.py <wfadmix>`
+   Identify transmitted copies in trios and duos, use sibling differences
+   and estimate within-family associations. Reuse the scores in GRDR.
 
 :doc:`Binary traits in R <pgs_binary>`
    Fit case–control models, check the case counts and read the direct to
@@ -71,8 +70,8 @@ trait, continue to :doc:`heritability_analyses`.
 
    Family workflow and GWAS <tutorial>
    Reference panels and sibling HBD <ibd_hbd>
-   Inherited ancestry <wfadmix>
    Polygenic scores <pgs>
+   Ancestry and PC scores <wfadmix>
    Binary traits in R <pgs_binary>
    Correlations of SNP effects <correlate>
    Simulations and IBD checks <simulation>

@@ -199,7 +199,7 @@ def _timed(log, func, *args, **kwargs):
 
 
 def train(out, k=(2, 3, 4)):
-    from .learn import fit
+    from snipar.wfadmix.learn import fit
     out = Path(out)
     return fit(out / "discovery.vcf.gz", out / "map.tsv", out / "unrelated.txt", k,
                out / "model", generations=8.)
@@ -312,7 +312,7 @@ def simulate(vcf, panel, map_path, out, families=150, refs=64, min_bp=2900, seed
 
 
 def orient(out, condition):
-    from .phase import phase
+    from snipar.wfadmix.phase import phase
     out = Path(out)
     folder = out / condition
     rate = json.loads((out / "simulation.json").read_text())["switch_rate"] if condition == "switch" else 0.
@@ -349,7 +349,7 @@ def _ld_weights(haplotypes, assignments, position, cm):
 
 def prepare_ld(out):
     from tempfile import TemporaryDirectory
-    from .learn import _project_q, _read
+    from snipar.wfadmix.learn import _project_q, _read
     out = Path(out)
     path = out / "model/model.npz"
     with TemporaryDirectory(dir=out) as tmp, np.load(path, allow_pickle=False) as model:
@@ -364,7 +364,7 @@ def prepare_ld(out):
 
 
 def infer(out, condition, ld=False):
-    from .learn import project
+    from snipar.wfadmix.learn import project
     out = Path(out)
     folder = out / condition
     generations = json.loads((out / "simulation.json").read_text())["generations"]
@@ -381,7 +381,7 @@ def infer(out, condition, ld=False):
 
 
 def _match(out, expected_model):
-    from .learn import _align
+    from snipar.wfadmix.learn import _align
     model = out / "model/model.npz"
     if _hash(model) != expected_model:
         raise ValueError("Model changed since projection or panel selection. Recompute before alignment.")
@@ -396,7 +396,7 @@ def _match(out, expected_model):
 
 def _projection_model(out, calls, ld):
     """Bind a native projection to the model and evidence used for this benchmark."""
-    from .learn import MODEL
+    from snipar.wfadmix.learn import MODEL
     sidecar = Path(str(calls) + ".json")
     if not sidecar.is_file():
         raise ValueError("Missing native projection metadata. Rerun chromosome project.")
@@ -414,8 +414,8 @@ def _projection_model(out, calls, ld):
 
 def analyse(out, condition, calls=None, label="learn", sources=None):
     """Estimate slopes on the frozen marker set. No ancestry calls are relabeled here."""
-    from .estimate import fit_file
-    from .origin import score
+    from snipar.wfadmix.estimate import fit_file
+    from snipar.wfadmix.origin import score
     out = Path(out)
     folder = out / condition
     dst = folder / label
@@ -555,7 +555,7 @@ def _ancestry_accuracy(truth, pred, conf, pos, cm):
 
 
 def _audit(out, condition, label, result):
-    from .estimate import fit_file
+    from snipar.wfadmix.estimate import fit_file
     folder = out / condition
     with np.load(out / "truth/families.npz", allow_pickle=False) as truth:
         names, actual, het = truth["names"].tolist(), truth["ancestry"], truth["heterozygous"]
@@ -619,7 +619,8 @@ def run(out, k=(2, 3, 4)):
     out = Path(out)
 
     def stage(*args):
-        subprocess.run([sys.executable, "-m", f"{__package__}.chromosome",
+        runner = Path(__file__).resolve().parents[1] / "run.py"
+        subprocess.run([sys.executable, str(runner), "chromosome",
                         *args, "--out", str(out)], check=True)
 
     stage("train", "--k", *map(str, k))
@@ -635,8 +636,8 @@ def run(out, k=(2, 3, 4)):
     summarize(out)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     cmds = parser.add_subparsers(required=True, dest="command")
     sim = cmds.add_parser("simulate", help="Generate fresh paired family data from phased GRCh37 chr22")
     sim.add_argument("--vcf", required=True)

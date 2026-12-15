@@ -20,7 +20,7 @@ SNIPar (single nucleotide imputation of parents) uses the genotypes of relatives
 
 ## Estimate within-family ancestry associations
 
-Use [snipar-admix](docs/wfadmix.rst) to estimate ancestry contrasts from
+Use [`pgs.py --transmission`](docs/wfadmix.rst) to estimate ancestry contrasts from
 trios, single-parent transmissions and sibling differences without imputing missing
 parents. With statistically phased VCFs, the [worked pipeline](examples/wfadmix/README.md)
 learns ancestry components, orients parental transmissions and infers local

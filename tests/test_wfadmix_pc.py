@@ -102,8 +102,12 @@ def test_projected_pc_matches_native_pgs_with_shared_map(tmp_path):
     work = examples / "workbench"
     main(["--vcf", str(work / "prepared/phased.vcf"), "--families", str(work / "prepared/families.tsv"),
           "--loadings", str(examples / "pc/loadings.tsv"), "--map", str(work / "prepared/map.tsv"),
-          "--snipar-map", str(examples / "pc/map_@.txt"), "--out", str(tmp_path)])
-    result = json.loads((tmp_path / "pc.json").read_text())["snipar"]
+          "--out", str(tmp_path)])
+    from experiments.compare_pgs import compare
+    before = (tmp_path / "pc.json").read_bytes()
+    compare(tmp_path, work / "prepared/phased.vcf", examples / "pc/map_@.txt", tmp_path / "check")
+    assert (tmp_path / "pc.json").read_bytes() == before
+    result = json.loads((tmp_path / "check/comparison.json").read_text())["snipar"]
     for group in ("child", "parent", "transmitted"):
         assert result[group]["n"] > 0
         assert result[group]["max_abs"] < 1e-10

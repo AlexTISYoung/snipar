@@ -1,6 +1,6 @@
 # Compare local ancestry methods on the same transmissions
 
-Run [chromosome 22](chromosome.md) through `snipar-admix chromosome run` first. All seven methods see the same 10,145 sites and the same families. The score inputs use all confidence levels, with minimum origin posterior 0.90 when needed and minimum score coverage 0.95. No study outcomes are used for ancestry inference. Results from a single seed do not establish a general ranking.
+Run [chromosome 22](chromosome.md) through `python run.py chromosome run` first. All seven methods see the same 10,145 sites and the same families. The score inputs use all confidence levels, with minimum origin posterior 0.90 when needed and minimum score coverage 0.95. No study outcomes are used for ancestry inference. Results from a single seed do not establish a general ranking.
 
 ## Which method to try
 
@@ -30,8 +30,8 @@ The [driver](../scripts/benchmark_chromosome.sh) expects a new method directory 
 | Donor grouping for inferred FLARE | `learn-panel` implementation, `model/model.npz`, `discovery.vcf.gz`, `map.tsv` | `caller/panel/reference.vcf.gz`, `reference.tsv`, `diagnostics.json`, `sources.txt` |
 | FLARE, either mode | Java with `-Xmx2g`, `phase/phased.vcf`, `plink.map` and reference VCF and labels | `caller/chr22.anc.vcf.gz`, `chr22.model`, `timing.json` |
 | RFMix | `phase/phased.vcf`, supplied-label reference, headerless map from `map.tsv` | `caller/chr22.fb.tsv`, `chr22.msp.tsv`, `timing.json` |
-| Convert | `snipar-admix lai convert` with corrected VCF or `convert_windows.py` with the reference marker grid | `caller/calls.tsv.gz`, plus `windows.json` for RFMix |
-| Audit | `snipar-admix chromosome audit` with calls, phase, families, map and evaluation truth | `scores.tsv`, `diagnostics.json`, `fit.json`, `audit.json` |
+| Convert | `pgs.py --transmission lai convert` with corrected VCF or `convert_windows.py` with the reference marker grid | `caller/calls.tsv.gz`, plus `windows.json` for RFMix |
+| Audit | `python run.py chromosome audit` with calls, phase, families, map and evaluation truth | `scores.tsv`, `diagnostics.json`, `fit.json`, `audit.json` |
 
 * FLARE starts at `gen=8` with `em=true probs=true min-maf=0 min-mac=0 nthreads=1 seed=2418`. This is a whole-cohort run per condition, fitting nuisance parameters without outcomes. For many batches use [separate calibration](panel.md) with `em=false` in each analysis batch. FLARE's inferred panel uses the same 190 donors as Gnomix. The exploratory 0.60 threshold was chosen after inspecting discovery memberships. Donor order and all 1,927,550 genotypes from the initial selector were checked against the integrated exporter.
 * RFMix uses `--chromosome=22 --n-threads=1 --random-seed=2418 -G 8 -c 5 -s 50 -t 100`. [The converter](../scripts/convert_windows.py) checks the query hash, marker index, sample and haplotype order and probabilities. Assign the marginal mode and maximum probability at the nearest physical grid point. Break ties to the left. The 2,029 points place every scored SNP within 22,714 bp. No calls are inferred from family outcomes.

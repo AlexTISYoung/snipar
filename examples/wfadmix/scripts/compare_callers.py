@@ -7,7 +7,8 @@ import subprocess
 import sys
 import time
 
-from snipar.wfadmix.chromosome import _match
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from experiments.chromosome import _match
 from snipar.wfadmix.panel import build
 from snipar.wfadmix.phase import digest
 

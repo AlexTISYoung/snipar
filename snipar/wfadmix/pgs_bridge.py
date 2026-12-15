@@ -142,7 +142,7 @@ def export_pgs(scores, axis, baseline, out, covariates=(), phenotype=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="pgs.py --transmission pgs-export", description=__doc__)
     from .native import add_outcomes, analysis_inputs
     add_outcomes(parser)
     parser.add_argument("--scores", required=True, help="Two-source score TSV from score")

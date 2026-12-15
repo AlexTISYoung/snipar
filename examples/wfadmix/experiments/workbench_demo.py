@@ -122,3 +122,55 @@ def generate(directory, seed=89123):
     _table(root / "king.kin0", "ID1 ID2 InfType",
            ((i, j, "PO" if ibd0 == 0 else "FS") for i, j, _, ibd0 in pairs))
     _table(root / "phenotype.txt", "FID IID height", outcomes)
+
+
+def demo(root):
+    """Create an unlabeled training panel and a switched-phase query, without changing truth."""
+
+    generate(root)
+    with (root / "reference.vcf").open() as source, (root / "train.vcf").open("w") as dest:
+        for line in source:
+            if line.startswith("#CHROM"):
+                fields = line.split()
+                labels = [f"U{j:03d}" for j in range(len(fields) - 9)]
+                (root / "unrelated.txt").write_text("\n".join(labels) + "\n")
+                line = "\t".join(fields[:9] + labels) + "\n"
+            dest.write(line)
+    original = root / "original.vcf"
+    (root / "raw.vcf").rename(original)
+    with original.open() as source, (root / "raw.vcf").open("w") as dest:
+        for line in source:
+            if line.startswith("#CHROM"):
+                changed = [i for i, x in enumerate(line.split()[9:], 9) if x.endswith("_C1")]
+            if not line.startswith("#"):
+                fields = line.split()
+                if int(fields[1]) > 50_000_000:
+                    for i in changed:
+                        fields[i] = fields[i][::-1]
+                line = "\t".join(fields) + "\n"
+            dest.write(line)
+
+
+def audit_demo(out):
+    """Evaluate original copy labels on known transmissions only after fitting."""
+    from snipar.wfadmix.workbench import _rows
+    from snipar.wfadmix.workbench_pipeline import _write
+
+    truth = {(r["chrom"], r["pos"], r["child"]): int(r["hap"])
+             for r in _rows(out / "input" / "truth_origins.tsv", "chrom pos child hap")}
+    total = len(truth)
+    changed = called = correct = 0
+    for folder in sorted((out / "batches").iterdir()):
+        for r in _rows(folder / "phase" / "orientation.tsv", "chrom pos child hap"):
+            target = truth.pop((r["chrom"], r["pos"], r["child"]))
+            if r["child"].endswith("_C1") and int(r["pos"]) > 50_000_000:
+                target = 3 - target
+                changed += 1
+            if r["hap"] != "0":
+                called += 1
+                correct += int(r["hap"]) == target
+    if truth:
+        raise ValueError("Incomplete simulated validation grid")
+    _write(out / "validation.json", dict(typed_child_sites=total, introduced_swapped_sites=changed,
+                                         called=called, correct=correct, coverage=called / total,
+                                         accuracy=correct / called if called else None))

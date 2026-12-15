@@ -7,10 +7,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .estimate import fit_file, read_text
-from .learn import _align, _save_json, fit, project
-from .origin import score
-from .phase import phase
+from snipar.wfadmix.estimate import fit_file, read_text
+from snipar.wfadmix.learn import _align, _save_json, fit, project
+from snipar.wfadmix.origin import score
+from snipar.wfadmix.phase import phase
 
 SITES = 500
 EFFECTS = np.array([8., -5., 0.])

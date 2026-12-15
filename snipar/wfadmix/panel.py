@@ -82,7 +82,7 @@ def build(model, vcf, map_path, out, min_membership=.60, min_donors=10, unrelate
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="pgs.py --transmission learn-panel", description=__doc__)
     parser.add_argument("--model", type=Path, required=True, help="Frozen learn fit model.npz")
     parser.add_argument("--vcf", type=Path, required=True, help="Discovery-only complete phased PASS VCF")
     parser.add_argument("--map", dest="map_path", type=Path, required=True, help="Discovery chrom pos cm TSV")

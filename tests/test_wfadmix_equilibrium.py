@@ -4,7 +4,7 @@ import csv
 import numpy as np
 import pytest
 
-from snipar.wfadmix.equilibrium import (DISTANCE, FIELDS, L, PER_CHROM, SCALE,
+from experiments.equilibrium import (DISTANCE, FIELDS, L, PER_CHROM, SCALE,
                                  _convergence, _forward, _genomes, _meiosis,
                                  _replicate, _segregation, _spouses, run)
 

@@ -34,7 +34,6 @@ results you can expect. Start with :ref:`installation` for a new environment.
    Input files <input files>
    Output files <output files>
    Commands <scripts>
-   Within-family admixture <wfadmix>
    Sibling IBD release notes <sibling_release>
 
 Reference
@@ -44,6 +43,6 @@ Use the :doc:`guide` to check which relatives and file types you need.
 The :doc:`input files` and :doc:`output files` pages describe the columns
 in each file. See :doc:`scripts` for command options or :ref:`search` for a
 particular estimator. See :doc:`sibling_release` for the new sibling calls.
-The :doc:`within-family admixture release <wfadmix>` includes a
+The :doc:`pgs.py transmission tutorial <wfadmix>` includes a
 :download:`one-page overview <../examples/wfadmix/docs/WFAdmix-release-note.pdf>`
 and a :download:`worked guide <../examples/wfadmix/docs/WFAdmix-guide.pdf>`.

@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from scipy.special import expit
 
-from .estimate import designs, solve
+from snipar.wfadmix.estimate import designs, solve
 
 
 @dataclass(frozen=True)

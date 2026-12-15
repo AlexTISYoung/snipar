@@ -87,7 +87,7 @@ def relationship_rows(args, vcf):
 def add_outcomes(parser):
     parser.add_argument("--phenofile", help="SNIPar phenotype table. Match by IID, overriding embedded values.")
     field = parser.add_mutually_exclusive_group()
-    field.add_argument("--phen", help="Phenotype column name")
+    field.add_argument("--pheno", "--phen", dest="phen", help="Phenotype column name")
     field.add_argument("--phen_index", type=int, help="One-based phenotype index (default first)")
     parser.add_argument("--missing_char", default="NA")
     parser.add_argument("--covar", help="SNIPar covariates, with FID IID followed by numeric columns")

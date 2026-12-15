@@ -385,14 +385,13 @@ def main(argv=None):
     if argv and argv[0] == "pipeline":
         from .workbench_pipeline import main as pipeline
         return pipeline(argv[1:])
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="pgs.py --transmission workbench", description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("demo", "pedigree", "prepare"):
+    for action in ("pedigree", "prepare"):
         sub = commands.add_parser(action)
         sub.add_argument("--out", type=Path, required=True)
-        if action != "demo":
-            sub.add_argument("--input", type=Path, required=action == "prepare")
-            sub.add_argument("--available", type=Path, help="Require entire analyzed families in this ID list")
+        sub.add_argument("--input", type=Path, required=action == "prepare")
+        sub.add_argument("--available", type=Path, help="Require entire analyzed families in this ID list")
         if action == "pedigree":
             from snipar.genotype_cli import add_analysis_pedigree_options
             add_analysis_pedigree_options(sub)
@@ -406,11 +405,7 @@ def main(argv=None):
             sub.add_argument("--max-error", type=float, default=.005)
     commands.add_parser("pipeline", help="Stages used by workbench_pipeline.sh")
     args = parser.parse_args(argv)
-    if args.action == "demo":
-        from .workbench_demo import generate
-        generate(args.out)
-        prepare(args.out, args.out / "prepared")
-    elif args.action == "pedigree":
+    if args.action == "pedigree":
         if args.king or args.agesex or args.pedigree:
             from snipar.genotype_cli import load_analysis_pedigree
             if args.input or args.available:

@@ -15,7 +15,7 @@ Use an autosomal, sorted PASS VCF with a complete phased biallelic GT for each f
 
 ## Measured performance
 
-Run `snipar-admix validate --example examples/workbench --calls results/lai/workbench_calls.tsv.gz --out runs/phase.json`. The [saved results](../results/phase.json) compare 8,000 observations across 40 offspring and two chromosomes. The original dataset has one orientation per chromosome. The stress test swaps child GT and matching LAI order together once near the middle of every child chromosome. It isolates orientation uncertainty given fixed LAI calls. Each model uses a 0.90 posterior cutoff. The LAI-only comparator treats ancestry labels as if they were alleles, making it sensitive to correlated tract errors.
+Run `python run.py validate --example examples/workbench --calls results/lai/workbench_calls.tsv.gz --out runs/phase.json`. The [saved results](../results/phase.json) compare 8,000 observations across 40 offspring and two chromosomes. The original dataset has one orientation per chromosome. The stress test swaps child GT and matching LAI order together once near the middle of every child chromosome. It isolates orientation uncertainty given fixed LAI calls. Each model uses a 0.90 posterior cutoff. The LAI-only comparator treats ancestry labels as if they were alleles, making it sensitive to correlated tract errors.
 
 | Injected switches | Called | Correct among called | Genotype conflicts | Transmitted label accuracy | Exact boundary F1 |
 |---|---:|---:|---:|---:|---:|
@@ -38,11 +38,11 @@ When starting with statistically phased genotypes, run the following from the ex
 
 ```bash
 p=runs/learned
-snipar-admix phase --vcf "$p/statistical.vcf.gz" --families "$p/families.tsv" \
+pgs.py --transmission phase --vcf "$p/statistical.vcf.gz" --families "$p/families.tsv" \
   --map "$p/map.tsv" --switch-rate 1.2 --out "$p/rephase"
-snipar-admix learn project --model "$p/model/model.npz" --vcf "$p/rephase/phased.vcf" \
+pgs.py --transmission learn project --model "$p/model/model.npz" --vcf "$p/rephase/phased.vcf" \
   --map "$p/map.tsv" --out "$p/recalls.tsv.gz"
-snipar-admix score --families "$p/families.tsv" --map "$p/map.tsv" \
+pgs.py --transmission score --families "$p/families.tsv" --map "$p/map.tsv" \
   --phase-dir "$p/rephase" --vcf "$p/rephase/phased.vcf" \
   --calls "$p/recalls.tsv.gz" --sources C1 C2 C3 --out "$p/rescore"
 ```

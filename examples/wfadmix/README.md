@@ -1,8 +1,14 @@
 # Inherited ancestry in SNIPar
 
-Estimate within-family associations with inherited ancestry using observed trios, parent–offspring duos and full siblings. The primary fit does not impute missing parental ancestry. This example uses the [snipar.wfadmix package](../../snipar/wfadmix) and the [snipar-admix command](../../docs/wfadmix.rst).
+Estimate within-family associations with inherited ancestry using observed trios, parent–offspring duos and full siblings. The primary fit does not impute missing parental ancestry. This example uses the [snipar.wfadmix package](../../snipar/wfadmix) and the [`pgs.py --transmission` workflow](../../docs/wfadmix.rst).
 
 **Study families and outcomes are simulated.** The chromosome example uses public phased 1000 Genomes donor haplotypes. Only aggregate summaries from that experiment are included. The [All of Us CDRv9 workflow](docs/workbench.md) identifies the release, genotype and phenotype inputs, family screens and validation steps to execute inside an authorized Researcher Workbench. The cloud queries and real cohort analysis have not run. The [published MCPS comparison](docs/estimator.md#check-against-published-mcps-results) uses supplementary summaries.
+
+## Choose a command
+
+Run `pgs.py --transmission --help` for cohort analyses. Use `score` for local ancestry calls, `pc` for projected PCs, and `fit` to estimate associations on a quantitative phenotype. Both scoring commands write `scores.tsv`. Pass that file to `snipar-rdr joint12` with `--ancestry-proportions` or `--pc-scores` for heritability analyses.
+
+Run `python run.py --help` **from this directory** for simulations, validation against known transmissions, and published benchmarks. The [experiment code](experiments/) and synthetic fixtures are part of the source checkout. Cohort analyses do not need them.
 
 ## From statistical phase to within-family estimates
 
@@ -16,7 +22,7 @@ Install from the repository root, then run the examples in fresh directories.
 python -m pip install .
 cd examples/wfadmix
 bash scripts/workbench_pipeline.sh demo runs/demo
-snipar-admix learn demo --out runs/learned
+python run.py learn demo --out runs/learned
 cat runs/learned/audit.json
 ```
 
@@ -39,7 +45,7 @@ cd examples/wfadmix
 bash scripts/demo.sh
 ```
 
-The optional published summary check uses the [Wang et al. Supplementary Tables 1–13](https://doi.org/10.1038/s41586-026-11039-9). Install the `admix-benchmark` extra or openpyxl and provide the downloaded workbook with `snipar-admix mcps --workbook /path/to/41586_2026_11039_MOESM3_ESM.xlsx --out runs/mcps.json`. The supplementary files are not redistributed. Run the commands in the linked guides from `examples/wfadmix` after installing SNIPar.
+The optional published summary check uses the [Wang et al. Supplementary Tables 1–13](https://doi.org/10.1038/s41586-026-11039-9). Install the `admix-benchmark` extra or openpyxl and provide the downloaded workbook with `python run.py mcps --workbook /path/to/41586_2026_11039_MOESM3_ESM.xlsx --out runs/mcps.json`. The supplementary files are not redistributed. Run the commands in the linked guides from `examples/wfadmix` after installing SNIPar.
 
 The demo generates genotypes, a pedigree, reference donors, ancestry and transmission truth. It prepares the VCF, infers parental origin from genotype anchors, then fits both true tracts and [archived FLARE calls](results/lai/workbench_calls.tsv.gz). It also runs the phase stress test and projects two PC axes. No external LAI binary is needed for the replay. The command writes to `runs/` by default. Use a new output directory for each analysis.
 
@@ -65,12 +71,12 @@ The archived JSONs retain the original scale. Use `--scale_phen` for these stand
 * [Estimator and assumptions](docs/estimator.md) defines the contrasts, uncertainty and optional exact larger-sibship analysis. [Projected PCs](docs/pc.md) documents allele scaling, an independent `pgs.py` comparison, and the separate parent-outcome model.
 * [Simulation results](docs/simulation.md) compare 23 scenarios with 250 repetitions and an expanded set of 12 scenarios with 800 repetitions, 2,000 candidate families each. [Aggregate estimates](results/expanded/summary.tsv) and [diagnostics](results/expanded/diagnostics.tsv) separate the transmission target, population association, mate selection and enrollment.
 
-For a first custom run, supply an ordinary SNIPar pedigree or KING plus ages and sexes, one phased GT per retained marker, a matching genetic map and calls on the same haplotypes. Keep phenotype and covariate files separate from ancestry scores. For LAI calls produced by FLARE, check phase with `snipar-admix lai convert --phased phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz`.
+For a first custom run, supply an ordinary SNIPar pedigree or KING plus ages and sexes, one phased GT per retained marker, a matching genetic map and calls on the same haplotypes. Keep phenotype and covariate files separate from ancestry scores. For LAI calls produced by FLARE, check phase with `pgs.py --transmission lai convert --phased phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz`.
 
 ```bash
-admix.py score --king study.kin0 --agesex agesex.txt --vcf phased.vcf --map map.tsv \
+pgs.py --transmission score --king study.kin0 --agesex agesex.txt --vcf phased.vcf --map map.tsv \
   --calls calls.tsv.gz --sources A B C --out runs/study
-admix.py fit --phenofile traits.txt --phen trait --scale_phen --scores runs/study/scores.tsv --axes A C --baseline B \
+pgs.py --transmission fit --phenofile traits.txt --phen trait --scale_phen --scores runs/study/scores.tsv --axes A C --baseline B \
   --out runs/study/estimates.json
 ```
 

@@ -20,34 +20,6 @@ def _read(path):
     return json.loads(path.read_text())
 
 
-def demo(root):
-    """Create an unlabeled training panel and a switched-phase query, without changing truth."""
-    from .workbench_demo import generate
-
-    generate(root)
-    with (root / "reference.vcf").open() as source, (root / "train.vcf").open("w") as dest:
-        for line in source:
-            if line.startswith("#CHROM"):
-                fields = line.split()
-                labels = [f"U{j:03d}" for j in range(len(fields) - 9)]
-                (root / "unrelated.txt").write_text("\n".join(labels) + "\n")
-                line = "\t".join(fields[:9] + labels) + "\n"
-            dest.write(line)
-    original = root / "original.vcf"
-    (root / "raw.vcf").rename(original)
-    with original.open() as source, (root / "raw.vcf").open("w") as dest:
-        for line in source:
-            if line.startswith("#CHROM"):
-                changed = [i for i, x in enumerate(line.split()[9:], 9) if x.endswith("_C1")]
-            if not line.startswith("#"):
-                fields = line.split()
-                if int(fields[1]) > 50_000_000:
-                    for i in changed:
-                        fields[i] = fields[i][::-1]
-                line = "\t".join(fields) + "\n"
-            dest.write(line)
-
-
 def _batches(rows, limit):
     """Deterministic packing without cutting a family or inspecting phenotypes."""
     groups = defaultdict(list)
@@ -238,32 +210,10 @@ def join(out, sources):
                                           children_with_one_fraction_ge_99pct=homogeneous))
 
 
-def audit_demo(out):
-    """Evaluate original copy labels on known transmissions only after fitting."""
-    truth = {(r["chrom"], r["pos"], r["child"]): int(r["hap"])
-             for r in _rows(out / "input" / "truth_origins.tsv", "chrom pos child hap")}
-    total = len(truth)
-    changed = called = correct = 0
-    for folder in sorted((out / "batches").iterdir()):
-        for r in _rows(folder / "phase" / "orientation.tsv", "chrom pos child hap"):
-            target = truth.pop((r["chrom"], r["pos"], r["child"]))
-            if r["child"].endswith("_C1") and int(r["pos"]) > 50_000_000:
-                target = 3 - target
-                changed += 1
-            if r["hap"] != "0":
-                called += 1
-                correct += int(r["hap"]) == target
-    if truth:
-        raise ValueError("Incomplete simulated validation grid")
-    _write(out / "validation.json", dict(typed_child_sites=total, introduced_swapped_sites=changed,
-                                         called=called, correct=correct, coverage=called / total,
-                                         accuracy=correct / called if called else None))
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(prog="pgs.py --transmission workbench pipeline", description=__doc__)
     commands = ap.add_subparsers(dest="action", required=True)
-    for command in ("demo", "plan", "prepare", "join", "audit-demo"):
+    for command in ("plan", "prepare", "join"):
         opt = commands.add_parser(command)
         opt.add_argument("--out", type=Path, required=True)
         if command == "plan":
@@ -281,11 +231,7 @@ def main(argv=None):
         if command == "join":
             opt.add_argument("--sources", nargs="+", required=True)
     args = ap.parse_args(argv)
-    if args.action == "demo":
-        demo(args.out)
-    elif args.action == "audit-demo":
-        audit_demo(args.out)
-    elif args.action == "plan":
+    if args.action == "plan":
         plan(args.input, args.out, args.method, args.people, args.allow_dot, args)
     elif args.action == "prepare":
         prepare_batch(args.out, args.batch, args.allow_dot, args.minimum, args.max_error)

@@ -119,7 +119,7 @@ def phase(families, vcf, map_path, out, min_posterior=.9, switch_rate=.05, joint
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(prog="pgs.py --transmission phase", description=__doc__)
     from .native import add_relationships, relationship_rows
     add_relationships(ap, legacy=True)
     for name in ("vcf", "out"):

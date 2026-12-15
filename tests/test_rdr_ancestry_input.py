@@ -11,14 +11,15 @@ from snipar.rdr_ancestry_input import read_scores
 
 def test_wfadmix_score_roundtrip(tmp_path):
     from snipar.wfadmix import estimate
-    from snipar.wfadmix.origin import score
+    from snipar.scripts.pgs import cli
     from snipar.wfadmix.workbench import prepare
-    from snipar.wfadmix.workbench_demo import generate
+    from experiments.workbench_demo import generate
     p = tmp_path/"prepared"
     generate(tmp_path)
     prepare(tmp_path, p)
-    score(p/"families.tsv", p/"phased.vcf", tmp_path/"truth.tsv", p/"map.tsv",
-          ["A","B"], tmp_path/"scores")
+    cli(["--transmission", "score", "--families", str(p/"families.tsv"),
+         "--vcf", str(p/"phased.vcf"), "--calls", str(tmp_path/"truth.tsv"),
+         "--map", str(p/"map.tsv"), "--sources", "A", "B", "--out", str(tmp_path/"scores")])
     path = tmp_path/"scores/scores.tsv"
     with path.open() as f:
         rows = list(csv.DictReader(f,delimiter="\t"))[::-1]

@@ -247,7 +247,8 @@ def main():
     parser.add_argument("--jar", required=True, type=Path)
     parser.add_argument("--structure", type=Path, help="Patched 2.3.4 executable")
     parser.add_argument("--cluster-script", type=Path, help="FLARE create_model_file.py")
-    parser.add_argument("--workbench", type=Path, default=Path("examples/workbench"))
+    parser.add_argument("--workbench", type=Path,
+                        default=Path(__file__).resolve().parents[1] / "examples/workbench")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--replicates", type=int, default=3)
     args = parser.parse_args()

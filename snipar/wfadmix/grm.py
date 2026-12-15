@@ -224,26 +224,39 @@ def fit_grm(path, axes, baseline=None, covariates=(), grm=None, sparse_thresh=.0
                 graph=graph, models={"pooled": pooled}, warnings=warnings)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, require_grm=True):
+    command = "grm" if require_grm else "fit"
+    parser = argparse.ArgumentParser(
+        prog="pgs.py --transmission " + command,
+        description="Estimate within-family associations from ancestry or PC scores.")
     from .native import add_outcomes, analysis_inputs, describe_outcome
     add_outcomes(parser)
     parser.add_argument("--scores", required=True, dest="path")
     parser.add_argument("--axes", nargs="+", required=True)
     parser.add_argument("--baseline", help="Omitted source. Omit only for unconstrained scores.")
     parser.add_argument("--covariates", nargs="+", default=[])
-    parser.add_argument("--grm", required=True, help="KING ID1 ID2 PropIBD or relatedness table")
-    parser.add_argument("--sparse-thresh", "--sparse_thresh", type=float, default=.05)
+    parser.add_argument("--grm", required=require_grm, help="KING ID1 ID2 PropIBD or relatedness table")
+    parser.add_argument("--sparse-thresh", "--sparse_thresh", type=float)
     parser.add_argument("--variance-components", nargs=3, type=float,
                         metavar=("GENOMIC", "FAMILY", "RESIDUAL"), help="Fix variances instead of fitting REML")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.grm is None and (args.variance_components is not None or args.sparse_thresh is not None):
+        parser.error("--variance-components and --sparse-thresh require --grm")
     target = args.out
     scores, covariates, meta = analysis_inputs(args, args.path)
-    result = describe_outcome(fit_grm(scores, args.axes, args.baseline, covariates, args.grm,
-                                      args.sparse_thresh, args.variance_components), meta)
+    if args.grm is None:
+        from .estimate import fit_file
+        result = fit_file(scores, args.axes, args.baseline, covariates)
+    else:
+        threshold = .05 if args.sparse_thresh is None else args.sparse_thresh
+        result = fit_grm(scores, args.axes, args.baseline, covariates, args.grm,
+                         threshold, args.variance_components)
+    result = describe_outcome(result, meta)
     target.parent.mkdir(exist_ok=True, parents=True)
     target.write_text(json.dumps(result, allow_nan=False, indent=2)+"\n")
+    if args.grm is None and result["models"]["pooled"]["status"] != "ok":
+        parser.error(f"Pooled fit unavailable. Inspect {target}")
 
 
 if __name__ == "__main__":

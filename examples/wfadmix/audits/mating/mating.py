@@ -4,11 +4,13 @@ from concurrent.futures import ThreadPoolExecutor
 import csv
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 from numba import njit
 
-from snipar.wfadmix.equilibrium import CHROMOSOMES as C, PER_CHROM as M, _spouses
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from experiments.equilibrium import CHROMOSOMES as C, PER_CHROM as M, _spouses
 from snipar.wfadmix.estimate import block, solve
 
 L = C*M

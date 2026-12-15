@@ -12,6 +12,9 @@ the direct/population coefficient ratio with its standard error.
 
     ``pgs.py direct --pgs direct.pgs.txt --phenofile phenotype.txt``
 
+    ``pgs.py --transmission --help`` lists the separate options for local ancestry
+    and projected PC scores. These analyses use observed family transmissions.
+
 Args:
 @parser@
 
@@ -39,6 +42,7 @@ Results:
         and the cross-design covariance of the direct-effect estimates.
 """
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -54,7 +58,9 @@ from snipar.resources import available_cpus
 from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options, family_vcf_samples,
                                  genotype_inputs, load_analysis_pedigree, read_id_list)
 ######### Command line arguments #########
-parser=argparse.ArgumentParser()
+parser = argparse.ArgumentParser(
+    epilog="Use pgs.py --transmission --help to score inherited ancestry or PCs, "
+           "fit within-family effects, or prepare score tables for GRDR.")
 parser.add_argument('out',type=str,help='Prefix for computed PGS file and/or regression results files')
 parser.add_argument('--bgen',
                     type=str, help='Prefix of phased or unphased .bgen genotypes. Use @ to substitute chromosome numbers.')
@@ -394,6 +400,16 @@ def _main(args, weights, ped, *, ids=None, robust=False):
         if model_estimates:
             pgs.write_pgs_effects(args.out, model_estimates, ratio=ratio, adjusted=adjusted)
     return None
+
+
+def cli(argv=None):
+    """Reserve only the leading option so any existing output prefix still works."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "--transmission":
+        from snipar.wfadmix.cli import transmission
+        return transmission(argv[1:])
+    return main(parser.parse_args(argv))
+
+
 if __name__ == "__main__":
-    args=parser.parse_args()
-    main(args)
+    cli()

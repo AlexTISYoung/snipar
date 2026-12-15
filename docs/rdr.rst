@@ -931,7 +931,7 @@ a usable transmission. A missing or duplicate child fails the analysis.
 Input files can be compressed with gzip.
 
 **Option 2. Include parental transmissions.** Use the
-:doc:`WFAdmix <wfadmix>` output from ``snipar-admix score`` directly.
+:doc:`WFAdmix <wfadmix>` output from ``pgs.py --transmission score`` directly.
 Check source labels, coverage and parental orientation before fitting.
 
 .. code-block:: bash
@@ -968,7 +968,7 @@ and the heritability adjustment unchanged.
 
 **Projected PCs.** Replace both ancestry options for the file and the
 baseline by ``--pc-scores scores.tsv``. Supply signed axes in the same
-IID layout or the output of ``snipar-admix pc``. Use common marker
+IID layout or the output of ``pgs.py --transmission pc``. Use common marker
 weights and centering learned in independent families. Retain all
 selected columns. The paired parent score is diploid and the transmitted
 PC is the haploid sum. Do not halve it again.

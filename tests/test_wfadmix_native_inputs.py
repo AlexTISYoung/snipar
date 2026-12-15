@@ -6,15 +6,15 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from snipar.wfadmix.__main__ import main
+from experiments.workbench_demo import generate
+from snipar.scripts.pgs import cli
 from snipar.wfadmix.estimate import score_rows
 from snipar.wfadmix.native import add_relationships, relationship_rows
 from snipar.wfadmix.pc_audit import transmission_variation
-from snipar.wfadmix.workbench_demo import generate
 
 
 def run(*args):
-    main([str(a) for a in args])
+    cli(["--transmission", *map(str, args)])
 
 
 def inputs(tmp_path):
@@ -56,7 +56,7 @@ def test_same_phase_score_fit_and_pgs_export(tmp_path):
         common = ["--scores", scores, "--phenofile", tmp_path/"phen", "--baseline", "B"]
         run("fit", *common, "--axes", "A", "--phen", "trait", "--out", d/"raw.json")
         run("fit", *common, "--axes", "A", "--phen_index", 2, "--scale_phen", "--out", d/"sd.json")
-        run("fit", *common, "--axes", "A", "--phen", "trait", "--covar", tmp_path/"cov", "--out", d/"adj.json")
+        run("fit", *common, "--axes", "A", "--pheno", "trait", "--covar", tmp_path/"cov", "--out", d/"adj.json")
         raw, sd, adj = [json.loads((d/(s+".json")).read_text()) for s in ("raw", "sd", "adj")]
         assert sd["phenotype"]["matched_phenotypes"] == 88
         assert "SD per full" in sd["units"]

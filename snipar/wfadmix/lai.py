@@ -131,7 +131,7 @@ def convert(input_path, out, labels=None, allow_hard=False, phased=None):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="pgs.py --transmission lai", description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     gnomix = sub.add_parser("gnomix", help="Read unmodified Gnomix windows on an exact grid")
     gnomix.add_argument("--prefix", required=True, help="Shared path before .msp and .fb")

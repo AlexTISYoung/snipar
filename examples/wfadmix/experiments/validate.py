@@ -7,8 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .estimate import pedigree, read_text
-from .origin import _markers, _ancestry, _chromosomes, anchors, posterior
+from snipar.wfadmix.estimate import pedigree, read_text
+from snipar.wfadmix.origin import _markers, _ancestry, _chromosomes, anchors, posterior
 
 
 def _rows(path):
@@ -99,8 +99,8 @@ def validate(example, calls):
     return report
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("--example", required=True)
     parser.add_argument("--calls", required=True)
     parser.add_argument("--out", type=Path, required=True)

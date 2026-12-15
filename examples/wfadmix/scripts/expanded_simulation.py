@@ -3,10 +3,13 @@ import json
 import platform
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+import sys
 
 import numpy as np
 import scipy
-from snipar.wfadmix.simulate import run
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from experiments.simulate import run
 
 NAMES = ["baseline", "null", "weak_individual", "null_weak_individual", "joint_similarity",
          "null_similarity", "joint_concordance", "mixed", "mixed_assort", "mixed_recruited",

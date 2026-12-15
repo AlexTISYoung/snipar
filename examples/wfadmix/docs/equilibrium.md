@@ -45,10 +45,10 @@ Run from the installed SNIPar example directory. The generator uses NumPy, SciPy
 
 ```bash
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-  snipar-admix equilibrium --families 2048 --generations 20 \
+  python run.py equilibrium --families 2048 --generations 20 \
   --window 4 --reps 384 --workers 7 --seed 98147 --out runs/equilibrium
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 \
-  snipar-admix equilibrium --families 4096 --generations 20 \
+  python run.py equilibrium --families 4096 --generations 20 \
   --window 4 --reps 128 --workers 3 --seed 21899 --scenarios both --out runs/check
 ```
 
@@ -90,7 +90,7 @@ Equal reproduction reduces drift. Monitoring both sets of allele frequencies che
 
 ## What the regression estimates
 
-The [implementation](../../../snipar/wfadmix/equilibrium.py) runs the same [six observed-family fits](estimator.md) used for VCF-derived scores. Trio predictors use X minus midparent X. A duo uses the observed gamete's fraction divided by two minus half its parent's X. Sibling rows use differences from family means. Every result in the [summary](../results/equilibrium/summary.tsv) uses outcome units per 1.0 ancestry substitution. Designs observed with and without enrollment are compared to their common **pre-enrollment** target.
+The [implementation](../experiments/equilibrium.py) runs the same [six observed-family fits](estimator.md) used for VCF-derived scores. Trio predictors use X minus midparent X. A duo uses the observed gamete's fraction divided by two minus half its parent's X. Sibling rows use differences from family means. Every result in the [summary](../results/equilibrium/summary.tsv) uses outcome units per 1.0 ancestry substitution. Designs observed with and without enrollment are compared to their common **pre-enrollment** target.
 
 For each parent let Δa and Δb be the two homolog differences at every locus. K is block diagonal across chromosomes with within-chromosome entries exp(−2d). The conditional variance of that parent's transmitted contribution is V = Δa′KΔa/(16L²). Its covariance with the transmitted genetic contribution is C = βV + h Δa′KΔb/[8L√(L/2)]. These are independent of the two realized meioses used for estimation. The target is ΣC/ΣV, summed across parents and populations with design weights. Trios count both parents twice, duos the observed parent twice, and sibling differences both once. The parental mean and shared family environment have zero conditional covariance with the randomized deviations.
 

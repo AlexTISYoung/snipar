@@ -13,7 +13,7 @@ extract = module_from_spec(spec)
 spec.loader.exec_module(extract)
 from snipar.wfadmix.lai import convert
 from snipar.wfadmix.workbench import pedigree, prepare
-from snipar.wfadmix.workbench_demo import generate
+from experiments.workbench_demo import generate
 
 
 def _pedigree(root, statuses=None):

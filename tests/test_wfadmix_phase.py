@@ -6,7 +6,7 @@ import math
 
 import pytest
 
-from snipar.wfadmix.__main__ import main
+from snipar.scripts.pgs import cli
 from snipar.wfadmix.phase import phase
 
 
@@ -52,7 +52,7 @@ def _genotypes(path):
 
 def _prepare(root):
     ped, vcf, grid, out = _fixture(root)
-    main(["phase", "--families", str(ped), "--vcf", str(vcf), "--map", str(grid),
+    cli(["--transmission", "phase", "--families", str(ped), "--vcf", str(vcf), "--map", str(grid),
           "--switch-rate", ".5", "--min-posterior", ".95", "--out", str(out)])
     calls = root / "calls.tsv"
     with calls.open("w") as f:
@@ -66,7 +66,7 @@ def _prepare(root):
 
 def _replay(root, cutoff=.95, destination="score"):
     out = root / destination
-    main(["score", "--families", str(root/"families.tsv"), "--vcf", str(root/"phase/phased.vcf"),
+    cli(["--transmission", "score", "--families", str(root/"families.tsv"), "--vcf", str(root/"phase/phased.vcf"),
           "--map", str(root/"map.tsv"), "--calls", str(root/"calls.tsv"), "--sources", "A", "B",
           "--phase-dir", str(root/"phase"), "--min-posterior", str(cutoff),
           "--min-coverage", ".1", "--out", str(out)])

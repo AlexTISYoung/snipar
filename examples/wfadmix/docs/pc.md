@@ -4,7 +4,7 @@ The same loading vector, reference frequencies and allele convention can score a
 
 ## Use the installed package
 
-Start with the [native SNIPar inputs](native.md) for a pedigree or KING and ages/sex. Pass `--snipar-map 'examples/pc/map_@.txt'` for an installed-package PGS comparison on the demo. This forwards the map to the current `pgs.py --map` option. The following archived comparison also exercises the internal roster for unknown roles. The historical checkout below is only for replaying that original benchmark.
+Start with the [native SNIPar inputs](native.md) for a pedigree or KING and ages/sex. The optional comparison below runs ordinary `pgs.py --robust` on the same genotypes and writes a separate report. The following archived comparison also exercises the internal roster for unknown roles. The historical checkout below is only for replaying that original benchmark.
 
 ## Reproduce the synthetic comparison
 
@@ -13,12 +13,12 @@ From the examples/wfadmix directory, use the shipped [synthetic reference](../ex
 ```sh
 python scripts/pc_example.py
 prep=examples/workbench/prepared
-snipar-admix score --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
+pgs.py --transmission score --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
   --map "$prep/map.tsv" --calls examples/workbench/truth.tsv --sources A B --out runs/truth
 
 for pc in PC1 PC3
 do
-  snipar-admix pc --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
+  pgs.py --transmission pc --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
     --loadings examples/pc/loadings.tsv --pc "$pc" --orientation runs/truth/orientation.tsv \
     --ancestry runs/truth/scores.tsv --source A --parent-phenotypes examples/pc/parent_phenotypes.tsv \
     --out "runs/$pc"
@@ -52,21 +52,36 @@ P   = sum_j w_j (g_j − 2 p_j)
 T   = sum_j w_j (h_j − p_j)
 ```
 
-A centered pseudo-diploid score on 2h must be divided by two. Each offspring's paternal and maternal T scores sum to its P. Under random transmission E[T | parent] = P_parent / 2. Thus a duo's contrast uses T − P_parent / 2. For a trio the contrast is P_child − (P_parent1 + P_parent2) / 2. Siblings use deviations from the family mean. The child fits in `pc.json` use the same [observed-family machinery](../../../snipar/wfadmix/estimate.py) as the ancestry workflow. To refit with prespecified covariates present in the family table use `snipar-admix fit --scores runs/PC1/scores.tsv --axes PC1 --covariates age --out runs/PC1/adjusted.json`. Omit a compositional baseline for a PC.
+A centered pseudo-diploid score on 2h must be divided by two. Each offspring's paternal and maternal T scores sum to its P. Under random transmission E[T | parent] = P_parent / 2. Thus a duo's contrast uses T − P_parent / 2. For a trio the contrast is P_child − (P_parent1 + P_parent2) / 2. Siblings use deviations from the family mean. The child fits in `pc.json` use the same [observed-family machinery](../../../snipar/wfadmix/estimate.py) as the ancestry workflow. To refit with prespecified covariates present in the family table use `pgs.py --transmission fit --scores runs/PC1/scores.tsv --axes PC1 --covariates age --out runs/PC1/adjusted.json`. Omit a compositional baseline for a PC.
 
 The scorer excludes allele mismatches, filtered sites, zero weights and absent variants, and records the reason in `variants.tsv`. Within a nuclear family it uses one common marker mask across parents, children and transmissions. Genotype missingness, an unresolved heterozygote or an incompatible parental allele removes the site for that family, including optional trio transmissions. Homozygous child genotypes have an unambiguous allele. The strict shared mask can reduce trio coverage. The default `--min-coverage .98` requires 98% of nonzero panel sites and 98% of their squared loading mass. This is an illustrative threshold. Inspect `coverage.tsv` and vary it, including a complete-mask analysis. The original M remains fixed. Missing sites contribute zero to the centered sum and no missing parental score is reconstructed. Unequal masks across families and nonrandom errors can still alter the slope.
 
-## Independent snipar run
+## Check agreement with ordinary PGS scoring
+
+After projecting the PCs above, run the comparison from `examples/wfadmix`.
+
+```sh
+for pc in PC1 PC3
+do
+  python run.py compare-pgs --projection "runs/$pc" \
+    --vcf examples/workbench/prepared/phased.vcf --map 'examples/pc/map_@.txt' \
+    --out "runs/check-$pc"
+done
+```
+
+Inspect `comparison.json` in each output directory for the child, parent and transmitted-copy comparisons. The command reads the original PC projection, family coverage, pedigree and weights. It leaves the input files unchanged. The comparison uses the ordinary PGS map format with columns `pposition` and `gposition`.
+
+### Replay the archived benchmark
 
 The checked-in JSONs include an actual run of [snipar development/audit-performance, e2afa3c65e486503a97da92f01e18a90862a8e43](https://github.com/AlexTISYoung/snipar/tree/e2afa3c65e486503a97da92f01e18a90862a8e43) retrieved 13 December 2026. Its [branch guide](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/docs/pgs.rst) and [setup metadata](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/setup.py) define the interface for this comparison. The [published guide](https://snipar.readthedocs.io/en/latest/guide.html) covers an earlier software environment. In an isolated environment with Python 3.12, Git, a C++ compiler and OpenMP installed, run the following from the examples/wfadmix directory.
 
 ```sh
 git clone https://github.com/AlexTISYoung/snipar.git runs/snipar-src
 git -C runs/snipar-src checkout --detach e2afa3c65e486503a97da92f01e18a90862a8e43
-python -m pip install -e runs/snipar-src
+(cd runs/snipar-src && python setup.py build_ext --inplace)
 ```
 
-Append `--snipar runs/snipar-src --snipar-map 'examples/pc/map_@.txt'` to each `wfadmix.pc` invocation above. The optional path checks the Git revision and tracked source changes, then runs [pgs.py](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/scripts/pgs.py) from the checkout. For the checked run, Python 3.12.16, NumPy 2.5.5 and SciPy 1.18.1 were used. The native decoder was reused from an installed snipar environment after verifying byte-identical Cython source and declarations against that commit. The synthetic maps are in bp and cM. On real data supply validated build-specific `pposition gposition` maps with one file per chromosome and the same indexing.
+Append `--checkout runs/snipar-src` to each `python run.py compare-pgs` invocation above. The optional path checks the Git revision and tracked source changes, then runs [pgs.py](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/scripts/pgs.py) from the checkout. For the checked run, Python 3.12.16, NumPy 2.5.5 and SciPy 1.18.1 were used. The native decoder was reused from an installed snipar environment after verifying byte-identical Cython source and declarations against that commit. The synthetic maps are in bp and cM. On real data supply validated build-specific `pposition gposition` maps with one file per chromosome and the same indexing.
 
 The adapter writes a positional `pedigree.txt` and a `weights.txt` containing `SNP b A1 A2`. It invokes robust observed-only scoring with the phased VCF, prefiltered calls, and the map. The snipar pedigree omits offspring whose observed parents have unresolved maternal or paternal roles. The independent method runs [duoHMM across biallelic markers](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/imputation/duo_transmit.py), including unweighted phase evidence. It writes `snipar.pgs.txt`. The parent and child phenotype fits in this repository use the common-mask WFAdmix projections. The optional snipar run tests the projection and transmission steps.
 

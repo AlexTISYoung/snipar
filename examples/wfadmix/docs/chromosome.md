@@ -32,28 +32,28 @@ Compare these digests with `inputs_sha256` in [simulation.json](../results/chrom
 
 ```sh
 r="$d/run"
-snipar-admix chromosome simulate --vcf "$d/chr22.vcf.gz" \
+python run.py chromosome simulate --vcf "$d/chr22.vcf.gz" \
   --panel "$d/panel.tsv" --map "$d/chr22.map" --out "$r" \
   --families 150 --refs 64 --min-bp 2900 --seed 1167 --switch-rate 2
-snipar-admix chromosome run --out "$r" --k 2 3 4
+python run.py chromosome run --out "$r" --k 2 3 4
 ls "$r/aggregate"
 ```
 
 **3. Inspect the stages.** For a manual replay, use this block in place of the preceding `chromosome run` command. It runs the same stages in separate processes.
 
 ```sh
-snipar-admix chromosome train --out "$r" --k 2 3 4
+python run.py chromosome train --out "$r" --k 2 3 4
 cat "$r/model/diagnostics.json"
-snipar-admix chromosome prepare-ld --out "$r"
+python run.py chromosome prepare-ld --out "$r"
 for c in clean switch
 do
-  snipar-admix chromosome phase --out "$r" --condition "$c"
-  snipar-admix chromosome project --out "$r" --condition "$c"
-  snipar-admix chromosome audit --out "$r" --condition "$c"
-  snipar-admix chromosome project --out "$r" --condition "$c" --ld
-  snipar-admix chromosome audit --out "$r" --condition "$c" --label learn_ld
+  python run.py chromosome phase --out "$r" --condition "$c"
+  python run.py chromosome project --out "$r" --condition "$c"
+  python run.py chromosome audit --out "$r" --condition "$c"
+  python run.py chromosome project --out "$r" --condition "$c" --ld
+  python run.py chromosome audit --out "$r" --condition "$c" --label learn_ld
 done
-snipar-admix chromosome summarize --out "$r"
+python run.py chromosome summarize --out "$r"
 ```
 
 If model selection yields another K, keep its diagnostics. The three-way truth comparison requires three fitted components and stops on a mismatch. For a separate sensitivity run, simulate into a fresh directory with the same seed and invoke `run --k 3`. Record that K was fixed.
@@ -62,7 +62,7 @@ The private run includes `families.tsv`, `map.tsv`, a frozen `model/model.npz` a
 
 ## Data-generating design
 
-1. **Donor split.** The [generator](../../../snipar/wfadmix/chromosome.py) samples without replacement from the panel's AFR (excluding ASW and ACB), EAS and EUR groups. A random permutation assigns the synthetic source keys A, B and C. These broad panel groupings provide source proxies. They cannot establish the true historical ancestry of each donor segment. For each source, 64 individuals supply the independent discovery panel and two further individuals per family supply the founder copies, one per parental role. The design uses 192 discovery individuals and 900 distinct family donors. No donor is reused across families or across the split. Disjoint IDs alone cannot exclude distant relatedness.
+1. **Donor split.** The [generator](../experiments/chromosome.py) samples without replacement from the panel's AFR (excluding ASW and ACB), EAS and EUR groups. A random permutation assigns the synthetic source keys A, B and C. These broad panel groupings provide source proxies. They cannot establish the true historical ancestry of each donor segment. For each source, 64 individuals supply the independent discovery panel and two further individuals per family supply the founder copies, one per parental role. The design uses 192 discovery individuals and 900 distinct family donors. No donor is reused across families or across the split. Disjoint IDs alone cannot exclude distant relatedness.
 2. **Marker grid.** Of 1,102,381 distinct chromosome 22 positions, 10,145 remain after excluding duplicate positions, sites outside the map, nearby sites within 2,900 bp of a retained SNP, non-PASS or non-biallelic SNP records, incomplete phased genotypes and discovery minor allele frequencies below 5%. Linear interpolation of the map yields 74.101809 cM from bp 16,052,080 to 51,227,030. The experiment spans the accessible chromosome across 35,174,950 bp, with no extrapolation past the first or last retained marker. Nearest-marker weighting assigns half each adjacent interval to the site, including half intervals at the endpoints.
 3. **Parental mosaics.** Every tenth pair shares one randomly chosen source throughout both copies. For the remaining 135 pairs draw a shared vector from Dirichlet(2, 2, 2), then independent parental mixtures conditional on that vector with parameters 8 times the shared vector plus 0.4 per source. On each parental copy, draw an initial source and redraw from the parent's mixture across d Morgans with probability 1 − exp(−8d). A redraw may retain the current source. Take the allele from that parent's corresponding phased donor homolog in the current source. Returning to a source reuses the same homolog within that parent. This is an approximation to historical mixing with locally preserved LD.
 4. **Meiosis and observation.** Independently start each gamete on a random homolog and change homolog at the parity of Poisson(d) crossovers per interval. Store the actual transmitted labels and observed heterozygosity privately. Randomize the known maternal/paternal role of the first parent. Observe 50 trios and 50 duos with one child each, plus 25 sibling pairs and 25 three-child sibships without parents. There are 375 people in total, including 225 children from 150 nuclear families.
@@ -124,7 +124,7 @@ Each slope and family-cluster SE in parentheses uses outcome units per full frac
 Use `$r/reference.vcf.gz` and the headerless two-column `$r/reference.tsv` only for a labeled benchmark. For an unlabeled benchmark use `$r/discovery.vcf.gz` and derive labels independently of simulation truth. Use `$r/plink.map` and the selected condition's **corrected** `phase/phased.vcf`. Check alleles and phase against this VCF before conversion. The [FLARE converter](local_ancestry.md) supports this check. The long calls table requires tab-separated `chrom pos sample hap1 hap2 conf1 conf2`, all samples at each position in map order and copy labels in corrected GT order. Use `NA` for unavailable hard-call probabilities.
 
 ```sh
-snipar-admix chromosome audit --out "$r" --condition switch \
+python run.py chromosome audit --out "$r" --condition switch \
   --calls "$r/switch/external.tsv.gz" --label external --sources A B C
 cat "$r/switch/external/audit.json"
 ```

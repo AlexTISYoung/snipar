@@ -1,6 +1,6 @@
 # Use the native robust PGS estimator for two ancestry sources
 
-**A separate estimator is optional for a two-source contrast with known roles for observed parents.** Integrate the local ancestry calls and orient the transmissions with `snipar-admix score`. Use `pgs-export` to convert its child-level table into precomputed family scores. The existing `pgs.py --robust` then fits the direct effect, including optional sparse relatedness. A call table alone lacks the pedigree, transmission direction, masks and integrated fractions needed for this regression.
+**A separate estimator is optional for a two-source contrast with known roles for observed parents.** Integrate the local ancestry calls and orient the transmissions with `pgs.py --transmission score`. Use `pgs-export` to convert its child-level table into precomputed family scores. The existing `pgs.py --robust` then fits the direct effect, including optional sparse relatedness. A call table alone lacks the pedigree, transmission direction, masks and integrated fractions needed for this regression.
 
 For three or more sources, use [fit](estimator.md) or [grm](grm.md) with K−1 simultaneous predictors. The native direct-effect interface accepts one score per person. Repeating that regression separately for each source lets the mixture of all other sources change with it. Such slopes generally differ from increasing one component while holding the other K−2 fixed and decreasing a particular baseline. The exporter rejects extra source components, including all-zero columns. With one source there is no contrast. Single-source **individuals** are valid in a two-source cohort. Families with no segregation provide no raw within-family variation.
 
@@ -24,14 +24,14 @@ Run from the installed development branch's `examples/wfadmix` directory using a
 umask 077
 bash scripts/demo.sh runs/pgs-input
 d=runs/pgs-flare
-snipar-admix pgs-export --scores runs/pgs-input/flare/scores.tsv \
+pgs.py --transmission pgs-export --scores runs/pgs-input/flare/scores.tsv \
     --phenofile runs/pgs-input/example/phenotype.txt --scale_phen \
     --axis A --baseline B --out "$d"
 pgs.py "$d/native" --robust --pgs "$d/scores.pgs.txt" \
     --phenofile "$d/phenotype.txt"
 cat "$d/native.robust.designs.txt"
 grep '^robust.direct' "$d/native.effects.txt"
-snipar-admix fit --scores "$d/matched.tsv" --axes A --baseline B \
+pgs.py --transmission fit --scores "$d/matched.tsv" --axes A --baseline B \
     --out "$d/matched-ols.json"
 python scripts/pgs_bridge_compare.py --export "$d" --out "$d/comparison.json"
 ```

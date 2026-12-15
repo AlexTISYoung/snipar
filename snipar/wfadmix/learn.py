@@ -427,7 +427,7 @@ def projection_metadata(calls, vcf, map_path, sources):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="pgs.py --transmission learn", description=__doc__)
     subs = parser.add_subparsers(required=True, dest="command")
     train = subs.add_parser("fit", help="Discover source frequencies from unrelated people")
     train.add_argument("--unrelated", required=True, help="One sample ID per line without a header")
@@ -447,25 +447,12 @@ def main(argv=None):
         cmd.add_argument("--vcf", required=True, help="Complete phased PASS SNPs")
         cmd.add_argument("--map", dest="map_path", required=True, help="Matched chrom, pos, cm TSV")
         cmd.add_argument("--out", required=True, help="Model directory" if cmd == train else "Calls .tsv[.gz]")
-    for step, label in (("simulate", "Generate synthetic discovery and family VCFs"),
-                        ("demo", "Run the complete synthetic example and audit"),
-                        ("audit", "Evaluate a matching synthetic run against held-out truth")):
-        p = subs.add_parser(step, help=label)
-        p.add_argument("--out", required=True, type=Path)
-        if step == "demo":
-            p.add_argument("--k", type=int, nargs="+", default=[2, 3, 4])
-        if step != "audit":
-            p.add_argument("--seed", type=int, default=817)
-            p.add_argument("--families", type=int, default=120)
     args = vars(parser.parse_args(argv))
     command = args.pop("command")
     if command == "fit":
         fit(**args)
-    elif command == "project":
-        project(**args)
     else:
-        from . import learn_demo
-        getattr(learn_demo, command)(**args)
+        project(**args)
 
 
 if __name__ == "__main__":

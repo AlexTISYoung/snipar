@@ -454,6 +454,10 @@ pgs.py
 -------
 .. _pgs.py:
 
+For ancestry calls or projected PCs, see the
+:doc:`pgs.py transmission commands <wfadmix>`. The positional output
+prefix and options below apply to ordinary polygenic scores.
+
 .. automodule:: snipar.scripts.pgs
 
 With observed genotypes, ``--weights`` and either ``--pedigree`` or the

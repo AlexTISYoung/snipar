@@ -4,7 +4,7 @@
 <rect x="43.00" y="0" width="172.00" height="22" rx="3" fill="#15364C"/>
 <text x="129.00" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">INPUT FILES</text>
 <rect x="216.00" y="0" width="160.00" height="22" rx="3" fill="#15364C"/>
-<text x="296.00" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">SOFTWARE / STEP</text>
+<text x="296.00" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">pgs.py --transmission</text>
 <rect x="377.00" y="0" width="174.28" height="22" rx="3" fill="#15364C"/>
 <text x="464.14" y="14" font-size="8.25" fill="#FFFFFF" font-weight="700" text-anchor="middle">OUTPUT FILES</text>
 <rect x="43.00" y="26" width="172.00" height="33" rx="3" fill="#F1F5F7"/>
@@ -12,7 +12,7 @@
 <text x="129.00" y="50" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">Pedigree or KING + age/sex</text>
 <rect x="216.00" y="26" width="160.00" height="33" rx="3" fill="#E2F3EF"/>
 <text x="296.00" y="39" font-size="8.25" fill="#006D69" font-weight="700" text-anchor="middle">01   Screen families</text>
-<text x="296.00" y="50" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">admix.py workbench</text>
+<text x="296.00" y="50" font-size="8.25" fill="#006D69" font-weight="400" text-anchor="middle">workbench</text>
 <rect x="377.00" y="26" width="174.28" height="33" rx="3" fill="#F1F5F7"/>
 <text x="464.14" y="39" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">families.tsv, qc/map.tsv</text>
 <text x="464.14" y="50" font-size="8.25" fill="#1D3747" font-weight="400" text-anchor="middle">qc/phased.vcf</text>

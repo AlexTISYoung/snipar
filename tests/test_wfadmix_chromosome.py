@@ -4,7 +4,7 @@ import json
 import numpy as np
 import pytest
 
-from snipar.wfadmix import chromosome as ch
+from experiments import chromosome as ch
 
 
 def _inputs(root, n=34):

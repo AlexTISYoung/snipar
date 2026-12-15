@@ -11,7 +11,7 @@ from numba import njit
 from scipy.special import expit
 from scipy.stats import t
 
-from .estimate import designs, solve
+from snipar.wfadmix.estimate import designs, solve
 from .simulate import _write
 
 CHROMOSOMES, PER_CHROM = 4, 32
@@ -352,8 +352,8 @@ def run(out, families=2048, generations=20, reps=384, seed=98147, workers=1, win
     return settings
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     for name, default in (("families", 2048), ("generations", 20), ("reps", 384), ("workers", 1),
                           ("seed", 98147), ("window", 4)):

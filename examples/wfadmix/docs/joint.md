@@ -18,7 +18,7 @@ prep=examples/workbench/prepared
 python -m snipar.scripts.ibd --vcf "$prep/phased.vcf" --pedigree runs/typed.txt \
   --map 'examples/pc/map_@.txt' --sex-averaged --threads 1 --ibd-reference runs/ref.txt \
   --hbd --family-posteriors --min_maf 0 --no-quality-filter --p_error .001 --out 'runs/family@'
-snipar-admix score --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
+pgs.py --transmission score --families "$prep/families.tsv" --vcf "$prep/phased.vcf" \
   --map "$prep/map.tsv" --calls examples/workbench/truth.tsv --sources A B \
   --joint 'runs/family@.ibd.posterior.hdf5' --out runs/joint
 ```

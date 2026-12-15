@@ -1,20 +1,16 @@
-"""Score full and transmitted PCs on a shared allele frame. Run with python -m snipar.wfadmix.pc."""
+"""Score full and transmitted PCs on a shared allele frame."""
 import argparse
 import csv
 import hashlib
 import itertools
 import json
 import math
-import subprocess
-import sys
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
 from .estimate import fit_file, pedigree, read_text, score_rows, solve
-
-SNIPAR_SHA = "e2afa3c65e486503a97da92f01e18a90862a8e43"
 
 
 def table(path):
@@ -362,52 +358,8 @@ def ancestry_correlations(rows, pc, ancestry, source):
             for key, (x, y) in comparisons.items()}
 
 
-def run_snipar(checkout, vcf, mapfile, out, rows, audit):
-    """Compare against this installation's phased robust PGS scorer, or a pinned replay."""
-    out = Path(out).resolve()
-    if checkout is not None:
-        checkout = Path(checkout).resolve()
-        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
-        if sha != SNIPAR_SHA:
-            raise ValueError("Use --snipar-map alone for this installation or replay commit " + SNIPAR_SHA)
-        subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD", "--", "snipar"], cwd=checkout, check=True)
-        audit["snipar_sha"] = sha
-    else:
-        from importlib.metadata import version
-        audit["snipar_version"] = version("snipar")
-    map_flag = "--map" if checkout is None else "--parent-origin-map"
-    subprocess.run([sys.executable, "-m", "snipar.scripts.pgs", str(out / "snipar"),
-                    "--robust", "--vcf", str(Path(vcf).resolve()), "--vcf-pass-only",
-                    "--no-quality-filter", map_flag, str(Path(mapfile).resolve()),
-                    "--pedigree", str(out / "pedigree.txt"), "--weights", str(out / "weights.txt")],
-                   cwd=checkout, check=True)
-    pc, shift = audit["pc"], audit["snipar_center_shift"]
-    # Only compare complete rows. Raw snipar scores can have different
-    # masks for a child's dosage and transmission when calls are ambiguous.
-    complete = {r["family"] for r in table(out / "coverage.tsv") if int(r["n_used"]) == audit["matched"]}
-    by_id = {r["child"]: r for r in rows}
-    checks = {k: ([], []) for k in ("child", "parent", "transmitted")}
-    with (out / "snipar.pgs.txt").open() as stream:
-        for s in csv.DictReader(stream, delimiter=" "):
-            r = by_id[s["IID"]]
-            if r["family"] not in complete or r["x_" + pc] == "":
-                continue
-            checks["child"][0].append(float(s["proband"]) + shift)
-            checks["child"][1].append(r["x_" + pc])
-            for j in "12":
-                if not r["parent"+j]:
-                    continue
-                role = "paternal" if r["role"+j] == "father" else "maternal"
-                for key, col, term, delta in (("parent", role, "p", shift),
-                                              ("transmitted", role + "_haplotype", "t", shift/2)):
-                    if s[col] != "NA" and math.isfinite(float(s[col])):
-                        checks[key][0].append(float(s[col]) + delta)
-                        checks[key][1].append(r[f"{term}{j}_{pc}"])
-    return {key: _compare(a, b) for key, (a, b) in checks.items()}
-
-
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(prog="pgs.py --transmission pc", description=__doc__)
     from .native import (add_outcomes, add_relationships, analysis_inputs, describe_outcome,
                          relationship_rows)
     add_relationships(ap, legacy=True)
@@ -428,14 +380,9 @@ def main(argv=None):
     ap.add_argument("--released", type=Path, help="optional external projections TSV with id and PC columns")
     ap.add_argument("--ancestry", type=Path)
     ap.add_argument("--source", default="A")
-    ap.add_argument("--snipar", type=Path, help="optional pinned checkout for independent duoHMM scoring")
-    ap.add_argument("--snipar-map", "--parent-origin-map", type=Path,
-                    help="Run native pgs.py concordance with a map pattern using @ for chromosome")
     args = ap.parse_args(argv)
     if args.parent_phen and not args.parent_phenofile:
         ap.error("--parent-phen requires --parent-phenofile")
-    if args.snipar and not args.snipar_map:
-        ap.error("Supply --snipar-map when running snipar")
     if args.joint and not args.map:
         ap.error("Use --map with --joint")
     out, pc = args.out, args.pc
@@ -467,8 +414,6 @@ def main(argv=None):
         result["correlation_with_" + args.source] = ancestry_correlations(rows, pc, args.ancestry, args.source)
         from .pc_audit import transmission_variation
         result["transmission_variation"] = transmission_variation(rows, pc, args.ancestry, args.source)
-    if args.snipar_map:
-        result["snipar"] = run_snipar(args.snipar, args.vcf, args.snipar_map, out, rows, audit)
     (out / "pc.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
 
 

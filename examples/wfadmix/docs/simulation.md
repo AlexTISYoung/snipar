@@ -45,7 +45,7 @@ The heterogeneous model sets the coefficient to 2 + 1.5 × [2(midparent − 0.5)
 
 ## Generator and selection
 
-[The generator](../../../snipar/wfadmix/simulate.py) draws parental mixing probabilities q independently from Beta(1.2,1.2). Each homolog redraws the source at a chromosome start and at Poisson events with default rate 6 per Morgan, retaining A with probability q. A second-pulse scenario overlays a younger A mosaic. Four independent chromosomes contribute 16 equally weighted markers each, spaced 1/16 Morgan apart. Meioses start independently on either homolog and switch according to Haldane parity. Conditional source-specific allele probabilities are 0.90 for A and 0.10 for B. The fixed synthetic PC proxy averages (allele − 0.10)/0.80 over both copies. The [real projection code](pc.md) instead uses SVD-derived loadings. The proxy isolates inheritance and scale without refitting an axis on each replicate.
+[The generator](../experiments/simulate.py) draws parental mixing probabilities q independently from Beta(1.2,1.2). Each homolog redraws the source at a chromosome start and at Poisson events with default rate 6 per Morgan, retaining A with probability q. A second-pulse scenario overlays a younger A mosaic. Four independent chromosomes contribute 16 equally weighted markers each, spaced 1/16 Morgan apart. Meioses start independently on either homolog and switch according to Haldane parity. Conditional source-specific allele probabilities are 0.90 for A and 0.10 for B. The fixed synthetic PC proxy averages (allele − 0.10)/0.80 over both copies. The [real projection code](pc.md) instead uses SVD-derived loadings. The proxy isolates inheritance and scale without refitting an axis on each replicate.
 
 The default family mix is 30% trios, 30% duos and 40% sibling-only. Parent-observed families have a second child with probability 0.25. Sibling-only families have two children and a third with probability 0.35. The default Y is inherited trait value plus twice the parental mean ancestry, family noise SD 0.6 and independent noise SD 0.7. Additional scenarios vary that parental term, sibling exposure to the other children's mean, phenotype architecture, ancestry assortment, family mix, symmetric 8% call errors, asymmetric loss of 18% of A calls, residual switches at 0.2 per Morgan and swapping the two gametes for 10% of children. Call errors here are independent marker perturbations. The [software benchmarks](local_ancestry.md) evaluate actual inference errors.
 
@@ -58,7 +58,7 @@ Recruitment follows meiosis and phenotype generation. Weak individual enrollment
 Run from examples/wfadmix after installation. The first command reruns 23 scenarios, 250 replications and 700 candidate families. The second runs 12 scenarios with 800 replications and 2,000 families using four worker processes and writes aggregate files under `aggregate/`. Both generate every genome in memory and read no participant records.
 
 ```bash
-snipar-admix simulate --out runs/sweep --seed 7431 --families 700 --reps 250
+python run.py simulate --out runs/sweep --seed 7431 --families 700 --reps 250
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python -m scripts.expanded_simulation
 ```
 
@@ -69,10 +69,10 @@ See the [sweep settings](../results/simulation/settings.json), [expanded setting
 Run the factorial experiment and an independent replication from the example directory. Both commands simulate from scratch. The [primary run](../results/assortment/summary.tsv) has 500 draws of 1,500 families per cell. The [replication](../results/assortment_check/summary.tsv) checks the ancestry-only and joint cells with 1,500 new draws apiece.
 
 ```bash
-snipar-admix simulate --families 1500 --reps 500 --seed 110003 \
+python run.py simulate --families 1500 --reps 500 --seed 110003 \
   --scenarios match_random match_ancestry match_phenotype match_both match_enrolled match_null \
   --out runs/assortment
-snipar-admix simulate --families 1500 --reps 1500 --seed 230019 \
+python run.py simulate --families 1500 --reps 1500 --seed 230019 \
   --scenarios match_ancestry match_both --out runs/assortment_check
 ```
 

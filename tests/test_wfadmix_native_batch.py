@@ -9,16 +9,16 @@ import sys
 
 import pytest
 
-import snipar.wfadmix
-from snipar.wfadmix.__main__ import main
-from snipar.wfadmix.workbench_pipeline import demo
+import snipar
+from experiments.workbench_demo import demo
+from snipar.scripts.pgs import cli
 
 
 DRIVER = Path(__file__).resolve().parents[1] / "examples/wfadmix/scripts/workbench_pipeline.sh"
 
 
 def _run(*args):
-    main(["workbench", *map(str, args)])
+    cli(["--transmission", "workbench", *map(str, args)])
 
 
 def _records(path):
@@ -87,11 +87,8 @@ def test_native_source_errors_do_not_fall_back_to_screened_graph(tmp_path):
 
 
 def _shell(tmp_path, *args, **extra):
-    exe = tmp_path/"admix.py"
-    exe.write_text('#!/bin/sh\nexec "$PYTHON" -m snipar.wfadmix "$@"\n')
-    exe.chmod(0o700)
-    env = dict(PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], PYTHON=sys.executable,
-               PYTHONPATH=str(Path(snipar.wfadmix.__file__).resolve().parents[2]),
+    env = dict(PATH=os.environ["PATH"], PYTHON=sys.executable,
+               PYTHONPATH=str(Path(snipar.__file__).resolve().parents[1]),
                OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", PYTHONDONTWRITEBYTECODE="1",
                BATCH_PEOPLE="80", K_GRID="2", **extra)
     return subprocess.run(["bash", DRIVER, *args], env=env, cwd=tmp_path, capture_output=True,
@@ -115,7 +112,7 @@ def test_shell_routes_pedigree_and_outcome_to_fit_and_grm(tmp_path):
     command = ["run", raw, out, *_source("king", raw), "--keep", keep]
     missing = _shell(tmp_path, *command)
     assert missing.returncode != 0 and "--phenofile" in missing.stderr and not out.exists()
-    result = _shell(tmp_path, *command, "--phenofile", raw/"phenotype.txt", "--phen", "height",
+    result = _shell(tmp_path, *command, "--phenofile", raw/"phenotype.txt", "--pheno", "height",
                     "--missing_char", "-9", "--scale_phen", "--covar", cov, GRM=str(grm))
     assert result.returncode == 0, result.stdout + result.stderr
     assert (out/"COMPLETE").exists()

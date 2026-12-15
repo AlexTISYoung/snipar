@@ -1,19 +1,42 @@
-Inherited ancestry within families
-==================================
+Ancestry and PC transmission scores with pgs.py
+===============================================
 
-Use ``admix.py`` (also installed as ``snipar-admix``) for quantitative traits in disjoint nuclear families.
-It estimates the association with inheriting more ancestry from one
-inferred source in place of a baseline source, holding the remaining
-fractions fixed. It can also score a fixed PC axis in parents and children.
-It requires no imputed parental ancestry.
+A genotyped mother can transmit a chromosome with more ancestry from one
+source than her two copies carry on average. The child's overall ancestry
+and the mother's overall ancestry alone cannot tell us which segments she
+transmitted. With phased genotypes and local ancestry calls,
+``pgs.py --transmission score`` measures this transmission directly.
+For a PC defined by fixed marker loadings, use ``pgs.py --transmission pc``.
 
-For an IBD design, pass the resulting ``scores.tsv`` to
-``snipar-rdr joint12 --ancestry-proportions``. See
-:ref:`how GRDR uses these transmissions <rdr_ancestry>` for input units,
-the slope normalization and the paired standard error.
+Choose the input for your analysis
+----------------------------------
 
-Development release · 13 December 2026
---------------------------------------
+* **Local ancestry.** Supply a phased VCF, a map and calls in the same
+  haplotype order. Use ``score`` to produce ``scores.tsv`` and check
+  ``diagnostics.json`` before analysing phenotypes.
+* **Projected PCs.** Supply a phased VCF and loadings trained in independent
+  families. A map or saved orientation identifies the transmitted copies.
+  Local ancestry calls are unnecessary. The ``pc`` command writes
+  ``scores.tsv`` and ``pc.json``.
+* **Existing individual scores.** For GRDR you can provide global ancestry
+  fractions or projected PCs by IID directly. Sibling differences and
+  complete trios can identify contrasts from these inputs. To use a
+  singleton duo for the ancestry slope, supply the observed parent's
+  transmitted score as well.
+
+For a quantitative trait, ``pgs.py --transmission fit`` estimates the
+within-family effects of the requested axes jointly. To estimate
+heritability, pass the corresponding score table directly to
+``snipar-rdr joint12`` using ``--ancestry-proportions`` or ``--pc-scores``.
+GRDR estimates the slopes on its own analysis sample. The separate
+``fit`` step is optional. See :ref:`ancestry adjustment in GRDR <rdr_ancestry>`.
+
+Use ``pgs.py --transmission --help`` to list the commands and
+``pgs.py --transmission score --help`` for a command's arguments.
+For conventional allele weights, see :doc:`pgs`.
+
+Worked examples
+---------------
 
 Download the :download:`one-page release note <../examples/wfadmix/docs/WFAdmix-release-note.pdf>`
 or the :download:`illustrated guide <../examples/wfadmix/docs/WFAdmix-guide.pdf>`.
@@ -30,17 +53,19 @@ experiment and an All of Us v9 protocol. No participant analysis was run.
 Start without source labels
 ---------------------------
 
-After installing this development checkout, run these commands from its root.
+After installing SNIPar, run these commands from the checkout root.
+The example runner, synthetic data generators and benchmarks are in
+``examples/wfadmix``. Run ``python run.py --help`` from that directory
+to see the available experiments.
 
 .. code-block:: bash
 
    cd examples/wfadmix
    bash scripts/workbench_pipeline.sh demo runs/demo
-   snipar-admix learn demo --out runs/learned
+   python run.py learn demo --out runs/learned
    cat runs/learned/audit.json
 
-The first command after changing directories tests the batch driver. The
-second fits one model on 180 unrelated synthetic genomes and projects 120
+The shell script tests the batch driver. The example runner fits one model on 180 unrelated synthetic genomes and projects 120
 families. It recovers three components for this seed. Another simulation
 selected four despite three generating sources. Check source stability on
 independent samples and marker panels. One supported source leaves no
@@ -56,7 +81,7 @@ Compare calls and estimates
 
 * From the example directory, follow the :download:`chromosome experiment
   <../examples/wfadmix/docs/chromosome.md>` to obtain public inputs and
-  run ``snipar-admix chromosome simulate`` and ``chromosome run``.
+  run ``python run.py chromosome simulate`` and ``python run.py chromosome run``.
   Use ``learn-panel`` to export candidate donors after discovery.
 * Compare FLARE, RFMix and :download:`Gnomix <../examples/wfadmix/docs/gnomix.md>`
   on the same families. For Gnomix run with rephasing disabled and use
@@ -70,7 +95,7 @@ Compare calls and estimates
   file to :doc:`pgs` with ``--robust``. Leave both scaling flags off.
   See the :download:`native comparison <../examples/wfadmix/docs/pgs_bridge.md>`.
   For K > 2 fit the K − 1 axes jointly, with one omitted component.
-* ``snipar-admix equilibrium`` simulates up to 20 generations including
+* ``python run.py equilibrium`` simulates up to 20 generations including
   the final children. Inspect continuous tract lengths, variances and
   window comparisons. The joint assortment example passed only nine
   of 26 stability checks.
@@ -78,17 +103,17 @@ Compare calls and estimates
 Run the known-tract example
 ---------------------------
 
-Install SNIPar from this branch and run the commands in an empty directory.
+Run from ``examples/wfadmix`` with fresh output directories.
 All people and genotypes in this example are simulated.
 
 .. code-block:: bash
 
-   admix.py workbench demo --out toy
+   python run.py workbench demo --out toy
    p=toy/prepared
-   admix.py score --king toy/king.kin0 --agesex toy/agesex.txt \
+   pgs.py --transmission score --king toy/king.kin0 --agesex toy/agesex.txt \
      --vcf "$p/phased.vcf" --map "$p/map.tsv" --calls toy/truth.tsv \
      --sources A B --out analysis
-   admix.py fit --scores analysis/scores.tsv --axes A --baseline B \
+   pgs.py --transmission fit --scores analysis/scores.tsv --axes A --baseline B \
      --phenofile toy/phenotype.txt --scale_phen --out analysis/estimates.json
 
 Replace ``--king toy/king.kin0 --agesex toy/agesex.txt`` with
@@ -116,7 +141,7 @@ Prepare the analysis
   can retain an identified parent of unknown role in its internal roster.
   Supply ``--families`` only to replay an existing roster. No custom family
   table is required for standard SNIPar inputs.
-* For fresh calls use ``admix.py phase`` with the same relationship
+* For fresh calls use ``pgs.py --transmission phase`` with the same relationship
   options as ``score``. Run ancestry inference on its output
   ``phased.vcf``. Supply this VCF and ``--phase-dir`` to ``score`` with
   unchanged pedigree and map. Do not apply saved orientations to calls
@@ -137,7 +162,7 @@ Prepare the analysis
 * ``fit`` estimates all requested slopes together, with family-clustered
   uncertainty. Pass every source except the omitted baseline in ``--axes``.
   For more than two sources, e.g. ``--axes A C --baseline B``, coefficients
-  follow the order of the requested axes. Use ``--phenofile``, ``--phen`` or ``--phen_index``,
+  follow the order of the requested axes. Use ``--phenofile`` with ``--pheno`` or ``--phen_index``,
   ``--missing_char``, ``--covar`` and ``--scale_phen`` as in the PGS
   workflow. Scaling divides by the SD of matched offspring outcomes
   before exposure QC. Reuse the same score file across outcomes. See
@@ -145,11 +170,9 @@ Prepare the analysis
 * ``pc`` projects fixed loadings in diploid and haploid units and optionally
   fits a separate parent-outcome model. Use ``--map`` or the orientation
   file from the matching phased analysis. See :doc:`pgs` for conventional
-  score analysis and the reference-centering distinction in the example.
-* ``simulate --families 200 --reps 10 --scenarios baseline null --out trial``
-  gives a quick code check. Use more repetitions to study coverage.
-  The ``mcps`` command uses a separately supplied supplementary workbook
-  and the optional ``admix-benchmark`` dependency.
+  scores. The :download:`PC worked example <../examples/wfadmix/docs/pc.md>`
+  shows how to check centering with ``python run.py compare-pgs`` and how to
+  compare the two score tables without changing the input files.
 
 What contributes information?
 ------------------------------
@@ -161,7 +184,7 @@ subtract the sibship means from both phenotype and ancestry. Each family
 contributes once to the pooled fit. The comparison fits overlap and must
 not be meta-analyzed as independent. This implementation uses a shared
 linear slope with stratum-specific nuisance controls and a family sandwich.
-When relatives cross family boundaries, ``admix.py fit --grm pairs.seg`` adds a sparse
+When relatives cross family boundaries, ``pgs.py --transmission fit --grm pairs.seg`` adds a sparse
 relationship kernel alongside the family and residual variance components.
 Use the same score file and supply ``--grm`` with one coefficient of
 relationship per pair of children. See the guide for model checks and
@@ -179,6 +202,16 @@ local ancestry benchmarks and the parental transmission checks.
 
 Interpretation checks
 ---------------------
+
+From ``examples/wfadmix``, run a short check with
+
+.. code-block:: bash
+
+   python run.py simulate --families 200 --reps 10 --scenarios baseline null --out trial
+
+Use more repetitions for a coverage study. The ``python run.py mcps``
+benchmark uses a separately supplied supplementary workbook and the optional
+``admix-benchmark`` dependency.
 
 See :download:`three simulation audits <../examples/wfadmix/audits/README.md>`.
 A PC can vary within a family when the focal source fraction is constant.

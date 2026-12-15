@@ -14,6 +14,28 @@ For a binary phenotype coded 0/1, use the :doc:`pgs_binary` workflow with
 ``pgs.R``. It reuses scores computed by ``pgs.py`` and fits logistic mixed
 models with a family random intercept.
 
+Ancestry and PC transmissions
+-----------------------------
+
+For local ancestry calls or PC loadings, start the command with
+``pgs.py --transmission`` and choose ``score``, ``pc`` or ``fit``.
+These commands take ``--out`` in place of the usual positional prefix.
+The first two commands write the child, parental and transmitted scores
+for use across phenotypes. For example, given a SNIPar pedigree and
+a map with columns ``chrom``, ``pos`` and ``cm``, project one PC with
+
+.. code-block:: sh
+
+   pgs.py --transmission pc --pedigree pedigree.txt --vcf phased.vcf \
+       --map map.tsv --loadings loadings.tsv --pc PC1 --out projected
+
+Use a loading file with ``chrom pos ref alt a1 p PC1`` columns.
+Use the same reference allele frequencies and loadings for every family.
+See the :doc:`ancestry and PC tutorial <wfadmix>` for score units,
+an example with known transmissions and the :ref:`GRDR workflow <rdr_ancestry>`.
+The ordinary ``--weights``, ``--pgs`` and ``--robust`` commands below
+retain their original syntax.
+
 Compute and reuse scores
 ------------------------
 

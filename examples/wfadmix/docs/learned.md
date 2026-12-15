@@ -4,12 +4,12 @@ This experimental route learns anonymous source components in a separate set of 
 
 ## Reproduce the example
 
-Run from examples/wfadmix in the installed Python environment. The only numerical dependencies are NumPy and SciPy. The commands below use the same implementation as the SNIPar `snipar-admix learn` subcommands.
+Run from examples/wfadmix in the installed Python environment. The example runner generates the simulated data and calls the same estimation routines as `pgs.py --transmission learn`.
 
 ```sh
-snipar-admix learn demo --out runs/learned
-snipar-admix learn demo --seed 928 --out runs/learned_independent
-snipar-admix learn demo --seed 928 --k 3 --out runs/learned_fixed
+python run.py learn demo --out runs/learned
+python run.py learn demo --seed 928 --out runs/learned_independent
+python run.py learn demo --seed 928 --k 3 --out runs/learned_fixed
 ```
 
 The first command generates inputs, chooses a source count, orients the children's phased genotypes, infers local ancestry, integrates family scores, fits within-family models and checks them against hidden truth. The other two commands show why source selection needs sensitivity analysis. Use a separate output directory for each analysis. The [saved results](../results/learned/) were computed with Python 3.12.16, NumPy 2.5.5 and SciPy 1.18.1. The first run also reproduced the reported values with Python 3.9.13, NumPy 1.21.1 and SciPy 1.7.1. No cohort observations or externally trained models were used.
@@ -20,7 +20,7 @@ The first command generates inputs, chooses a source count, orients the children
 
 ```sh
 d=runs/learned_steps
-snipar-admix learn simulate --out "$d"
+python run.py learn simulate --out "$d"
 ```
 
 Use numerically ordered autosomes, one PASS biallelic SNP per position, harmonized forward-strand REF/ALT, complete chromosome-wide phased GT and a matching tab-delimited map with `chrom`, `pos`, `cm` columns in VCF order. Remove unresolved phase blocks in preparation. Keep the same genome build and genetic map in all batches. Mask unreliable and long-range LD regions and thin strong within-source LD using a consistent, prespecified panel. Strong LD can make posterior support too high. Keep markers dense enough to resolve transitions.
@@ -28,7 +28,7 @@ Use numerically ordered autosomes, one PASS biallelic SNP per position, harmoniz
 **2. Learn one component key for all chromosomes.** The three candidate values below ask whether 2, 3 or 4 components predict the genotypes of the held-out discovery individuals. The simulation truth files are separate. Do not condition marker or sample selection on outcomes.
 
 ```sh
-snipar-admix learn fit --vcf "$d/discovery.vcf.gz" --map "$d/map.tsv" \
+pgs.py --transmission learn fit --vcf "$d/discovery.vcf.gz" --map "$d/map.tsv" \
   --unrelated "$d/unrelated.txt" --k 2 3 4 --out "$d/model"
 cat "$d/model/diagnostics.json"
 ```
@@ -38,7 +38,7 @@ Inspect `sources`, `mean_membership`, held-out log likelihoods, differences and 
 **3. Resolve statistical phase using observed relatives.** The simulation injects switches at rate 1.2 per Morgan and randomly orients every chromosome. This command uses that known rate for the worked example. Estimate the appropriate sensitivity range for cohort data using genotype transmission checks. Parent 1 denotes an observed individual. Cases with no known biological role stay unoriented with respect to mother versus father.
 
 ```sh
-snipar-admix phase --families "$d/families.tsv" --vcf "$d/statistical.vcf.gz" \
+pgs.py --transmission phase --families "$d/families.tsv" --vcf "$d/statistical.vcf.gz" \
   --map "$d/map.tsv" --switch-rate 1.2 --out "$d/phase"
 ```
 
@@ -47,7 +47,7 @@ The [phase model](phase.md) uses genotype evidence. The output records each chil
 **4. Infer local ancestry in corrected haplotype order.** Phase and project in that order to preserve the alignment of genotype and ancestry. The discovery model stays fixed. Projection estimates each target's mixture from their own genotypes. It does not infer a missing parent's ancestry.
 
 ```sh
-snipar-admix learn project --model "$d/model/model.npz" \
+pgs.py --transmission learn project --model "$d/model/model.npz" \
   --vcf "$d/phase/phased.vcf" --map "$d/map.tsv" --out "$d/calls.tsv.gz"
 cat "$d/calls.tsv.gz.json"
 ```
@@ -57,12 +57,12 @@ The default requires exact agreement with the training grid. With `--allow-subse
 **5. Score once per child and fit the observed-transmission models.** These commands use the first example's three selected components. In another run use all K names from the model and K−1 axes with one omitted source. `--phase-dir` retains uncertainty from the original orientation instead of treating a swap as certain.
 
 ```sh
-snipar-admix score --families "$d/families.tsv" --vcf "$d/phase/phased.vcf" \
+pgs.py --transmission score --families "$d/families.tsv" --vcf "$d/phase/phased.vcf" \
   --phase-dir "$d/phase" --calls "$d/calls.tsv.gz" --map "$d/map.tsv" \
   --sources C1 C2 C3 --out "$d/score"
-snipar-admix fit --scores "$d/score/scores.tsv" --axes C1 C2 \
+pgs.py --transmission fit --scores "$d/score/scores.tsv" --axes C1 C2 \
   --baseline C3 --out "$d/estimates.json"
-snipar-admix learn audit --out "$d"
+python run.py learn audit --out "$d"
 ```
 
 Only the last command needs simulation truth. The ordinary fit and validation report slopes, SEs and confidence limits per **1.0 (100%) substitution** for the omitted source. In the example that source is C3. A family with no ancestry variation has no true transmission information on that axis. Keep single-source individuals in the sample and inspect residual variation, rank and errors in nominally invariant families. Discarding children based on their estimated ancestry can itself select transmissions. Interpret the coefficients using the [estimator assumptions](estimator.md).
@@ -81,7 +81,7 @@ Use `--single-prior`, `--shrink` and `--generations` consistently in fit and pro
 
 ## Validation and limits
 
-The [generator](../../../snipar/wfadmix/learn_demo.py) simulates two 500-marker chromosomes, variable recombination distances, three differentiated sources and modest local dependence from sharing a uniform allele draw in 20% of eligible adjacent pairs. Source allele frequencies have beta dispersion parameter F = 0.20. Roughly half the 180 unrelated discovery people draw a single source. Others draw Dirichlet mixtures. Parental haplotypes redraw ancestry at rate 8 per Morgan. Families include admixed pairs, same-source pairs and parents from different single sources. Meioses switch parental homologues at one crossover per Morgan. Randomized chromosome orientations and independent phase switches are applied **after** transmission. This approximates statistical phasing errors. No sequencing or external phasing engine was simulated.
+The [generator](../experiments/learn_demo.py) simulates two 500-marker chromosomes, variable recombination distances, three differentiated sources and modest local dependence from sharing a uniform allele draw in 20% of eligible adjacent pairs. Source allele frequencies have beta dispersion parameter F = 0.20. Roughly half the 180 unrelated discovery people draw a single source. Others draw Dirichlet mixtures. Parental haplotypes redraw ancestry at rate 8 per Morgan. Families include admixed pairs, same-source pairs and parents from different single sources. Meioses switch parental homologues at one crossover per Morgan. Randomized chromosome orientations and independent phase switches are applied **after** transmission. This approximates statistical phasing errors. No sequencing or external phasing engine was simulated.
 
 The outcome has additive effects of +8 and −5 cm per full A and B fraction replacing C, a family intercept, parental ancestry effects and individual residual noise. There are 40 families per design. The [seed 817 audit](../results/learned/audit.json) aligns components to known frequency profiles for evaluation only. The assigned order here happened to be A, B, C. The model was fitted without these identities.
 

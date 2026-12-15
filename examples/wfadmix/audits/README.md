@@ -29,7 +29,7 @@ set -eu
 umask 077
 d="$HOME/chr22-example"
 r="$d/run"
-snipar-admix chromosome simulate --vcf "$d/chr22.vcf.gz" \
+python run.py chromosome simulate --vcf "$d/chr22.vcf.gz" \
   --panel "$d/panel.tsv" --map "$d/chr22.map" --out "$r" \
   --families 150 --refs 64 --min-bp 2900 --seed 1167 --switch-rate 2
 ```

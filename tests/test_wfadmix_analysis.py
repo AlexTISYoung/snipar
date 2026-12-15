@@ -6,13 +6,13 @@ import numpy as np
 import pytest
 from scipy.special import expit
 
-from snipar.wfadmix.__main__ import main
-from snipar.wfadmix.benchmark import power
+from experiments.benchmark import power
+from experiments.simulate import Scenario, replicate, segregation
+from experiments.workbench_demo import generate
+from snipar.scripts.pgs import cli
 from snipar.wfadmix.estimate import block, designs, fit_file, pedigree, solve
 from snipar.wfadmix.exact import exact_scores, compare
 from snipar.wfadmix.origin import anchors, posterior, score
-from snipar.wfadmix.simulate import Scenario, replicate, segregation
-from snipar.wfadmix.workbench_demo import generate
 from snipar.wfadmix.workbench import prepare
 
 
@@ -117,7 +117,7 @@ def test_end_to_end(tmp_path):
     assert data["counts"]["unresolved"] == 0
     assert data["counts"]["unknown_parent1_roles"] == 8
     path = tmp_path/"scores/scores.tsv"
-    main(["fit", "--scores", str(path), "--axes", "A", "--baseline", "B",
+    cli(["--transmission", "fit", "--scores", str(path), "--axes", "A", "--baseline", "B",
           "--out", str(tmp_path/"fit.json")])
     m = json.loads((tmp_path/"fit.json").read_text())["models"]
     assert m["pooled"]["beta"][0] == pytest.approx(9.462748)

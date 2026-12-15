@@ -8,7 +8,7 @@ Usage: workbench_pipeline.sh demo NEW_OUT
        workbench_pipeline.sh run INPUT NEW_OUT [RELATIONSHIPS] [OUTCOME]
        workbench_pipeline.sh v9 MOUNTED_V9 MAP_ZIP NEW_OUT [OUTCOME]
 RELATIONSHIPS: (--pedigree FILE [--pedigree_nan CODE] | --king FILE --agesex FILE) [--keep FILE]
-OUTCOME: [--phenofile FILE] [--phen NAME | --phen_index N] [--missing_char CODE] [--covar FILE] [--scale_phen]
+OUTCOME: [--phenofile FILE] [--pheno NAME | --phen_index N] [--missing_char CODE] [--covar FILE] [--scale_phen]
 Native relationships require --phenofile. Without them, run uses screened samples.tsv and pairs.tsv.
 v9 always selects the original measured height sample. Overrides affect fit only.
 EOF
@@ -17,8 +17,6 @@ EOF
 [[ $# -ge 2 ]] || usage
 mode=$1
 scripts="$(cd "$(dirname "$0")" && pwd)"
-admix=${SNIPAR_ADMIX:-admix.py}
-py=${PYTHON:-python}
 method=${LAI:-learn}
 [[ "$method" == learn || "$method" == flare ]] || usage
 case "$mode" in
@@ -37,7 +35,7 @@ while (( $# )); do
             [[ "$mode" == run && $# -ge 2 ]] || usage
             relationships+=("$1" "$2")
             shift 2 ;;
-        --phenofile|--phen|--phen_index|--missing_char|--covar)
+        --phenofile|--pheno|--phen|--phen_index|--missing_char|--covar)
             [[ $# -ge 2 ]] || usage
             if [[ "$1" == --phenofile ]]; then external_phen=1; fi
             if [[ "$1" == --covar ]]; then external_cov=1; fi
@@ -59,8 +57,7 @@ if [[ -n "${COVARIATES:-}" ]] && (( external_cov )); then
     exit 2
 fi
 [[ ! -e "$out" ]] || { echo "Choose a fresh run directory" >&2; exit 2; }
-command -v "$admix" >/dev/null
-command -v "$py" >/dev/null
+source "$scripts/transmission.sh"
 if [[ "$method" == flare ]]; then
     : "${FLARE_JAR:?Supply the FLARE jar}" "${FLARE_MODEL:?Supply a fixed trained model}"
     command -v "${JAVA:-java}" >/dev/null
@@ -70,7 +67,7 @@ mkdir "$out"
 stage=inputs
 trap 'echo "Failed during $stage. Inspect $out and rerun in a fresh directory." >&2' ERR
 if [[ "$mode" == demo ]]; then
-    "$admix" workbench pipeline demo --out "$input"
+    "$py" "$scripts/../run.py" workbench pipeline demo --out "$input"
 elif [[ "$mode" == v9 ]]; then
     rdr=${RDR_AOU:-"$scripts/../../rdr_aou"}
     opt=()
@@ -94,7 +91,7 @@ case "${ALLOW_DOT:-0}" in
     *) usage ;;
 esac
 stage=plan
-"$admix" workbench pipeline plan --input "$input" --out "$out" --method "$method" \
+"${transmission[@]}" workbench pipeline plan --input "$input" --out "$out" --method "$method" \
     --people "${BATCH_PEOPLE:-64}" ${dot[@]+"${dot[@]}"} ${relationships[@]+"${relationships[@]}"}
 if [[ "$mode" == v9 ]]; then
     stage="first-degree ancestry composition"
@@ -119,7 +116,7 @@ if [[ "$method" == learn ]]; then
     read -r -a candidates <<< "${K_GRID:-1 2 3 4}"
     model_opts=(--generations "${GENERATIONS:-10}" --single-prior "${SINGLE_PRIOR:-.2}"
                 --shrink "${SHRINK:-.25}" --batch "${DECODE_PEOPLE:-16}")
-    "$admix" learn fit --vcf "$grid/phased.vcf" --map "$grid/map.tsv" \
+    "${transmission[@]}" learn fit --vcf "$grid/phased.vcf" --map "$grid/map.tsv" \
         --unrelated "$grid/unrelated.txt" --k "${candidates[@]}" --seed "${FIT_SEED:-625}" \
         --starts "${STARTS:-3}" --iterations "${ITERATIONS:-25}" "${model_opts[@]}" --out "$out/model"
     "$py" -c 'import json,sys;print(*json.load(open(sys.argv[1]))["sources"])' \
@@ -146,7 +143,7 @@ fi
 for batch in "$out"/batches/*; do
     echo "Processing family batch ${batch##*/}"
     stage="QC in ${batch##*/}"
-    "$admix" workbench pipeline prepare --out "$out" --batch "$batch" \
+    "${transmission[@]}" workbench pipeline prepare --out "$out" --batch "$batch" \
         --minimum "${MIN_GRID:-0.90}" --max-error "${MAX_ERROR:-0.005}" ${dot[@]+"${dot[@]}"}
     stage="pedigree phasing in ${batch##*/}"
     map="$batch/qc/map.tsv"
@@ -154,12 +151,12 @@ for batch in "$out"/batches/*; do
     common=(--families "$batch/families.tsv" --map "$map" --min-posterior "${MIN_ORIGIN:-.9}")
     joint=()
     if [[ -n "${JOINT:-}" ]]; then joint+=(--joint "$JOINT"); fi
-    "$admix" phase "${common[@]}" --vcf "$batch/qc/phased.vcf" \
+    "${transmission[@]}" phase "${common[@]}" --vcf "$batch/qc/phased.vcf" \
         --switch-rate "${SWITCH_RATE:-.05}" ${joint[@]+"${joint[@]}"} --out "$phase"
     stage="ancestry inference in ${batch##*/}"
     calls="$batch/calls.tsv.gz"
     if [[ "$method" == learn ]]; then
-        "$admix" learn project --model "$out/model/model.npz" --allow-subset \
+        "${transmission[@]}" learn project --model "$out/model/model.npz" --allow-subset \
             --map "$map" --vcf "$phase/phased.vcf" "${model_opts[@]}" --out "$calls"
     else
         awk 'NR>1 {print $1, ".", $3, $2}' "$map" > "$batch/analysis.map"
@@ -167,29 +164,29 @@ for batch in "$out"/batches/*; do
             "ref=$grid/phased.vcf" "ref-panel=$input/reference.tsv" "map=$batch/analysis.map" \
             "model=$FLARE_MODEL" em=false min-mac=0 min-maf=0 probs=true seed=2418 \
             "nthreads=${THREADS:-1}" "out=$batch/flare"
-        "$admix" lai convert --input "$batch/flare.anc.vcf.gz" --phased "$phase/phased.vcf" --out "$calls"
+        "${transmission[@]}" lai convert --input "$batch/flare.anc.vcf.gz" --phased "$phase/phased.vcf" --out "$calls"
     fi
     stage="scoring in ${batch##*/}"
-    "$admix" score "${common[@]}" --vcf "$phase/phased.vcf" --phase-dir "$phase" \
+    "${transmission[@]}" score "${common[@]}" --vcf "$phase/phased.vcf" --phase-dir "$phase" \
         --sources "${labels[@]}" --calls "$calls" --min-confidence "${MIN_CONFIDENCE:-0}" \
         --weighting "${WEIGHTING:-bp}" --min-coverage "${MIN_COVERAGE:-.95}" --out "$batch/score"
 done
 stage=join
-"$admix" workbench pipeline join --out "$out" --sources "${labels[@]}"
+"${transmission[@]}" workbench pipeline join --out "$out" --sources "${labels[@]}"
 stage=fit
 fit=(--scores "$out/scores.tsv" --axes "${axes[@]}" --baseline "$baseline" ${outcome[@]+"${outcome[@]}"})
 if [[ -n "${COVARIATES:-}" ]]; then
     read -r -a cov <<< "$COVARIATES"
     fit+=(--covariates "${cov[@]}")
 fi
-"$admix" fit "${fit[@]}" --out "$out/estimates.json"
+"${transmission[@]}" fit "${fit[@]}" --out "$out/estimates.json"
 if [[ -n "${GRM:-}" ]]; then
     stage="sparse GRM fit"
-    "$admix" grm "${fit[@]}" --grm "$GRM" --sparse-thresh "${SPARSE_THRESH:-.05}" --out "$out/grm.json"
+    "${transmission[@]}" grm "${fit[@]}" --grm "$GRM" --sparse-thresh "${SPARSE_THRESH:-.05}" --out "$out/grm.json"
 fi
 if [[ "$mode" == demo ]]; then
     stage="synthetic truth check"
-    "$admix" workbench pipeline audit-demo --out "$out"
+    "$py" "$scripts/../run.py" workbench pipeline audit-demo --out "$out"
 fi
 printf '%s\n' "$method" > "$out/COMPLETE"
 echo "Complete. Inspect diagnostics.json and estimates.json in $out"

@@ -4,16 +4,18 @@ import csv
 import hashlib
 import json
 from pathlib import Path
+import sys
 import subprocess
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from snipar.wfadmix.estimate import fit_file, read_text
 from snipar.wfadmix.learn import fit, project
 from snipar.wfadmix.origin import score
 from snipar.wfadmix.phase import phase
 from snipar.wfadmix.workbench import prepare
-from snipar.wfadmix.workbench_demo import generate
+from experiments.workbench_demo import generate
 
 
 def _rows(path):

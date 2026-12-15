@@ -1,6 +1,6 @@
 # Relatedness across families
 
-Use `snipar-admix grm` for a pooled multi-source analysis when some nuclear families are genetically related to each other. This optional fit requires the SNIPar development package. It uses the same [sparse pair reader and family matrix as the SNIPar PGS analysis](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/pgs.py#L920) and [LinearMixedModel sparse factorization](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/slmm.py#L790).
+Use `pgs.py --transmission grm` for a pooled multi-source analysis when some nuclear families are genetically related to each other. This optional fit requires the SNIPar development package. It uses the same [sparse pair reader and family matrix as the SNIPar PGS analysis](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/pgs.py#L920) and [LinearMixedModel sparse factorization](https://github.com/AlexTISYoung/snipar/blob/e2afa3c65e486503a97da92f01e18a90862a8e43/snipar/slmm.py#L790).
 
 ## Run the example
 
@@ -8,7 +8,7 @@ From the example directory with SNIPar installed, generate 2,400 synthetic famil
 
 ```sh
 python scripts/grm_demo.py --families 2400 --out runs/grm
-snipar-admix grm --scores runs/grm/scores.tsv --axes A B --baseline C \
+pgs.py --transmission grm --scores runs/grm/scores.tsv --axes A B --baseline C \
     --covariates covariate --grm runs/grm/relatives.seg --sparse-thresh .05 \
     --out runs/grm/model.json
 ```

@@ -12,7 +12,7 @@ From the root of the SNIPar development checkout containing this example, use th
 
 ```bash
 python -m pip install .
-snipar-admix --help
+pgs.py --transmission --help
 cd examples/wfadmix
 bash scripts/workbench_pipeline.sh demo runs/demo
 cat runs/demo/model/diagnostics.json
@@ -34,7 +34,7 @@ C1 corresponds to A in this seed. Component order can change between independent
 
 ## 2. Test the release interface without participant data
 
-Install bcftools, PLINK 2 and native KING on PATH. This example used bcftools 1.22, PLINK 2.0.0-b.1.4 and KING 2.3.2. Use `BCFTOOLS`, `PLINK2`, `KING`, `PYTHON` and `SNIPAR_ADMIX` to override executable names. `RDR_AOU` defaults to the sibling `examples/rdr_aou` directory.
+Install bcftools, PLINK 2 and native KING on PATH. This example used bcftools 1.22, PLINK 2.0.0-b.1.4 and KING 2.3.2. Use `BCFTOOLS`, `PLINK2`, `KING`, `PYTHON` and `SNIPAR_PGS` to override executable names. `RDR_AOU` defaults to the sibling `examples/rdr_aou` directory.
 
 ```bash
 F=runs/grdr

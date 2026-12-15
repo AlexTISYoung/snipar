@@ -8,7 +8,7 @@ Use the [chromosome 22 example](chromosome.md) first. It creates two paired VCFs
 
 Gnomix remains an external tool. Read the [authors' licensing notice](https://github.com/AI-sandbox/gnomix/blob/558f9407c51b37ae5d2f6caf09eb74e2fcf52e8b/LICENSE.md) before use. They specify free academic research use and provide a commercial contact. This distribution includes the [benchmark wrapper](../scripts/run_gnomix.py) only. Keep all reference data, training artifacts, query files, local ancestry calls and manifests in private scratch space. The wrapper loads only the model generated in its fresh run directory.
 
-Run from the package checkout containing `scripts/run_gnomix.py`. Keep the installed `snipar-admix` command on PATH. Point `r` at the private directory from `chromosome run`. Use a fresh directory for `g`. The measured environment was macOS arm64 with CPython 3.11.2 and an existing LLVM OpenMP runtime. XGBoost needs a working OpenMP runtime. On macOS, if the dynamic loader cannot locate `libomp.dylib`, put the directory containing that library in `DYLD_LIBRARY_PATH` for the Python invocation.
+Run from the package checkout containing `scripts/run_gnomix.py`. Keep the installed `pgs.py` command on PATH. Point `r` at the private directory from `chromosome run`. Use a fresh directory for `g`. The measured environment was macOS arm64 with CPython 3.11.2 and an existing LLVM OpenMP runtime. XGBoost needs a working OpenMP runtime. On macOS, if the dynamic loader cannot locate `libomp.dylib`, put the directory containing that library in `DYLD_LIBRARY_PATH` for the Python invocation.
 
 ```sh
 set -eu
@@ -40,13 +40,13 @@ These are the direct dependency versions from the measured run. Scikit-learn war
 **Inferred labels.** Learn a donor assignment from the frozen unlabeled discovery model. This is a supervised Gnomix fit using estimated labels. It inherits the component definitions and any errors of the discovery model. The membership threshold of 0.60 retains 190 of 192 candidates, with 64, 64 and 62 donors in C1, C2 and C3 in this run.
 
 ```sh
-snipar-admix learn-panel --model "$r/model/model.npz" \
+pgs.py --transmission learn-panel --model "$r/model/model.npz" \
   --vcf "$r/discovery.vcf.gz" --map "$r/map.tsv" --out "$g/panel"
 "$py" scripts/run_gnomix.py --gnomix "$g/upstream" --root "$r" \
   --panel "$g/panel" --out "$g/inferred"
 ```
 
-For the standalone development tree, `python -m wfadmix` in its usual environment provides the same commands as `snipar-admix`. Use the separate `"$py"` interpreter only for the caller wrapper.
+Run the scoring commands in the SNIPar environment. Use the separate `"$py"` interpreter only for the caller wrapper.
 
 ## Settings and provenance
 
@@ -87,10 +87,10 @@ for panel in labeled inferred; do
     fi
     for c in clean switch; do
         q="$g/$panel/$c"
-        snipar-admix lai gnomix --prefix "$q/query_results" \
+        pgs.py --transmission lai gnomix --prefix "$q/query_results" \
           --phased "$r/$c/phase/phased.vcf" --manifest "$q/run.json" \
           --out "$q/calls.tsv.gz"
-        snipar-admix chromosome audit --out "$r" --condition "$c" \
+        python run.py chromosome audit --out "$r" --condition "$c" \
           --label "$method" --calls "$q/calls.tsv.gz" --sources "${axes[@]}"
     done
 done

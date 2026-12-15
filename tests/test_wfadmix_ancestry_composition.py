@@ -101,13 +101,15 @@ def test_driver_v9_reports_before_training(tmp_path, has_label):
     path = release / "wgs/short_read/snpindel/aux/ancestry/ancestry_preds.tsv"
     path.parent.mkdir(parents=True)
     path.write_text(ancestry.read_text() if has_label else "research_id\tpca_features\n10001\t[]\n")
-    py, admix = tmp_path / "py", tmp_path / "admix"
+    py, pgs = tmp_path / "py", tmp_path / "pgs"
     py.write_text('''#!/bin/sh
 case "$1" in */v9_height.py|*/workbench_v9.py) exit 0;; esac
 exec "$INTERPRETER" "$@"
 ''')
-    admix.write_text('''#!/bin/sh
+    pgs.write_text('''#!/bin/sh
 set -eu
+[ "$1" = "--transmission" ]
+shift
 case "$1 $2" in
     "workbench pipeline")
         mkdir "$OUT/king" "$OUT/roster"
@@ -119,10 +121,10 @@ case "$1 $2" in
     *) exit 1 ;;
 esac
 ''')
-    for tool in (py, admix):
+    for tool in (py, pgs):
         tool.chmod(0o700)
     env = dict(PATH=os.environ["PATH"], INTERPRETER=sys.executable, PYTHON=str(py),
-               SNIPAR_ADMIX=str(admix), PAIRS=str(pairs), FAMILIES=str(families), OUT=str(out))
+               SNIPAR_PGS=str(pgs), PAIRS=str(pairs), FAMILIES=str(families), OUT=str(out))
     subprocess.run(["bash", base / "scripts/workbench_pipeline.sh", "v9", release, "unused.zip", out],
                    check=True, env=env)
     assert (out / "NO_CONTRAST").is_file()

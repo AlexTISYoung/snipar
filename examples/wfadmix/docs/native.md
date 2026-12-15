@@ -1,29 +1,29 @@
 # From SNIPar relationships to within-family ancestry effects
 
-Use `admix.py` or `snipar-admix` from the same SNIPar installation as `pgs.py`. Both ancestry commands call the same entry point. A separate package, Git clone and hand-built family table are unnecessary.
+Use `pgs.py --transmission` with a SNIPar pedigree or KING output. The score and PC commands identify full sibships and typed parents from the same inputs as ordinary PGS analysis.
 
 ## Run both pedigree paths
 
-Run in an empty directory after installing the development branch. The demo includes two alternative family descriptions, a phenotype table, an initially phased VCF and true local ancestry calls on the original copies.
+After installing the development branch, run these commands from `examples/wfadmix` with fresh output directories. The demo includes two alternative family descriptions, a phenotype table, an initially phased VCF and true local ancestry calls on the original copies.
 
 ```sh
 set -eu
 umask 077
-admix.py workbench demo --out toy
+python run.py workbench demo --out toy
 for method in ped king
 do
     case "$method" in
         ped) set -- --pedigree toy/pedigree.txt ;;
         king) set -- --king toy/king.kin0 --agesex toy/agesex.txt ;;
     esac
-    admix.py score "$@" --vcf toy/prepared/phased.vcf --map toy/prepared/map.tsv \
+    pgs.py --transmission score "$@" --vcf toy/prepared/phased.vcf --map toy/prepared/map.tsv \
         --calls toy/truth.tsv --sources A B --out "$method"
-    admix.py fit --scores "$method/scores.tsv" --axes A --baseline B \
+    pgs.py --transmission fit --scores "$method/scores.tsv" --axes A --baseline B \
         --phenofile toy/phenotype.txt --scale_phen --out "$method/fit.json"
 done
 ```
 
-To save the native four-column pedigree for reuse with other SNIPar commands, run `admix.py workbench pedigree --king toy/king.kin0 --agesex toy/agesex.txt --out inferred`. Review `inferred/pedigree.txt` before use. Direct KING input performs this reconstruction in memory.
+To save the native four-column pedigree for reuse with other SNIPar commands, run `pgs.py --transmission workbench pedigree --king toy/king.kin0 --agesex toy/agesex.txt --out inferred`. Review `inferred/pedigree.txt` before use. Direct KING input performs this reconstruction in memory.
 
 Both routes yield 88 children from 48 families and a pooled slope of 2.428 SD (SE 0.723) per full A-for-B replacement. This deliberately large effect is synthetic. Family labels and row orders can differ. Match by child IID when comparing score files. The truth calls belong to the VCF supplied above. After reorienting any copy, regenerate the calls on the new order before scoring.
 
@@ -45,12 +45,12 @@ For fresh data replace the two relationship flags together or provide the pedigr
 
 ```bash
 rel=(--king study.kin0 --agesex agesex.txt)
-admix.py phase "${rel[@]}" --vcf study.vcf.gz --map map.tsv --out phase
+pgs.py --transmission phase "${rel[@]}" --vcf study.vcf.gz --map map.tsv --out phase
 # Run the chosen local ancestry caller on phase/phased.vcf.
-admix.py lai convert --phased phase/phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz
-admix.py score "${rel[@]}" --vcf phase/phased.vcf --phase-dir phase --map map.tsv \
+pgs.py --transmission lai convert --phased phase/phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz
+pgs.py --transmission score "${rel[@]}" --vcf phase/phased.vcf --phase-dir phase --map map.tsv \
   --calls calls.tsv.gz --sources AFR EUR EAS --out analysis
-admix.py fit --scores analysis/scores.tsv --axes AFR EAS --baseline EUR \
+pgs.py --transmission fit --scores analysis/scores.tsv --axes AFR EAS --baseline EUR \
   --phenofile traits.txt --phen trait --scale_phen --covar covariates.txt \
   --out analysis/fit.json
 ```
@@ -68,13 +68,13 @@ The pipeline writes an internal `families.tsv` to freeze membership, typed paren
 ## Audit the PC and ancestry scores on the same families
 
 ```bash
-admix.py pc "${rel[@]}" --vcf study.vcf.gz --map map.tsv \
+pgs.py --transmission pc "${rel[@]}" --vcf study.vcf.gz --map map.tsv \
   --loadings loadings.tsv --pc PC1 --phenofile traits.txt --phen trait --scale_phen \
   --parent-phenofile parents.txt --parent-phen trait \
   --ancestry analysis/scores.tsv --source AFR --out projected
 ```
 
-Pass `--parent-origin-map 'map_@.txt'` for a concordance run using this installation's observed-only `pgs.py` scorer. The native map uses pposition and gposition. On the two-chromosome demo with resolved roles, the reference-centered PC1 checks cover 88 children, 60 parent rows and 60 transmitted rows, with maximum absolute errors below 1e-15 on the complete mask. Reproduce from the toy directory by using toy/king.kin0, toy/agesex.txt, toy/prepared/phased.vcf, toy/prepared/map.tsv, king/scores.tsv and the packaged examples/pc loadings and maps. The optional comparison uses a synthetic center shift. Unequal masks or phase errors can break concordance.
+Run the [optional PGS comparison](pc.md#check-agreement-with-ordinary-pgs-scoring) using `python run.py compare-pgs` in `examples/wfadmix`. The native map uses pposition and gposition. On the two-chromosome demo with resolved roles, the reference-centered PC1 checks cover 88 children, 60 parent rows and 60 transmitted rows, with maximum absolute errors below 1e-15 on the complete mask. Reproduce from the toy directory by using toy/king.kin0, toy/agesex.txt, toy/prepared/phased.vcf, toy/prepared/map.tsv, king/scores.tsv and the packaged examples/pc loadings and maps. The optional comparison uses a synthetic center shift. Unequal masks or phase errors can break concordance.
 
 Inspect `pc.json`. The `transmission_variation` section pairs PC and source contrasts for trios, one-parent duos and sibling-only families before outcome filtering. It reports raw sums of squares and squared alignment, plus the fraction of PC variation contributed by families below each displayed maximum absolute source change. This is descriptive. A small realized change does not establish single-source status. For identification check the residualized design and calibrated source errors on the outcome-specific sample. The parent fit uses the separate parent outcome, scales it across unique included parents when requested and weights each parent equally across children. Its slope is per parent PC SD. The child fit uses the supplied diploid loading unit.
 

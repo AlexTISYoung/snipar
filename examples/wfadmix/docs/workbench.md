@@ -11,15 +11,15 @@ The local run below is entirely synthetic. The remaining steps form a Controlled
 Run from the examples/wfadmix directory after installing the package. The generator can write to a new location if you want to preserve the included fixture.
 
 ```bash
-snipar-admix workbench demo --out runs/toy
+python run.py workbench demo --out runs/toy
 p=runs/toy/prepared
-snipar-admix score --families "$p/families.tsv" --vcf "$p/phased.vcf" \
+pgs.py --transmission score --families "$p/families.tsv" --vcf "$p/phased.vcf" \
   --map "$p/map.tsv" --calls runs/toy/truth.tsv --sources A B --out runs/toy/analysis
-snipar-admix fit --scores runs/toy/analysis/scores.tsv --axes A --baseline B \
+pgs.py --transmission fit --scores runs/toy/analysis/scores.tsv --axes A --baseline B \
   --out runs/toy/analysis/estimates.json
 ```
 
-[The fixture](../examples/workbench/) contains 16 families in each configuration, including multiple offspring per family. At 200 markers across two synthetic chromosomes, 20 offspring have two genotyped parents, 20 have one and 48 have siblings only. The seed is 89123. The simulation draws two parental mosaics per parent, independent recombinant gametes per offspring and random haplotype order per chromosome. The source A marker fraction enters a fictional height in cm with slope 10, intercept 165, shared family noise SD 3 and individual noise SD 1. The analysis integrates physical distance between markers, so endpoint weights differ slightly from this generator's uniform marker weights. [Generator](../../../snipar/wfadmix/workbench_demo.py)
+[The fixture](../examples/workbench/) contains 16 families in each configuration, including multiple offspring per family. At 200 markers across two synthetic chromosomes, 20 offspring have two genotyped parents, 20 have one and 48 have siblings only. The seed is 89123. The simulation draws two parental mosaics per parent, independent recombinant gametes per offspring and random haplotype order per chromosome. The source A marker fraction enters a fictional height in cm with slope 10, intercept 165, shared family noise SD 3 and individual noise SD 1. The analysis integrates physical distance between markers, so endpoint weights differ slightly from this generator's uniform marker weights. [Generator](../experiments/workbench_demo.py)
 
 With true local calls and inferred parent of origin, the pooled slope was **9.463 cm per 100% substitution of A for B** (cluster SE 2.819, 95% interval 3.791 to 15.134). There were 2,487 informative genotype anchors among 8,000 child-marker observations with an observed parent. Compare `orientation.tsv` to `truth_origins.tsv` by chromosome, position, child and parent1. The latter file is withheld from the inference. The independent reference VCF has 30 donors per source. To measure additional inference error, repeat the score command with [FLARE calls from this same fixture](../results/lai/workbench_calls.tsv.gz) and a fresh output directory. See [local ancestry benchmarks](local_ancestry.md).
 
@@ -55,7 +55,7 @@ python -m scripts.workbench_extract relate --vcf "$STORE/related.vcf.gz" \
   --scores "$STORE/scores.tsv" --scratch "$STORE/hail" --dest "$STORE/rel.tsv"
 gcloud storage cp "$STORE/rel.tsv" "$W/rel.tsv"
 python -m scripts.workbench_extract merge --kin "$W/kin.tsv" --rel "$W/rel.tsv" --out "$W/in"
-snipar-admix workbench pedigree --input "$W/in" --out "$W/screen"
+pgs.py --transmission workbench pedigree --input "$W/in" --out "$W/screen"
 ```
 
 [The extractor](../scripts/workbench_extract.py) screens release kinship ≥0.177 and excludes candidates missing from the all-sample QC table or triggering any residual test. Verify file schemas before running, especially JSON arrays and boolean fields. The phenotype query joins on research ID and uses the [program height concepts](https://support.researchallofus.org/hc/en-us/articles/29888188023060-Introduction-to-All-of-Us-Physical-Measurement-Data-Collection-and-Transformation-Methods) 3036277 and source 903133 with UCUM cm. The example keeps the earliest measurement between 100 and 250 cm at approximate age 21–75. Age uses calendar years because [birth dates are generalized](https://support.researchallofus.org/hc/en-us/articles/4552681983764-Participant-Privacy-Protections). Check unit, age and height distributions before fitting. Keep genotyped parents even without a phenotype. Audit dropped offspring and differing inclusion across families.
@@ -83,7 +83,7 @@ awk '{sub(/^chr/,"",$1)} $1 ~ /^([1-9]|1[0-9]|2[0-2])$/ {print $1"\t"$4"\t"$3}' 
 bash scripts/workbench_subset.sh "$W/shards.tsv" "$W/screen/ids.txt" \
   "$W/ancestry.tsv" "$W/GRCh38.fa" "$W/ancestry.vcf.gz"
 p="$W/prepared"
-snipar-admix workbench prepare --input "$W/in" --vcf "$W/ancestry.vcf.gz" \
+pgs.py --transmission workbench prepare --input "$W/in" --vcf "$W/ancestry.vcf.gz" \
   --out "$p" --allow-dot
 ```
 
@@ -101,12 +101,12 @@ awk 'NR>1 {print $1"\t"$2"\t"$2}' "$p/map.tsv" > "$W/retained.tsv"
 bcftools view -R "$W/retained.tsv" -Oz -o "$W/reference.vcf.gz" "$PANEL"
 java -Xmx16g -jar "$FLARE" gt="$p/phased.vcf" ref="$W/reference.vcf.gz" ref-panel="$W/donors.tsv" \
   map="$W/analysis.map" min-mac=0 min-maf=0 probs=true seed=2418 out="$W/fit"
-snipar-admix lai convert --input "$W/fit.anc.vcf.gz" --phased "$p/phased.vcf" \
+pgs.py --transmission lai convert --input "$W/fit.anc.vcf.gz" --phased "$p/phased.vcf" \
   --out "$W/calls.tsv.gz"
-snipar-admix score --families "$p/families.tsv" --vcf "$p/phased.vcf" \
+pgs.py --transmission score --families "$p/families.tsv" --vcf "$p/phased.vcf" \
   --map "$p/map.tsv" --calls "$W/calls.tsv.gz" --sources EAS AMR EUR AFR SAS \
   --min-confidence 0.8 --min-coverage 0.95 --out "$W/analysis"
-snipar-admix fit --scores "$W/analysis/scores.tsv" --axes EAS AMR AFR SAS \
+pgs.py --transmission fit --scores "$W/analysis/scores.tsv" --axes EAS AMR AFR SAS \
   --baseline EUR --covariates age --out "$W/analysis/estimates.json"
 ```
 
@@ -119,13 +119,13 @@ The [release documentation, pp. 16–18](https://support.researchallofus.org/hc/
 Stage the release `sample_ids.txt` and a `lai_shards.tsv` file for the indexed LAI VCFs in `$W`. The `--available` filter restricts **whole analysis families** after pedigree selection. A trio missing an LAI parent stays excluded. Verify `ancestry_groups.tsv` and the VCF codebook (0 EAS, 1 AMR, 2 EUR, 3 AFR, 4 SAS). `AN1` and `AN2` describe the ordered GT copies in those VCFs. These are hard calls with unavailable site confidence. Use their own VCF for scoring, or check against an exactly matched phase and site grid with `--phased`.
 
 ```bash
-snipar-admix workbench pedigree --input "$W/in" --available "$W/sample_ids.txt" \
+pgs.py --transmission workbench pedigree --input "$W/in" --available "$W/sample_ids.txt" \
   --out "$W/release/screen"
 bash scripts/workbench_subset.sh "$W/lai_shards.tsv" "$W/release/screen/ids.txt" \
   "$W/ancestry.tsv" "$W/GRCh38.fa" "$W/release/subset.vcf.gz"
-snipar-admix workbench prepare --input "$W/in" --available "$W/sample_ids.txt" \
+pgs.py --transmission workbench prepare --input "$W/in" --available "$W/sample_ids.txt" \
   --vcf "$W/release/subset.vcf.gz" --out "$W/release/prepared" --allow-dot --source-lai
-snipar-admix lai convert --input "$W/release/prepared/phased.vcf" \
+pgs.py --transmission lai convert --input "$W/release/prepared/phased.vcf" \
   --labels EAS,AMR,EUR,AFR,SAS --allow-hard --out "$W/release/calls.tsv.gz"
 ```
 

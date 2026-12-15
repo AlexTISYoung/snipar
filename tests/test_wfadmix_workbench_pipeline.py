@@ -8,21 +8,22 @@ import sys
 
 import pytest
 
-from snipar.wfadmix.workbench import pedigree
-from snipar.wfadmix.workbench_pipeline import demo, join, plan, prepare_batch
+import snipar
+from experiments.workbench_demo import demo
+from snipar.wfadmix.workbench_pipeline import join, plan, prepare_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "examples" / "wfadmix" if (ROOT / "examples" / "wfadmix").exists() else ROOT
 
 
 def _run(tmp_path, *args, **overrides):
-    wrapper = tmp_path / "admix"
+    wrapper = tmp_path / "pgs.py"
     # Test the same argument parser without requiring a globally installed wheel.
-    module = pedigree.__module__.rsplit(".", 1)[0]
-    wrapper.write_text(f'#!/bin/sh\nexec "$PYTHON" -m {module} "$@"\n')
+    wrapper.write_text('#!/bin/sh\nexec "$PYTHON" -m snipar.scripts.pgs "$@"\n')
     wrapper.chmod(0o700)
     env = dict(PATH=os.environ["PATH"], PYTHON=sys.executable,
-               PYTHONPATH=str(ROOT), SNIPAR_ADMIX=str(wrapper), OPENBLAS_NUM_THREADS="1")
+               PYTHONPATH=str(Path(snipar.__file__).resolve().parents[1]),
+               SNIPAR_PGS=str(wrapper), OPENBLAS_NUM_THREADS="1")
     return subprocess.run(["bash", BASE / "scripts/workbench_pipeline.sh", *args], cwd=BASE,
                           env={**env, **overrides}, capture_output=True, text=True, timeout=120)
 

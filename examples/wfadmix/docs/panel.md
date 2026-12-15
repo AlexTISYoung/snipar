@@ -1,6 +1,6 @@
 # Build a FLARE reference from anonymous discovery components
 
-Use `snipar-admix learn-panel` when a discovery model has well-separated anonymous components and independent candidate donors. The [panel builder](../../../snipar/wfadmix/panel.py) assigns whole diploid donors to copying panels for FLARE. It uses no known population labels. Its assignments can be poor if discovery samples are admixed or a source is missing. They give no evidence of any individual's social or geographic identity.
+Use `pgs.py --transmission learn-panel` when a discovery model has well-separated anonymous components and independent candidate donors. The [panel builder](../../../snipar/wfadmix/panel.py) assigns whole diploid donors to copying panels for FLARE. It uses no known population labels. Its assignments can be poor if discovery samples are admixed or a source is missing. They give no evidence of any individual's social or geographic identity.
 
 The [learned model](learned.md) and the FLARE copying model have separate roles. Discovery supplies one component key across chromosomes. FLARE uses phased donor haplotypes to account for local linkage disequilibrium. The downstream phenotype analysis retains eligible relatives regardless of their individual mixture proportions. The membership threshold applies only to candidate donors.
 
@@ -15,9 +15,9 @@ set -euo pipefail
 umask 077
 d=/workspace/private/anon
 grid="$d/grid"
-snipar-admix learn fit --vcf "$grid/phased.vcf" --map "$grid/map.tsv" \
+pgs.py --transmission learn fit --vcf "$grid/phased.vcf" --map "$grid/map.tsv" \
   --unrelated "$grid/unrelated.txt" --k 1 2 3 4 --out "$d/model"
-snipar-admix learn-panel --model "$d/model/model.npz" \
+pgs.py --transmission learn-panel --model "$d/model/model.npz" \
   --vcf "$grid/phased.vcf" --map "$grid/map.tsv" --unrelated "$grid/unrelated.txt" \
   --min-membership .60 --min-donors 10 --out "$d/panel"
 cat "$d/panel/diagnostics.json"
@@ -46,7 +46,7 @@ export FLARE_JAR=/workspace/resources/flare.jar
   map="$d/analysis.map" out="$d/cal" gen=8 em=true probs=true \
   min-maf=0 min-mac=0 nthreads=1 seed=2418
 test -s "$d/cal.model"
-snipar-admix lai convert --input "$d/cal.anc.vcf.gz" \
+pgs.py --transmission lai convert --input "$d/cal.anc.vcf.gz" \
   --phased "$d/calibration.vcf" --out "$d/cal.calls.tsv.gz"
 ```
 
