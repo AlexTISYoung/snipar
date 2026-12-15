@@ -41,9 +41,9 @@ IBD, marker, joint and summary-statistic analyses.
    Construct disjoint bins for sequenced markers. Report common and rare
    sums and their covariance with the residual IBD estimate.
 
-:doc:`Analyze SNPs without saving dense matrices <rdr_randomized>`
-   Read the genotypes in batches. Check the error from randomized traces
-   and learn when the fitted covariance requires a second pass.
+:doc:`Randomized GRDR from genotypes or saved matrices <rdr_randomized>`
+   Stream genotypes or reuse an existing K and Q bundle. Check numerical
+   uncertainty alongside the fitted genomic sampling SE.
 
 :doc:`Estimate correlations for one or many trait pairs <rdr_correlations>`
    Reuse the marker matrices across traits, report genetic covariance even
@@ -91,7 +91,7 @@ IBD, marker, joint and summary-statistic analyses.
    Family exposures and parental scores <rdr_axc>
    Array plus IBD example <rdr_joint_tutorial>
    WGS and marker matrices <rdr_snp>
-   Without SNP matrices <rdr_randomized>
+   Randomized SNP fits <rdr_randomized>
    Genetic correlations <rdr_correlations>
    PC adjustment and binary traits <rdr_binary>
    Robust GWAS example <family_ld_tutorial>

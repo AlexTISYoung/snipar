@@ -11,7 +11,7 @@ Run the example
 
 Download the :download:`array and IBD script <examples/grdr_snp_ibd_tutorial.sh>`.
 Run it in a SNIPar environment with Bash, Python and ``snipar-rdr``
-available. It creates a new directory and runs all three steps.
+available. It creates a new directory and compares the three fits.
 
 .. code-block:: bash
 
@@ -90,8 +90,19 @@ coefficient was approximately −0.021 (SE 0.022).
 .. literalinclude:: examples/grdr_snp_ibd_tutorial.sh
    :language: bash
    :start-after: # 4. Run matrix-free randomized marker estimator (snp-rhe) directly on chip.vcf + IBD design
+   :end-before: # 5.
+
+Alternatively, reuse the K and Q matrices prepared above. This calculates
+the same randomized point estimates and fitted SEs without reopening the
+VCF or the origin file. The joint fit still needs its IBD design and GRM.
+
+.. literalinclude:: examples/grdr_snp_ibd_tutorial.sh
+   :language: bash
+   :start-after: # 5. Repeat the randomized fit using the matrices from step 3
    :end-before: python -
 
+The script checks agreement between ``rhe_saved/fitted_components.tsv``
+and the streamed results, allowing for rounding in the stored matrices.
 Compare ``rhe_fit/fitted_components.tsv`` with the first fit. The
 randomized calculation gave 0.815 (SE 0.521) for the total here.
 The difference between numerical algorithms on one simulated trait

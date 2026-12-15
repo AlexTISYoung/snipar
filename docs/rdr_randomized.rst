@@ -1,15 +1,20 @@
 .. _rdr_randomized:
 
-Marker estimation without stored SNP matrices
-==============================================
+Randomized GRDR from genotypes or saved SNP matrices
+====================================================
+
+Use ``snipar-rdr snp-rhe`` for a single phenotype. Stream the genotypes
+directly or use ``--matrices`` to repeat analyses on a panel prepared by
+``snp-grm``. Both routes use the same randomized equations, exact family
+entries and fitted genomic sampling SEs.
 
 For 0/1 outcomes the program uses the same :doc:`liability conversion <rdr_binary>`
-as the stored-matrix analysis. Sibling entries needed for the conversion
+as ``snp-fit``. Sibling entries needed for the conversion
 are available exactly. Each probe group repeats the conversion when
 estimating numerical uncertainty. See ``liability_numerical_se`` and
 ``liability_numerical_covariance.tsv`` as well as ``liability_se``.
 
-By default, ``snipar-rdr snp-rhe`` reads the markers twice. The first scan
+With genotype input, ``snipar-rdr snp-rhe`` reads the markers twice by default. The first scan
 estimates heritability and fits the genomic covariance. The second
 computes sampling SEs for the requested SNP sums and any joint total.
 With phased data this repeats parental-origin inference. For a quick
@@ -17,9 +22,49 @@ one-scan check, use ``--working-se``. This keeps the point estimates and
 numerical SEs and uses a fixed sibling correlation of 0.2 for sampling
 SEs. The older ``--fitted-component-se`` spelling remains valid.
 
-Both fits keep the marker matrices implicit. For many
-traits, reusable matrices can be faster. See :doc:`rdr_snp` for the exact
-response calculation and its additional adjustment options.
+.. _rdr_randomized_matrices:
+
+Build once and fit more phenotypes
+----------------------------------
+
+For a dense panel, build the offspring relationship matrix K and the
+segregation matrix Q once. Save the whole directory, including the
+offspring IDs, pedigree, exclusions and bin definitions. Keep it in the
+approved environment for individual-level data.
+
+.. code-block:: bash
+
+   snipar-rdr snp-grm --bgen 'genotypes/chr@' --pedigree pedigree.txt \
+     --min_maf 0.01 --out common_matrices
+
+   snipar-rdr snp-rhe --matrices common_matrices \
+     --phenotypes height.txt --pheno height_std --between-only --out height_saved
+
+   snipar-rdr snp-rhe --matrices common_matrices \
+     --phenotypes bmi.txt --pheno bmi_std --between-only --out bmi_saved
+
+For these phased BGENs, ``snp-grm`` assigns parental origin automatically.
+Use a matching ``--map`` at construction if the bundled GRCh38 map is
+unsuitable. Supply marker filters, bins, weights and phase options only to
+``snp-grm``. Rebuild when those choices or the genotyped reference roster
+change. The ``--matrices`` argument takes the directory from ``snp-grm``.
+A diploid GRM alone lacks Q. A separate ``--grm`` is for joint IBD analysis.
+
+The fit uses the saved pedigree. Optionally repeat ``--pedigree`` to verify
+it. Phenotype missingness, ``--keep`` and covariates can differ across fits.
+GRDR matches IDs, selects the measured submatrices and retains the original
+sibling references, including unmeasured genotyped siblings. Give each fit
+a new output directory. The same bin sums, joint IBD options, seeds and
+numerical diagnostics apply as with genotype input.
+
+The first matrix pass computes the equations and the fitted covariance.
+The second applies K and Q to the new vectors needed for the sampling SE.
+Neither pass reads genotypes or reruns duoHMM. ``fit.json`` reports
+``marker_scans`` of zero and ``matrix_passes`` of two (one for
+``--working-se``). ``manifest.json`` distinguishes the source variant count
+from the zero variants read in the fit. Small rounding differences from a
+direct genotype run can arise from float32 storage. ``snp-fit --matrices``
+uses the same bundle for the :doc:`exact response calculation <rdr_snp>`.
 
 Start with a common array
 -------------------------
@@ -175,16 +220,17 @@ nonnegative least squares covariance fit. Let V be the fitted covariance
 on the standardized phenotype scale and let each B denote a combination
 of projected scores including the common denominator correction.
 
-The first scan also applies every kernel and score to independent sign
-vectors v. After the fit, linear combinations give Vv and each Bv. Reopening
-the same input files once permits the two further multiplications in
+The first pass also applies every kernel and score to independent sign
+vectors v. After the fit, linear combinations give Vv and each Bv. The
+second pass supplies the two further multiplications in
 
 .. math::
 
     2 E_v[(V B_i v)^T (B_j V v)] = 2 \mathrm{tr}(B_i V B_j V).
 
-Both scans must see identical marker features and order. The code checks
-the counts and a checksum. It uses ``--component-se-probes`` (default 128)
+Both genotype scans must see identical marker features and order. The code checks
+the counts and a checksum. With stored input it reuses the same read-only
+matrices. It uses ``--component-se-probes`` (default 128)
 to size this independent calculation and ``--component-se-seed`` to seed
 it and the covariance fit. Repeat with both seeds changed to include
 uncertainty in fitting V. This method estimates Gaussian sampling SEs
@@ -195,7 +241,13 @@ error.
 Planning resources
 ------------------
 
-The marker work is approximately proportional to the number of people times
+One stored K and Q pair needs :math:`8N^2` bytes per bin for N genotyped
+offspring (9.8 GB for 35,000). The fit uses memory-mapped files, checks
+symmetry and finite entries on the measured roster and multiplies bounded
+row slabs by the probe vectors. After construction this work depends on
+the measured sample size, bins and probes, independently of SNP count.
+
+With genotype input the marker work is approximately proportional to the number of people times
 the number of markers times the number of probes, plus the exact family
 products. The main marker accumulators contain two arrays per bin with one
 row per measured offspring and one column per probe, plus covariate columns.

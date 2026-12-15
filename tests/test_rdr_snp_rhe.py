@@ -191,6 +191,24 @@ def test_randomized_cli_uses_the_same_marker_panel(tmp_path):
     assert float(joint["snp_only"]["h2"]) == pytest.approx(float(reduced["snp_sum"]["h2"]))
     qc = json.loads((tmp_path / "joint" / "fit.json").read_text())
     main(["snp-grm", *shared, "--out", str(tmp_path / "exact")])
+    main([
+        "snp-rhe", "--matrices", str(tmp_path / "exact"), *trait, *ibd,
+        "--also-snp-only", "--fitted-score-weights", "--common-bins", "common",
+        "--probes", "256", "--out", str(tmp_path / "stored"),
+    ])
+    stored = json.loads((tmp_path / "stored" / "fit.json").read_text())
+    assert stored["marker_scans"] == 0 and stored["matrix_passes"] == 2
+    assert stored["fitted_component_se"]["scans"] == 0
+    assert not stored["fitted_component_se"]["feature_replay_verified"]
+    assert stored["marker_counts"] == {"common": 48}
+    assert (tmp_path / "stored" / "weighted_covariance.tsv").is_file()
+    assert not list((tmp_path / "stored").rglob("*.npy"))
+    for field in ("working_covariance", "numerical_covariance"):
+        np.testing.assert_allclose(stored[field], qc2[field], rtol=2e-5, atol=2e-6)
+    for a, b in zip(stored["fitted_component_se"]["rows"], qc2["fitted_component_se"]["rows"], strict=True):
+        assert a["parameter"] == b["parameter"]
+        for field in ("h2", "fitted_se"):
+            assert a[field] == pytest.approx(b[field], rel=2e-5, abs=2e-6)
     main(
         [
             "snp-fit",
@@ -280,6 +298,95 @@ def test_numerical_error_with_unequal_group_sizes(probes):
     assert np.linalg.eigvalsh(v).min() > -1.0e-10
     assert np.all(np.diag(v) > 0)
     np.testing.assert_allclose(np.sqrt(np.diag(v)), [r["numerical_se"] for r in qc["working_rows"]])
+
+
+@pytest.mark.parametrize("precision, fitted", [("double", True), ("single", False)])
+def test_reused_bins_preserve_mask_and_measured_order(precision, fitted):
+    y, x, family, features, _ = example()
+    # Interleaved families, missing offspring, unequal bin counts and an
+    # excluded pair. The sibling references include unmeasured children.
+    keep = np.flatnonzero(np.arange(len(y)) % 7 != 1)
+    features["rare"] = tuple(v[:71] for v in features["rare"])
+    params = dict(probes=32, seed=13, excluded=[(3, 4), (5, 6)], precision=precision,
+                  fitted_se=(40, 17) if fitted else None)
+    raw, saved = (RandomizedFit(y[keep], x[keep], family[keep], features, **params) for _ in range(2))
+    bins, counts = [], {}
+    for name, (g, z) in features.items():
+        counts[name] = len(g)
+        bins.append((name, np.asfortranarray(g.T @ g / len(g)), z.T @ z / len(z)))
+    saved.use_matrices(bins, counts, keep)
+    saved.matrices.width = 11
+
+    def read(consume):
+        for name, (g, z) in features.items():
+            consume(name, g[:, keep], z[:, keep])
+
+    read(raw.add)
+    ref, q1 = raw.finish(["common"], rare=["rare"], replay=read if fitted else None)
+    h, q2 = saved.finish(["common"], rare=["rare"])
+    assert q2["marker_counts"] == counts and q2["excluded_distinct_family_pairs"] == 2
+    assert q2["marker_scans"] == 0 and q2["matrix_passes"] == 1 + int(fitted)
+    tol = 2e-10 if precision == "double" else 2e-5
+    assert h == pytest.approx(ref, abs=tol)
+    for key in ("working_covariance", "numerical_covariance"):
+        np.testing.assert_allclose(q1[key], q2[key], atol=tol)
+    if fitted:
+        np.testing.assert_allclose(q1["fitted_component_se"]["covariance"],
+                                   q2["fitted_component_se"]["covariance"], atol=tol)
+
+
+def test_snp_rhe_bundle_inputs_and_validations(tmp_path):
+    import json
+    from test_rdr import check
+    from test_rdr_snp_pipeline import simulate_panel, rows
+    from snipar.scripts.rdr import main
+
+    check(tmp_path)
+    simulate_panel(tmp_path)
+    bundle = tmp_path / "G"
+    raw = ["--vcf", str(tmp_path / "chip.vcf"), "--pedigree", str(tmp_path / "ped"),
+           "--origins", str(tmp_path / "orig.bp")]
+    main(["snp-grm", *raw, "--out", str(bundle)])
+    ids = np.load(bundle / "ids.npy")
+    keep = tmp_path / "keep"
+    keep.write_text("".join(f"{i}\n" for i in ids[::-1] if i not in ids[::7]))
+    trait = ["--phenotypes", str(tmp_path / "ph"), "--pheno", "y", "--keep", str(keep),
+             "--covariates", "age", "--probes", "32", "--between-only", "--working-se"]
+    main(["snp-rhe", *raw, *trait, "--out", str(tmp_path / "direct")])
+    (tmp_path / "chip.vcf").unlink()
+    (tmp_path / "orig.bp").unlink()
+    cmd = ["snp-rhe", f"--matrices={bundle}", *trait]
+    dest = tmp_path / "stored"
+    main([*cmd, "--pedigree", str(tmp_path / "ped"), "--out", str(dest)])
+    assert not (dest / "fitted_components.tsv").exists()
+    meta = json.loads((dest / "manifest.json").read_text())
+    assert meta["input_mode"] == "matrices" and meta["variants_read"] == 0
+    assert meta["source_variants_read"] == 48 and meta["children"] == len(ids)
+    assert meta["result"]["measured"] < len(ids) and "K" not in meta["bins"][0]
+    for a, b in zip(rows(dest / "estimates.tsv"), rows(tmp_path / "direct/estimates.tsv"), strict=True):
+        for key in ("h2", "se", "numerical_se"):
+            assert float(a[key]) == pytest.approx(float(b[key]), abs=2e-6)
+    with pytest.raises(FileExistsError):
+        main([*cmd, "--out", str(dest)])
+    out = tmp_path / "bad"
+    for options in (["--min_maf", "0.05"], ["--vcf", "file"], ["--map", "map"], ["--no-auto-origins"]):
+        with pytest.raises(SystemExit):
+            main([*cmd, *options, "--out", str(out)])
+    with pytest.raises(SystemExit):
+        main(["snp-rhe", "--vcf", "file", *trait, "--out", str(out)])
+    ped = tmp_path / "ped"
+    ped.write_text("\n".join(ped.read_text().splitlines()[:-1]) + "\n")
+    with pytest.raises(ValueError, match="pedigree differs"):
+        main([*cmd, "--pedigree", str(ped), "--out", str(out)])
+    matrix = np.load(bundle / "common/Q.npy", mmap_mode="r+")
+    matrix[1, 2] += 1
+    with pytest.raises(ValueError, match="Asymmetric"):
+        main([*cmd, "--out", str(out)])
+    assert not out.exists()
+    matrix[1, 1] = np.nan
+    with pytest.raises(ValueError, match="Nonfinite"):
+        main([*cmd, "--out", str(out)])
+    assert not out.exists()
 
 
 @pytest.mark.parametrize("joint", [False, True])

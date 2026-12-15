@@ -329,6 +329,16 @@ def test_marker_cli_joint_and_between_only(tmp_path):
     )
     exact = rows(tmp_path / "m.fitted_components.tsv")
     sketched = rows(tmp_path / "rhe/fitted_components.tsv")
+    main([
+        "snp-rhe", "--matrices", str(tmp_path / "array"), "--between-only",
+        "--phenotypes", str(tmp_path / "indicators"), "--pheno", "case", "--covariates", "age",
+        "--common-bins", "common", "--population-prevalence", "0.21",
+        "--probes", "256", "--component-se-probes", "256", "--out", str(tmp_path / "stored"),
+    ])
+    cached = rows(tmp_path / "stored/fitted_components.tsv")
+    for r, a in zip(cached, sketched, strict=True):
+        for field in ("h2", "fitted_se", "liability_h2", "liability_se"):
+            np.testing.assert_allclose(float(r[field]), float(a[field]), atol=5e-7, rtol=1e-6)
     for r, a in zip(exact, sketched, strict=True):
         for field in ("h2", "fitted_se", "liability_h2", "liability_se"):
             np.testing.assert_allclose(float(r[field]), float(a[field]), atol=5.0e-7, rtol=1.0e-6)

@@ -56,7 +56,7 @@ Analysis workflow and choosing an estimator
      - ``snipar-rdr reml --no-household`` with the pedigree and diploid GRM
      - Use the four-component RDR likelihood. In the single-child simulation with parental effects, convergence improved information by 9.8% over one step.
    * - Typed SNP array or WGS bins + segment IBD
-     - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or matrix-free ``snp-rhe``)
+     - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or ``snp-rhe`` with genotypes or ``--matrices``)
      - Fit measured variant and residual IBD coefficients. Fitted genomic SEs are the default. The residual coefficient can reflect imperfect tagging or model mismatch.
    * - Trait pairs in independent cohorts
      - ``snipar-rdr snp-rg`` → ``snp-rg-report`` → ``snp-rg-meta``
@@ -144,7 +144,7 @@ second column before reusing a path.
    * - ``snp-rhe``
      - New directory
      - For joint IBD
-     - Stream the markers twice for fitted genomic SEs or once with ``--working-se``.
+     - Use :ref:`saved SNP matrices <rdr_randomized_matrices>` or stream genotypes twice for fitted genomic SEs (once with ``--working-se``).
    * - ``snp-rg``
      - New directory
      - For joint IBD

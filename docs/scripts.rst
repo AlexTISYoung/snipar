@@ -713,5 +713,5 @@ snipar-rdr
 * End-to-end visual workflow & decision guide: :ref:`grdr_workflow_overview`
 * Converged REML & fitted IBD working covariance sensitivity: :doc:`rdr_working_covariance`
 * Typed SNP array, multi-bin WGS & joint SNP–IBD decomposition: :ref:`rdr_snp`
-* Matrix-free randomized marker & joint estimation (``snp-rhe``): :doc:`rdr_randomized`
+* Randomized marker and joint estimation from genotypes or stored matrices (``snp-rhe``): :doc:`rdr_randomized`
 * Bivariate direct genetic correlation & multi-cohort GLS meta-analysis: :ref:`rdr_correlations`

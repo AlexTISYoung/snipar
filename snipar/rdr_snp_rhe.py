@@ -1,4 +1,4 @@
-"""One-pass randomized moment equations for family-based SNP analyses.
+"""Randomized moment equations for family-based SNP analyses.
 
 The randomness here concerns matrix products, never the genotypes, roster,
 IBD estimate, phenotype products, or choices of eligible pairs. Based on
@@ -104,6 +104,56 @@ class _Moments:
         return self.action, _symmetric(self.rows, self.cols, self.pairs, len(self.rhs))
 
 
+class _StoredKernels:
+    """Apply normalized K/Q in bounded slabs, in the measured family order."""
+
+    def __init__(self, bins, order):
+        self.bins = {name: (k, q) for name, k, q in bins}
+        self.order = order
+        # Read contiguous rows in file order. Permute only the thin right
+        # sides and outputs, never a whole offspring-by-offspring matrix.
+        self.perm = np.argsort(order)
+        self.index = order[self.perm]
+        self.width = max(1, min(512, (128 << 20) // (8 * len(order))))
+
+    def _tile(self, source, rows, cols):
+        if len(self.index) == len(source):
+            return source[rows, cols]
+        return source[np.ix_(self.index[rows], self.index[cols])]
+
+    def _validate(self, source, rows, sl):
+        if not np.isfinite(rows).all():
+            raise ValueError("Nonfinite SNP matrix entries")
+        # Compare each off-diagonal tile once. Comparing a whole row slab
+        # against its transpose strides across the entire file per row.
+        for j in range(0, sl.start + 1, self.width):
+            col = slice(j, j + self.width)
+            block = rows[:, col]
+            mirror = block.T if j == sl.start else self._tile(source, col, sl).T
+            if not np.array_equal(block, mirror) and not np.allclose(
+                block, mirror, atol=1e-7, rtol=1e-6
+            ):
+                raise ValueError("Asymmetric SNP matrix")
+
+    def apply(self, matrix, rhs, *, validate=False):
+        # snp-grm writes symmetric column-major arrays. Take the contiguous
+        # orientation and check its mirror on the first pass.
+        source = matrix.T if matrix.flags.f_contiguous else matrix
+        right = np.ascontiguousarray(rhs[self.perm])
+        out = np.empty(rhs.shape, dtype=float)
+        for first in range(0, len(self.index), self.width):
+            sl = slice(first, first + self.width)
+            rows = self._tile(source, sl, slice(None))
+            if validate:
+                self._validate(source, rows, sl)
+            out[self.perm[sl]] = np.asarray(rows, dtype=rhs.dtype, order="C") @ right
+        return out
+
+    def moments(self, matrix, rhs, rows, cols):
+        exact = matrix[self.order[rows], self.order[cols]].astype(float)
+        return self.apply(matrix, rhs, validate=True), _symmetric(rows, cols, exact, len(self.order))
+
+
 class RandomizedFit:
     """Accumulate bin-labelled marker blocks on a fixed measured roster.
 
@@ -112,7 +162,8 @@ class RandomizedFit:
     and observable transmission features (markers by measured participants).
     Form Z before dropping any unmeasured genotyped siblings. Use finish()
     exactly once. Supply fitted_se and a replay function to add sampling
-    intervals under the fitted genomic covariance in a second scan.
+    intervals under the fitted genomic covariance in a second scan. With
+    use_matrices(), both stages use the saved normalized kernels instead.
     """
 
     def __init__(
@@ -175,6 +226,7 @@ class RandomizedFit:
         self.qrhs = np.column_stack((self.lr, self.prec @ self.H, self.prec @ self.e)).astype(self.dtype)
         self.ibd = ibd
         self.count = Counter()
+        self.matrices = None
         self.X = {}
         self.Z = {}
         self.done = False
@@ -188,9 +240,29 @@ class RandomizedFit:
                 self.dtype, copy=False
             )
 
+    def use_matrices(self, bins, counts, keep):
+        """Select measured offspring from an intact snp-grm bundle."""
+        if self.done or self.count or self.matrices is not None:
+            raise ValueError("Choose either marker blocks or stored SNP matrices before fitting")
+        if tuple(name for name, _, _ in bins) != self.names or set(counts) != set(self.names):
+            raise ValueError("SNP matrices do not match the requested bins")
+        keep = np.asarray(keep)
+        if (keep.shape != (self.n,) or not np.issubdtype(keep.dtype, np.integer)
+                or keep.min() < 0 or len(np.unique(keep)) != self.n):
+            raise ValueError("Invalid measured offspring indices")
+        for name, k, q in bins:
+            if (k.ndim != 2 or k.shape != q.shape or k.shape[0] != k.shape[1]
+                    or k.shape[0] <= keep.max() or k.dtype.kind != "f" or q.dtype.kind != "f"
+                    or counts[name] <= 0):
+                raise ValueError(f"Invalid stored SNP matrices for bin {name}")
+        self.matrices = _StoredKernels(bins, keep[self.sort])
+        self.count.update(counts)
+
     def add(self, name, x, z, *, major=None):
         if self.done:
             raise RuntimeError("The marker fit has already finished")
+        if self.matrices is not None:
+            raise ValueError("Cannot add markers to a stored-matrix fit")
         if name not in self.names:
             raise ValueError(f"Unknown marker bin {name}")
         if np.ndim(x) != 2 or np.shape(x) != np.shape(z) or np.shape(x)[1] != self.n or not len(x):
@@ -301,8 +373,14 @@ class RandomizedFit:
             knames.append("residual_ibd")
             snames.append("ibd_anchor")
         for name in self.names:
-            k, ke = self.X.pop(name).finish(self.count[name])
-            q, qe = self.Z.pop(name).finish(self.count[name])
+            if self.matrices is None:
+                k, ke = self.X.pop(name).finish(self.count[name])
+                q, qe = self.Z.pop(name).finish(self.count[name])
+            else:
+                # The builder already divided each matrix by its own marker count.
+                kin, score = self.matrices.bins[name]
+                k, ke = self.matrices.moments(kin, self.krhs, self.rows, self.cols)
+                q, qe = self.matrices.moments(score, self.qrhs, self.rows, self.cols)
             if self.traces is not None:
                 k = self.traces.take_k("snp:" + name, k)
             projected, offk = self._off_kin(k, ke)
@@ -419,7 +497,9 @@ class RandomizedFit:
         never leaves participants out of a fit. It does not correct for a
         poorly identified or misspecified covariance model.
         """
-        if (self.traces is None) != (replay is None):
+        if self.matrices is not None and replay is not None:
+            raise ValueError("Stored matrices do not use marker replay")
+        if self.matrices is None and (self.traces is None) != (replay is None):
             raise ValueError("Supply a replay callback for a two-scan fitted SE analysis")
         if reweight and self.traces is None:
             raise ValueError("Fitted score weights require fitted SEs")
@@ -541,4 +621,6 @@ class RandomizedFit:
         )
         if self.traces is not None:
             qc["fitted_component_se"] = self.traces.inference(h, qc, common, rare, replay, reweight)
+        if self.matrices is not None:
+            qc.update(input_mode="matrices", marker_scans=0, matrix_passes=2 if self.traces else 1)
         return h, qc

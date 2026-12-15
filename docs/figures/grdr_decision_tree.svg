@@ -62,9 +62,9 @@
 
   <text x="338" y="249" class="ttl">• Biobank WGS / many MAF×LD bins:</text>
   <text x="338" y="268" class="cmd" style="fill:#095959">snipar-rdr snp-rhe --design ...</text>
-  <text x="338" y="286" class="txt">  Avoid storing dense marker matrices.</text>
-  <text x="338" y="302" class="txt">  For fitted genomic SEs, use</text>
-  <text x="338" y="318" class="txt">  <tspan class="cmd">--fitted-component-se</tspan>.</text>
+  <text x="338" y="286" class="txt">  Stream SNPs or reuse K and Q</text>
+  <text x="338" y="302" class="txt">  with <tspan class="cmd">--matrices</tspan>.</text>
+  <text x="338" y="318" class="txt">  Fitted SEs are the default.</text>
 
   <text x="338" y="346" class="ttl">• Multi-ancestry / admixed samples:</text>
   <text x="338" y="364" class="txt">  Use pooled bins for a common scale.</text>

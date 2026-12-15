@@ -100,7 +100,7 @@ Workflow
   add ``--design design.sqlite --grm diploid.npz`` to ``snp-fit``.
   For trait pairs, ``snp-rg`` accepts the same inputs and a target such
   as ``snp_sum`` or ``total``. For single-trait analyses ``snp-rhe``
-  can :doc:`stream the marker genotypes <rdr_randomized>`.
+  can :doc:`stream genotypes or reuse saved matrices <rdr_randomized>`.
 * **FGWAS summary statistics.** Use direct-effect estimates and SEs
   from robust observed-family FGWAS. Build a matched reference with
   ``family_ld.py score`` from genotyped relatives or reuse its cache.

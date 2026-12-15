@@ -169,7 +169,7 @@ Read the results
   A joint fit includes uncertainty for the total. The program transforms
   the component vector and its covariance together so the converted
   components sum to the converted total. ``.liability_covariance.tsv``
-  corresponds to the ordinary ``.estimates.tsv``. The matrix-free
+  corresponds to the ordinary ``.estimates.tsv``. The randomized
   ``snp-rhe`` command also reports ``liability_numerical_se`` for
   integration error. Extra fitted-weight sensitivity estimates remain
   on the input scale.

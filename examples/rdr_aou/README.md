@@ -193,6 +193,19 @@ bash examples/rdr_aou/call_chromosome.sh manifest.tsv chr1 genotyped.tsv familie
 
 The script streams the selected BGEN samples and markers to VCF before the existing sibling and haplotype workflows. It does not convert the whole input cohort. Run this once per chromosome and join the shards as above. For marker analyses, `snipar-rdr snp-grm --bgen` and `snp-rhe --bgen` read the original genotypes. If using origin labels from the corrected VCF, supply the corrected files with `--phase-vcf` and the labels with `--origins`. Raw BGEN copy indices can change during family phasing.
 
+### Reuse a common-SNP panel for multiple GRDR fits
+
+With the phased BGEN pattern in `$BGEN`, build the matrices once and keep the entire directory in the Workbench. The builder assigns parental origin automatically using the bundled GRCh38 map. Supply the matching `--map` at this step if needed.
+
+```bash
+snipar-rdr snp-grm --bgen "$BGEN" --pedigree pedigree.tsv \
+  --min_maf 0.01 --out common_matrices
+snipar-rdr snp-rhe --matrices common_matrices \
+  --phenotypes height.tsv --pheno height_std --between-only --out height_grdr
+```
+
+Use a new output directory for each phenotype. The saved matrices retain the full genotyped sibling references when the measured sample changes. Read `snp_sum` in `height_grdr/fitted_components.tsv` and compare its `fitted_se` with `numerical_se` in `height_grdr/estimates.tsv`. See the [randomized GRDR guide](../../docs/rdr_randomized.rst) for reuse conditions.
+
 ## 4. Check the measurements and uncertainty
 
 Standalone duoHMM models transmission along the two typed parental homologs and the phase of the child. The transmitted parental homolog may change at a crossover. A change of which stored child copy is maternal within a chromosome is a phase switch. The program uses the pedigree to correct phase, with paternal-first and maternal-second child copies when an edge is observed. The origin file records the **child copy** inherited from the typed parent. Signed IBD uses the sharing of that copy relative to the typed parent’s two copies. The analysis does not require a chromosome-wide label for a grandparent or an inferred genome for an absent parent. [duoHMM methods and software](https://mathgen.stats.ox.ac.uk/genetics_software/duohmm/duohmm.html) · [hap-IBD input and haplotype convention](https://github.com/browning-lab/hap-ibd)

@@ -103,7 +103,7 @@
     <text x="372" y="844">Use <tspan class="flag teal">reml-grm --sibling-design</tspan></text>
     <text x="372" y="867">with <tspan class="file">design.sqlite</tspan> to make <tspan class="file">diploid.npz</tspan>.</text>
     <text x="372" y="890">Add both to <tspan class="flag teal">snp-fit</tspan> or <tspan class="flag teal">snp-rg</tspan>.</text>
-    <text x="10" y="924">For large panels, <tspan class="flag">snp-rhe</tspan> can estimate heritability without storing dense SNP matrices.</text>
+    <text x="10" y="924"><tspan class="flag">snp-rhe</tspan> can stream genotypes or reuse K and Q with <tspan class="flag">--matrices</tspan>.</text>
     <line class="rule" x1="10" y1="940" x2="710" y2="940"/>
     <text x="10" y="966" class="strong blue">Robust FGWAS summary statistics and matched within-family LD scores</text>
     <text x="10" y="992">Use <tspan class="flag blue">family_ld.py h2</tspan> for SNP heritability or <tspan class="flag blue">family_ld.py rg</tspan> for genetic correlation.</text>

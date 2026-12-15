@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import sys
 import tempfile
 
 import numpy as np
@@ -1169,14 +1170,28 @@ def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
 
 def main(argv=None, *, randomized=False):
     prog = "snipar-rdr snp-rhe" if randomized else "snipar-rdr snp-grm"
-    description = ("One-trait fit without SNP GRMs. Reports fitted genomic sampling SEs in two "
-                   "marker scans by default, with separate numerical SEs."
+    description = ("Randomized fit from genotypes or saved SNP matrices. Fitted genomic SEs use "
+                   "two marker scans with genotypes and no marker scans with --matrices."
                    if randomized else __doc__)
     parser = argparse.ArgumentParser(description=description, prog=prog)
-    if randomized:
-        from .rdr_snp_rhe_cli import add_arguments, Pilot
-        add_arguments(parser)
     fmt = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument(
+        "--out", required=True, help=("New output directory for aggregate results" if randomized else
+                                      "New output directory for full K/Q and pedigree metadata")
+    )
+    if randomized:
+        from .rdr_snp_rhe_cli import add_arguments, fit_matrices, Pilot, print_result
+
+        add_arguments(parser)
+        fmt.add_argument("--matrices", type=Path, help="Reuse a snp-grm directory, including its pedigree and marker filters")
+        # Only register fit options for saved inputs. This rejects all build
+        # flags, including explicitly supplied defaults such as --min_maf 0.05.
+        argv = list(sys.argv[1:] if argv is None else argv)
+        if any(arg.split("=", 1)[0] == "--matrices" for arg in argv):
+            parser.add_argument("--pedigree", help="Optional check against the pedigree saved by snp-grm")
+            args = rdr_inputs.resolve_columns(parser.parse_args(argv))
+            print_result(fit_matrices(args), args.out)
+            return
     fmt.add_argument("--bed", "--bfile", dest="bfile", help="PLINK BED/BIM/FAM prefix with directly measured hard calls")
     fmt.add_argument(
         "--bgen", nargs="+",
@@ -1188,8 +1203,8 @@ def main(argv=None, *, randomized=False):
         help="Direct GT VCFs (.vcf or .vcf.gz); PASS/dot autosomal biallelic SNPs, unique IDs, same sample roster",
     )
     from .numrange import NumRangeAction, parseNumRange
-    pedigree = parser.add_mutually_exclusive_group(required=True)
-    pedigree.add_argument("--pedigree", help=rdr_inputs.PED_HELP)
+    pedigree = parser.add_mutually_exclusive_group(required=not randomized)
+    pedigree.add_argument("--pedigree", help=rdr_inputs.PED_HELP + (" Optional verification with --matrices." if randomized else ""))
     pedigree.add_argument("--king", help="KING FS/PO relationships. Supply --agesex.")
     parser.add_argument("--agesex", help="IID age sex table for --king")
     parser.add_argument("--chr_range", nargs="+", type=parseNumRange, action=NumRangeAction,
@@ -1266,11 +1281,11 @@ def main(argv=None, *, randomized=False):
                             help="Use carrier-pair updates for sparse rows (automatic for large rare-variant runs)")
     parser.add_argument("--reference-weights", action="store_true",
                         help="Use fixed 2p(1-p) weights from --maf-ld or --allele-frequencies")
-    parser.add_argument(
-        "--out", required=True, help=("New output directory for aggregate results" if randomized else
-                                      "New output directory for full K/Q and pedigree metadata")
-    )
     args = rdr_inputs.resolve_columns(parser.parse_args(argv))
+    if randomized and args.matrices is not None:
+        parser.error("Use the full --matrices option for a snp-grm bundle")
+    if not args.pedigree and not args.king:
+        parser.error("Genotype input requires --pedigree or --king")
     if args.block_size < 1:
         parser.error("--block-size must be positive")
     typed = list(rdr_inputs.participant_ids(args.genotyped)) if args.genotyped else None
@@ -1363,16 +1378,7 @@ def main(argv=None, *, randomized=False):
         print(f"Masked-parent check on {report['two_parent_families']} families: "
               f"{Path(args.out) / report['file']}")
     if randomized:
-        result = manifest["result"]
-        maximum = result["max_numerical_over_sampling"]
-        print(f"Randomized fit for {result['measured']} offspring. "
-              f"Largest numerical SE is {maximum:.3g} working SEs.")
-        if result["sampling_se_file"] != result["file"]:
-            print("Estimates and fitted genomic SEs:", Path(args.out) / result["sampling_se_file"])
-        print("Estimates, working SEs and numerical SEs:", Path(args.out) / result["file"])
-        if maximum > .1:
-            print("Integration noise exceeds 0.1 working SE for at least one estimate. "
-                  "Increase --probes and compare an independent seed, or use the exact fit.")
+        print_result(manifest, args.out)
         return
     print(
         f"Built {len(manifest['bins'])} SNP kernel group(s) for {manifest['children']} offspring."

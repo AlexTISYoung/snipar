@@ -1,12 +1,15 @@
 """Use the same variant and transmission decisions for exact and randomized SNP fits."""
 import json
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
 from . import rdr, rdr_inputs
-from .rdr_snp_fit import add_se_options, fitted_se_enabled, write_table, write_fitted
+from .rdr_snp_fit import (
+    add_se_options, fitted_se_enabled, load_bundle, validated_exclusions, write_table, write_fitted,
+)
 from .rdr_snp_rhe import RandomizedFit
 
 
@@ -58,7 +61,7 @@ def add_arguments(parser):
         "--precision",
         choices=("single", "double"),
         default="double",
-        help="Precision for marker multiplies. Accumulated products use float64",
+        help="Precision for marker or matrix products. Accumulated products use float64",
     )
 
 
@@ -138,7 +141,7 @@ class Pilot:
         # Include unmeasured siblings in the construction of Z upstream.
         self.fit.add(name, x[:, self.keep], z[:, self.keep], major=major)
 
-    def save(self, directory, replay):
+    def save(self, directory, replay=None):
         a = self.args
 
         def measured(consumer):
@@ -151,7 +154,7 @@ class Pilot:
             a.common_bins,
             a.also_snp_only,
             rare=a.rare_bins,
-            replay=measured if self.fitted else None,
+            replay=measured if self.fitted and replay is not None else None,
             reweight=a.fitted_score_weights,
             liability=self.liability,
         )
@@ -175,7 +178,8 @@ class Pilot:
         qc["sampling_model"] = "fitted_genomic" if self.fitted else "sibship_working"
         qc["estimates_sampling_model"] = "sibship_working"
         qc["requested_probes"] = a.probes
-        qc["marker_scans"] = 2 if self.fitted else 1
+        if self.fit.matrices is None:
+            qc["marker_scans"] = 2 if self.fitted else 1
         qc["max_numerical_over_sampling"] = max(
             (v["numerical_over_sampling"] or 0.0) for v in qc["working_rows"]
         )
@@ -204,3 +208,56 @@ class Pilot:
             measured=qc["n"],
             max_numerical_over_sampling=qc["max_numerical_over_sampling"],
         )
+
+
+def fit_matrices(args):
+    """Run the regular phenotype and inference pipeline on a snp-grm bundle."""
+    out = Path(args.out)
+    if out.exists():
+        raise FileExistsError(out)
+    pilot = Pilot(args)
+    root = args.matrices
+    source, ids, family, blocks, bins = load_bundle(root)
+    exclusions = validated_exclusions(root, source, ids, family, blocks, args.pedigree)
+    if source.get("children", len(ids)) != len(ids):
+        raise ValueError("Matrix roster does not match the manifest")
+    roster = SimpleNamespace(
+        ids=ids, family=family, block=blocks, exclusions=exclusions,
+        dependency_block_conflicts=source.get("dependency_block_conflicts", 0),
+    )
+    counts = {item["name"]: int(item["markers"]) for item in source["bins"]}
+    pilot.start(roster, [name for name, _, _ in bins])
+    pilot.fit.use_matrices(bins, counts, pilot.keep)
+    # Carry forward build settings and marker counts, not paths to individual
+    # data or diagnostics that would falsely imply a new marker scan.
+    fields = ("samples", "families_by_typed_parents", "marker_weight_source",
+              "min_maf", "min_call_rate", "duo_het_below", "callable_mask_applied",
+              "parental_origin", "copy_reference", "qc")
+    manifest = {key: source[key] for key in fields if key in source}
+    manifest.update(
+        format="snipar-randomized-fit-v1", input_mode="matrices", children=len(ids),
+        variants_read=0, source_variants_read=source.get("variants_read"),
+        bins=[{key: value for key, value in item.items() if key not in ("K", "Q", "updates")}
+              for item in source["bins"]],
+    )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        stage = Path(tmp) / "result"
+        stage.mkdir()
+        manifest["result"] = pilot.save(stage)
+        (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        stage.rename(out)
+    return manifest
+
+
+def print_result(manifest, out):
+    result = manifest["result"]
+    maximum = result["max_numerical_over_sampling"]
+    print(f"Randomized fit for {result['measured']} offspring. "
+          f"Largest numerical SE is {maximum:.3g} working SEs.")
+    if result["sampling_se_file"] != result["file"]:
+        print("Estimates and fitted genomic SEs:", Path(out) / result["sampling_se_file"])
+    print("Estimates, working SEs and numerical SEs:", Path(out) / result["file"])
+    if maximum > .1:
+        print("Integration noise exceeds 0.1 working SE for at least one estimate. "
+              "Increase --probes and compare an independent seed, or use the exact fit.")

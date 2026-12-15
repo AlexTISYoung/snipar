@@ -22,7 +22,7 @@ one fixed equation and accounts for their sampling covariance.
    :alt: Joint array or WGS marker and residual IBD variance decomposition architecture
    :width: 100%
 
-   **Joint marker and residual IBD decomposition.** Typed array or MAF×LD-binned WGS scores combine with the phenotype-specific ``joint12-native`` IBD operator through the cross-kernel response matrix :math:`D_{jk} = \operatorname{tr}(\tilde{A}_j K_k)`, using either exact tiled slabs (``snp-fit``) or matrix-free streaming (``snp-rhe``).
+   **Joint marker and residual IBD decomposition.** Typed array or MAF×LD-binned WGS scores combine with the phenotype-specific ``joint12-native`` IBD operator through the cross-kernel response matrix :math:`D_{jk} = \operatorname{tr}(\tilde{A}_j K_k)`, using either exact tiled slabs (``snp-fit``) or randomized products from genotypes or stored matrices (``snp-rhe``).
 
 Follow the :doc:`worked array and IBD example <rdr_joint_tutorial>` to
 run both estimators and check the sampling error of their sum and difference.
@@ -442,7 +442,8 @@ fractions is :math:`2\operatorname{tr}(B_1 V B_2 V)` under the Gaussian
 model. The common denominator is part of both matrices. The trace is exact
 through 128 measured offspring and up to 1,024 when the requested probe
 count is at least the number of participants. Larger rosters use shared random sign
-vectors. ``--component-se-probes`` defaults to 256 and
+vectors. ``--component-se-probes`` defaults to 256 for ``snp-fit`` and 128 for
+``snp-rhe``. The option
 ``--component-se-seed`` controls the seed. Compare ``trace_mcse`` with
 ``fitted_se``. Increasing the probe count reduces trace noise without
 adding data.
@@ -500,9 +501,11 @@ Memory and run time
   ``--tile-mib 0`` with the score covariance model selects the earlier
   disk-backed calculation where compatible. Set ``--work-dir`` to an
   existing directory with sufficient space for that mode.
-* A single trait can also be analyzed with :doc:`rdr_randomized`.
-  This avoids the two marker matrices per bin. Check numerical uncertainty
-  separately from sampling uncertainty.
+* For a randomized fit, pass the same directory to ``snp-rhe --matrices``.
+  Both the point estimate and fitted SE use the saved K and Q matrices.
+  See :ref:`rdr_randomized_matrices` for repeated fits and :doc:`rdr_randomized`
+  for the genotype streaming option that avoids storing either matrix.
+  Check numerical uncertainty separately from sampling uncertainty.
 
 Converged sibling REML and between-family HE scores
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

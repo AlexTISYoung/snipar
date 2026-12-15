@@ -143,15 +143,28 @@ snipar-rdr snp-rhe --vcf chip.vcf --pedigree pedigree.tsv \
   --phenotypes phenotypes.tsv --pheno y --covariates age \
   --also-snp-only --out rhe_fit
 
+# 5. Repeat the randomized fit using the matrices from step 3
+snipar-rdr snp-rhe --matrices array_matrices --common-bins common \
+  --design design.sqlite --grm diploid.npz \
+  --phenotypes phenotypes.tsv --pheno y --covariates age \
+  --also-snp-only --out rhe_saved
+
 python - <<'PY'
 import csv
+from math import isclose
 from pathlib import Path
 
 with Path("joint_fit.fitted_components.tsv").open() as fh:
     exact = {r["parameter"]: r for r in csv.DictReader(fh, delimiter="\t")}
 with (Path("rhe_fit") / "fitted_components.tsv").open() as fh:
     rhe = {r["parameter"]: r for r in csv.DictReader(fh, delimiter="\t")}
-print("Parameter        Exact snp-fit (SE)     Matrix-free snp-rhe (SE)")
+with (Path("rhe_saved") / "fitted_components.tsv").open() as fh:
+    saved = {r["parameter"]: r for r in csv.DictReader(fh, delimiter="\t")}
+for key, row in rhe.items():
+    for field in ("h2", "fitted_se"):
+        if not isclose(float(row[field]), float(saved[key][field]), rel_tol=2e-5, abs_tol=2e-6):
+            raise ValueError(f"Stored and streamed fits differ for {key} {field}")
+print("Parameter        Exact snp-fit (SE)     Streamed snp-rhe (SE)")
 for key in ("snp_only", "common_snp", "residual_ibd", "total"):
     e, r = exact[key], rhe[key]
     print(f"{key:14s}   {float(e['h2']):7.3f} ({float(e['fitted_se']):.3f})      "

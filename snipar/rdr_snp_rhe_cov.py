@@ -1,4 +1,4 @@
-"""Two-pass fitted sampling covariance without marker relationship matrices.
+"""Two-pass fitted sampling covariance from markers or saved relationship matrices.
 
 A separate set of random columns fits projected phenotype covariance
 coefficients. Independent columns evaluate tr(B_i V B_j V), where B_i
@@ -130,7 +130,7 @@ class FittedTraces:
         self.theta = phenotype_nnls(raw, np.asarray(rhs), f.vp, f.scales)
 
     def inference(self, h, qc, common, rare, replay, reweight=False):
-        """replay must call consume(name, X, Z, major) on identical features."""
+        """Use the fitted kernels again, by marker replay or saved K/Q."""
         if self.raw is None:
             raise RuntimeError("Complete the randomized point fit before inference")
         self.replay = replay
@@ -151,12 +151,15 @@ class FittedTraces:
             )
         finally:
             self.replay = None
+        stored = self.fit.matrices is not None
         out.update(
-            scans=2,
+            scans=0 if stored else 2,
             covariance_fit_probes=0 if self.exact else self.fit.probes,
             basis_check=self.exact,
-            feature_replay_verified=True,
+            feature_replay_verified=not stored,
         )
+        if stored:
+            out["matrix_passes"] = 2
         return out
 
     def __call__(self, theta, active, probe_weights):
@@ -225,9 +228,18 @@ class FittedTraces:
             q = _multiply(m, qrhs, np.zeros(m.shape[1]))
             add_a("between:" + name, (f.prec @ q) / f.count[name])
 
-        self.replay(consume)
-        if checked != self.checksum or counts != f.count:
-            raise ValueError("Marker features changed between scans. Use identical inputs and marker order")
+        if f.matrices is None:
+            self.replay(consume)
+            if checked != self.checksum or counts != f.count:
+                raise ValueError("Marker features changed between scans. Use identical inputs and marker order")
+        else:
+            # The fitted covariance determines new right sides. The same
+            # read-only kernels supply these actions with the mask above.
+            for name, (kin, segregation) in f.matrices.bins.items():
+                factor = kernel["snp:" + name]
+                if factor:
+                    vbr += factor * f.matrices.apply(kin, br)
+                add_a("between:" + name, f.prec @ f.matrices.apply(segregation, qrhs))
         for j in range(len(weights)):
             bvr[j] = self.project(bvr[j])
         return 2 * np.einsum(
