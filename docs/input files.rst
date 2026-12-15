@@ -253,7 +253,7 @@ line arguments of the :ref:`pgs.py <pgs.py>` script:
     '--SNP'
         the column name for the column containing the SNP IDs
     '--beta_col'
-        the column name for the column with the SNP weights
+        one weight column, or several columns for robust family scoring
     '--A1' 
         the column name for the column with the effect allele
     '--A2'
@@ -263,8 +263,17 @@ The tutorial's ``direct_weights.txt`` uses LDpred column names. To read that
 file, specify ``--SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2``.
 Whitespace is the default separator; use ``--sep`` for another delimiter.
 
-For :ref:`PC projections <pgs_pc_scores>`, put the per-allele coefficient
-in ``b`` and include the optional ``A1_FREQ`` column with the frequency
+For :ref:`multiple robust scores <pgs_multiple>`, select several weight
+columns in one file or repeat ``--weights`` with one weight column per
+file. In a table with several columns all coefficients in a row refer to
+the same ``A1``. Use zero for a variant that contributes only to other
+scores. In separate files use the same column names and distinct filenames.
+The :ref:`score names <pgs_file>` must be distinct ignoring case. Use letters,
+digits, underscores, hyphens and dots, with no leading dot.
+
+For :ref:`PC projections <pgs_pc_scores>`, use per-allele coefficients.
+For example, a table headed ``SNP A1 A2 A1_FREQ PC1 PC2`` takes
+``--beta_col PC1 PC2``. The optional ``A1_FREQ`` column gives the frequency
 of ``A1`` in the training sample. When supplied, frequencies must lie
 strictly between 0 and 1 for all nonzero weights. Robust scoring uses them
 for the shared scores and loading coverage. A minor allele frequency is

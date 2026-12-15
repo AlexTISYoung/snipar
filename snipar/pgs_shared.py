@@ -39,8 +39,6 @@ def _accumulate(data, columns, child, parents, order, offsets, target, paternal,
         father, mother = parents[order[start]]
         for j in range(len(columns)):
             col = columns[j]
-            if not np.isfinite(center[j]):
-                continue
             f, m = _dose(data, father, col), _dose(data, mother, col)
             if (father >= 0 and f < 0) or (mother >= 0 and m < 0):
                 continue
@@ -52,24 +50,29 @@ def _accumulate(data, columns, child, parents, order, offsets, target, paternal,
                     break
             if not usable:
                 continue
-            w, c = effect[j], center[j]
             for k in range(start, end):
                 i = order[k]
                 r = target[i]
                 if r >= len(sums):  # unselected sibling used for the common mask
                     continue
                 x = _dose(data, child[i], col)
-                sums[r, 0] += w * (x - c)
-                if father >= 0:
-                    sums[r, 1] += w * (f - c)
-                if mother >= 0:
-                    sums[r, 2] += w * (m - c)
-                if phased:
-                    a = paternal[i, j]
-                    sums[r, 3] += w * (a - c / 2)
-                    sums[r, 4] += w * (x - a - c / 2)
-                sums[r, 5] += 1
-                sums[r, 6] += mass[j]
+                # All axes use the same genotype and origin checks. A zero
+                # denotes a marker not requested (or unmatched) on this axis.
+                for axis in range(effect.shape[1]):
+                    w, c = effect[j, axis], center[j, axis]
+                    if w == 0 or not np.isfinite(c):
+                        continue
+                    sums[r, 0, axis] += w * (x - c)
+                    if father >= 0:
+                        sums[r, 1, axis] += w * (f - c)
+                    if mother >= 0:
+                        sums[r, 2, axis] += w * (m - c)
+                    if phased:
+                        a = paternal[i, j]
+                        sums[r, 3, axis] += w * (a - c / 2)
+                        sums[r, 4, axis] += w * (x - a - c / 2)
+                    sums[r, 5, axis] += 1
+                    sums[r, 6, axis] += mass[j, axis]
 
 
 def family_rows(children, parents, groups, sib_rows, sib_groups):
@@ -99,7 +102,9 @@ class SharedBlock:
         self.offsets = np.r_[0, np.flatnonzero(np.diff(ordered)) + 1, len(ordered)]
 
     def add(self, data, columns, children, parents, paternal, effect, means, index):
-        center = means if self.centers is None else self.centers[index]
+        # Each weight file may supply its own independent reference.
+        center = self.centers[index]
+        center = np.where(np.isnan(center), means[:, None], center)
         if data.ndim == 2:
             data = data[:, :, None]
         _accumulate(data, columns, children, parents, self.order, self.offsets, self.target,
@@ -138,9 +143,8 @@ class SharedScores:
         return fields
 
 
-def matched_weights(weights, ids, effects, seen):
+def matched_weights(weights, index, sign, seen):
     """Use every requested nonzero weight in both coverage denominators."""
-    index = np.fromiter((weights.snp_dict[s] for s in ids), np.intp, count=len(ids))
     if seen is not None:
         if seen[index].any():
             raise ValueError('Weighted SNP IDs must be unique across chromosomes')
@@ -152,8 +156,8 @@ def matched_weights(weights, ids, effects, seen):
         if not np.all(np.isfinite(freq) & (freq > 0) & (freq < 1)):
             raise ValueError('A1_FREQ must be strictly between 0 and 1 for all nonzero weights')
         mass *= 2 * freq * (1 - freq)
-        # effects have already been signed to count the genotype file's first allele.
-        center = 2 * np.where(effects == weights.weights[index], freq[index], 1 - freq[index])
+        # Reference frequencies are supplied for the weight file's A1.
+        center = 2 * np.where(sign > 0, freq[index], 1 - freq[index])
     total = mass.sum()
     if not np.isfinite(total) or total <= 0:
         raise ValueError('PGS weights need positive finite total squared mass')

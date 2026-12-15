@@ -14,9 +14,9 @@ For a binary phenotype coded 0/1, use the :doc:`pgs_binary` workflow with
 ``pgs.R``. It reuses scores computed by ``pgs.py`` and fits logistic mixed
 models with a family random intercept.
 
-To score principal components (PCs) for GRDR, use
-:ref:`ordinary robust scores <pgs_pc_scores>` with one set of SNP weights
-per PC. For local ancestry tracts, use
+To :ref:`project several principal components (PCs) for GRDR <pgs_pc_scores>`,
+supply all their SNP weights in one robust scoring command.
+For local ancestry tracts, use
 :doc:`pgs.py --transmission score <wfadmix>` with phased genotypes and
 haplotype-specific ancestry calls.
 
@@ -84,6 +84,41 @@ grandparental scores. The score file contains only the selected probands.
 Without ``--keep``, the genotype workflow writes scores for all eligible
 probands. ``--phenofile`` then selects the regression sample. With an
 existing ``--pgs`` file, ``--keep`` restricts the regression sample.
+
+.. _pgs_multiple:
+
+Compute several scores together
+-------------------------------
+
+With robust family scoring, you can compute several polygenic scores or
+PCs in the same run. SNIPar reuses each genotype block across the scores.
+When parental origin needs to be inferred, it runs duoHMM once per
+chromosome. Markers without weights can still inform parental origin.
+
+If one :ref:`weights file <weights>` contains several columns of per-allele
+weights, name the columns after ``--beta_col``. For example, a file with
+header ``SNP A1 A2 height BMI`` can supply two polygenic scores.
+
+.. code-block:: sh
+
+   pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
+       --weights weights.txt --beta_col height BMI
+
+Alternatively, repeat ``--weights`` for separate files. Each file should
+use the same column names. The weight column defaults to ``b``.
+
+.. code-block:: sh
+
+   pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
+       --weights height.weights.txt --weights BMI.weights.txt
+
+Both examples write ``study.height.pgs.txt`` and ``study.BMI.pgs.txt``.
+Each score has its own set of nonzero weights and its own marker coverage.
+With one score, the output remains ``study.pgs.txt``.
+
+Add ``--phenofile`` to fit a separate robust regression for each score.
+For joint PC adjustment, omit the phenotype here and give all score
+files to :ref:`snipar-rdr joint12 <rdr_pc_scores>`.
 
 PGS input and score columns
 ---------------------------
@@ -236,18 +271,21 @@ Project PCs for GRDR
 A projected PC is a weighted allele count. Fit the PCs in an independent
 sample, then use the same weights, allele coding and reference frequencies
 for all parents and offspring. A phenotype is unnecessary at this step.
-Run once per axis with an ordinary :ref:`weights file <weights>`.
+For example, prepare a table of per-allele weights with columns
+``SNP A1 A2 A1_FREQ PC1 PC2``, then score both PCs together.
 
-.. code-block:: bash
+.. code-block:: sh
 
-   for pc in PC1 PC2
-   do
-       pgs.py "$pc" --robust --weights "$pc.weights.txt" \
-           --pedigree pedigree.txt --vcf phased.vcf.gz --map 'map_@.txt'
-   done
+   pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 \
+       --pedigree pedigree.txt --vcf phased.vcf.gz --map 'map_@.txt'
 
    snipar-rdr joint12 --design design.sqlite --phenofile traits.txt \
-       --pheno height --pc-scores PC1.pgs.txt PC2.pgs.txt --out height
+       --pheno height --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt \
+       --out height
+
+If you already have :ref:`separate weight files <pgs_multiple>`, replace
+``--weights loadings.txt --beta_col PC1 PC2`` with
+``--weights PC1.weights.txt --weights PC2.weights.txt``.
 
 This example assumes a :ref:`prepared IBD design <rdr_design_fit>`.
 Use phased genotypes for singleton duos. The PGS map files use
@@ -269,9 +307,9 @@ the right singular vector coefficient for a marker standardized by
 Include the same normalization as in the original projection, for example
 an additional factor :math:`1/\sqrt{M}` if the training matrix used that
 scale for :math:`M` markers. If the training software already supplied
-per-allele coefficients, use them directly. Supply ``SNP b A1 A2 A1_FREQ``
-with ``A1_FREQ`` equal to :math:`p_j`. Keep the full set of weighted markers
-in the file so missing variants count against coverage.
+per-allele coefficients, use them directly. Include the optional
+``A1_FREQ`` column with :math:`p_j` for reference centering. Keep the full
+set of weighted markers so missing variants count against coverage.
 
 **Check which markers contributed.** Consider a mother and one offspring.
 If a marker contributes to the mother's score but its transmission is
@@ -280,7 +318,8 @@ can produce a spurious difference. The ``shared_`` columns in the
 :ref:`robust score file <pgs_file>` use a common set of markers within
 the family. They exclude sites with missing required genotypes or
 unresolved transmissions. GRDR checks both the fraction of markers
-and their share of the total squared loading on every PC.
+and their share of the total squared loading on every PC. For example,
+a site weighted only on PC2 counts towards coverage only on PC2.
 See :ref:`using PC scores in GRDR <rdr_pc_scores>` for thresholds and
 the treatment of older files.
 

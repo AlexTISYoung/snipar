@@ -19,10 +19,7 @@ do
     --out "$out/$mode/estimates.json"
 done
 "$py" "$base/run.py" validate --example "$out/example" --calls "$calls" --out "$out/phase.json"
-for pc in PC1 PC3
-do
-  "${pgs[@]}" "$out/$pc" --robust "${rel[@]}" --vcf "$p/phased.vcf" \
-    --vcf-pass-only --no-quality-filter --map "$base/examples/pc/map_@.txt" \
-    --weights "$base/examples/pc/$pc.weights.txt"
-done
-printf 'Ancestry results in %s/{truth,flare} and scores in %s/{PC1,PC3}.pgs.txt\n' "$out" "$out"
+"${pgs[@]}" "$out/axes" --robust "${rel[@]}" --vcf "$p/phased.vcf" \
+  --vcf-pass-only --no-quality-filter --map "$base/examples/pc/map_@.txt" \
+  --weights "$base/examples/pc/PC1.weights.txt" --weights "$base/examples/pc/PC3.weights.txt"
+printf 'Ancestry results in %s/{truth,flare} and scores in %s/axes.{PC1,PC3}.pgs.txt\n' "$out" "$out"

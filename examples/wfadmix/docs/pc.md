@@ -1,6 +1,6 @@
 # Project PCs with robust family scores
 
-A projected PC is a weighted sum of allele counts. Score each PC once with `pgs.py --robust`. Pass the resulting files together to GRDR so it can estimate the within-family effects of all selected PCs on the same offspring. You can reuse the scores across quantitative traits.
+A projected PC is a weighted sum of allele counts. With `pgs.py --robust`, score all selected PCs together. SNIPar shares genotype reads across the PCs and infers parental origin once per chromosome. Pass the resulting files together to GRDR so it can estimate the within-family effects of all selected PCs on the same offspring. You can reuse the scores across quantitative traits.
 
 ## Score two PCs
 
@@ -8,24 +8,31 @@ Run from `examples/wfadmix` after installing SNIPar. Use a fresh output director
 
 ```sh
 python run.py workbench demo --out toy
-for pc in PC1 PC3
-do
-    pgs.py "toy/$pc" --robust --weights "examples/pc/$pc.weights.txt" \
-        --pedigree toy/pedigree.txt --vcf toy/prepared/phased.vcf \
-        --vcf-pass-only --no-quality-filter --map 'examples/pc/map_@.txt'
-done
+pgs.py toy/axes --robust --pedigree toy/pedigree.txt \
+    --vcf toy/prepared/phased.vcf --vcf-pass-only --no-quality-filter \
+    --map 'examples/pc/map_@.txt' \
+    --weights examples/pc/PC1.weights.txt --weights examples/pc/PC3.weights.txt
 ```
+
+The outputs are `toy/axes.PC1.pgs.txt` and `toy/axes.PC3.pgs.txt`. Each file records coverage for its own nonzero weights. A marker with no weight on PC1 can contribute to PC3 and inform which parental copy was transmitted.
 
 The toy VCF has already passed quality filters. Apply your study filters to real data. The map has columns `pposition` (bp) and `gposition` (cM). For the [KING alternative](native.md), replace the pedigree argument with `--king toy/king.kin0 --agesex toy/agesex.txt`. Use phased genotypes to measure an observed parent's transmission in a singleton duo.
 
 ## Fit GRDR
 
-For a study with a [prepared IBD design](../../../docs/rdr.rst), score the same families and supply the full files, one per PC. The toy example above ends at the scoring step. The following command assumes study files in the current directory and a phenotype that retains the variation along these axes.
+The toy example ends at the scoring step. For a study with a [prepared IBD design](../../../docs/rdr.rst), use the study pedigree, genotypes and a quantitative phenotype that retains variation along the selected axes. If the weights are in one table with columns `SNP A1 A2 A1_FREQ PC1 PC3`, select both columns together.
+
+```sh
+pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
+    --weights loadings.txt --beta_col PC1 PC3
+```
+
+Pass the complete score files to GRDR to estimate the slopes jointly. Adding `--phenofile` to `pgs.py` fits a separate model for each score.
 
 ```sh
 snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
     --trait height --covariates age sex \
-    --pc-scores PC1.pgs.txt PC3.pgs.txt --out height.pc
+    --pc-scores study.PC1.pgs.txt study.PC3.pgs.txt --out height.pc
 ```
 
 Distinct filenames name the axes. GRDR matches by child IID and checks the family records. For each PC, GRDR uses the child's score minus the midparent score for a trio. In a duo, it uses the observed parent's transmitted score minus half that parent's diploid score. For siblings without measured parental transmissions, it subtracts the mean score of the measured siblings, including the focal child. No separate phenotype fit or manual centering is needed.
@@ -36,7 +43,7 @@ PCs are signed. Keep each selected axis. For local ancestry instead, use `pgs.py
 
 The [example weights](../examples/pc/PC1.weights.txt) have columns `SNP b A1 A2 A1_FREQ`. Match the SNP IDs, genome build, alleles and strand to the genotypes. Use the frequency p of the counted allele A1 in the independent training sample, with 0 < p < 1. The optional `A1_FREQ` column is recommended.
 
-If the PCA program gives per-allele coefficients, use those as b. For right singular vector entries v from standardized genotypes, divide each entry by the marker SD and keep the training normalization. The [example script](../scripts/pc_example.py) uses 60 independent reference individuals and a factor of 1/√M for M = 200 markers. For each marker, g counts A1 copies and h indicates transmission of A1.
+If the PCA program gives per-allele coefficients, use those as b or put the coefficients in separate columns named for the axes. In a single table, both coefficients on a row refer to the same A1. For right singular vector entries v from standardized genotypes, divide each entry by the marker SD and keep the training normalization. The [example script](../scripts/pc_example.py) uses 60 independent reference individuals and a factor of 1/√M for M = 200 markers. For each marker, g counts A1 copies and h indicates transmission of A1.
 
 ```text
 b = v / sqrt(M × 2p(1 − p))

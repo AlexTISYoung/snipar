@@ -104,7 +104,7 @@ def test_robust_pgs_matches_independent_transmissions_on_both_axes(tmp_path):
     compare(tmp_path)
     result = json.loads((tmp_path / "comparison.json").read_text())
     for pc in ("PC1", "PC3"):
-        assert (tmp_path / f"{pc}.pgs.txt").stat().st_size > 0
+        assert (tmp_path / f"axes.{pc}.pgs.txt").stat().st_size > 0
         for group, n in [("child", 88), ("parent", 60), ("transmitted", 60)]:
             assert result[pc][group]["n"] == n
             assert result[pc][group]["max_abs"] < 1e-10
@@ -131,7 +131,7 @@ def test_native_pgs_common_family_mask_matches_direct_projection_with_missing_ca
             print(*fields, sep="\t", file=target)
 
     result = compare(tmp_path, vcf=vcf)
-    paths = [tmp_path / f"{pc}.pgs.txt" for pc in ("PC1", "PC3")]
+    paths = [tmp_path / f"axes.{pc}.pgs.txt" for pc in ("PC1", "PC3")]
     for pc, path in zip(("PC1", "PC3"), paths):
         for group in ("child", "parent", "transmitted"):
             assert result[pc][group]["max_abs"] < 1e-10
@@ -150,8 +150,8 @@ def test_native_pgs_common_family_mask_matches_direct_projection_with_missing_ca
     # Read both axes in one call, in GRDR order, with a strict coverage check.
     ids, families = zip(*[(r["IID"], r["FID"]) for r in scored[::-1]])
     scores = read_scores(paths, ids, families, pcs=True)
-    assert scores["axes"] == ["PC1", "PC3"]
-    for j, pc in enumerate(scores["axes"]):
+    assert scores["axes"] == ["axes.PC1", "axes.PC3"]
+    for j, pc in enumerate(("PC1", "PC3")):
         expected = {r["child"]: float(r[f"x_{pc}"]) for r in table(tmp_path / "reference" / pc / "scores.tsv")}
         np.testing.assert_allclose(scores["x"][:, j], [expected[i] for i in ids], atol=1e-10)
     with pytest.raises(ValueError, match="coverage"):

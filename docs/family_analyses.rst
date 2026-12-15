@@ -44,7 +44,7 @@ observed-only analyses can start directly from the unpacked genotypes.
    families. See :doc:`pgs` for model choices and score scaling.
 
 :ref:`Project PCs with robust PGS weights <pgs_pc_scores>`
-   Score each PC in offspring and parents, then pass all axes to GRDR.
+   Score multiple PCs together in offspring and parents, then pass the files to GRDR.
 
 :doc:`Estimate effects of inherited ancestry <wfadmix>`
    Use haplotype-specific ancestry calls to measure transmissions in

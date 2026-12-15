@@ -803,26 +803,26 @@ LAI=flare PILOT_MAX_PEOPLE=1000 PILOT_SEED=20261203 BATCH_PEOPLE=64 \
 
     def pc_checks(self):
         self.start("Diagnostics   /   Fixed PC loadings", "Project PCs with robust family scores",
-                   "A projected PC is a weighted sum of allele counts. Score each axis once, then give GRDR the files together to estimate their within-family effects.")
+                   "Score several PCs together. SNIPar shares genotype reads across PCs and infers parental origin once per chromosome. GRDR then estimates the within-family effects jointly.")
         self.h("Use the synthetic families from page 3")
-        self.code(r"""for pc in PC1 PC3
-do
-  pgs.py "toy/$pc" --robust --weights "examples/pc/$pc.weights.txt" \
-    --pedigree toy/pedigree.txt --vcf toy/prepared/phased.vcf \
-    --vcf-pass-only --no-quality-filter --map 'examples/pc/map_@.txt'
-done""")
-        self.para("Use SNP, b, A1 and A2, preferably with A1_FREQ from an independent training sample. For standardized loadings, divide by the marker SD and retain the training scale (docs/pc.md). The toy VCF is already filtered. Apply study filters to real data.")
+        self.code(r"""pgs.py toy/axes --robust --pedigree toy/pedigree.txt \
+  --vcf toy/prepared/phased.vcf --vcf-pass-only --no-quality-filter \
+  --map 'examples/pc/map_@.txt' \
+  --weights examples/pc/PC1.weights.txt --weights examples/pc/PC3.weights.txt""")
+        self.para("The example writes toy/axes.PC1.pgs.txt and toy/axes.PC3.pgs.txt. Each file uses the nonzero weights for its own PC. Supply per-allele weights and preferably A1_FREQ from the independent training sample (docs/pc.md). The toy VCF is already filtered.")
         self.h("Check which markers contribute to each family")
         self.para("If a mother has a missing genotype, scoring her transmitted copy at that site can create a spurious difference from half her score. The shared_ columns omit the site for the whole family. GRDR checks both the fraction of markers retained and their share of squared loading mass for every measured child and PC.")
         self.table(["Axis", "Fewest markers", "Minimum mass", "Largest score error"],[
             ["PC1","199 of 200","99.45%","4.44 × 10⁻¹⁶"],
             ["PC3","199 of 200","98.86%","1.11 × 10⁻¹⁶"]],[69,133,128,179],align=(1,2,3),row=22)
         self.para("We masked one call each in a sibling, a trio mother and a duo child. Seven of 88 children lost one marker. We checked child, parent and transmitted scores against known transmissions on the same markers. Both PCs passed the default 98% threshold and failed at 100%.")
-        self.h("Fit a quantitative trait in a study with a prepared IBD design")
-        self.code(r"""snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+        self.h("Use one loadings table and a prepared IBD design in a study")
+        self.code(r"""pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
+  --weights loadings.txt --beta_col PC1 PC3
+snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
   --trait height --covariates age sex \
-  --pc-scores PC1.pgs.txt PC3.pgs.txt --out height.pc""")
-        self.note("Check the analysis sample", "Use a phenotype that retains variation along the selected PCs. GRDR matches by child ID and reports coverage in ancestry.pc_coverage. For older files without coverage, rescore from the genotypes.")
+  --pc-scores study.PC1.pgs.txt study.PC3.pgs.txt --out height.pc""")
+        self.note("Check the analysis sample", "Use a quantitative phenotype that retains variation along the PCs. GRDR matches by child ID and reports coverage in ancestry.pc_coverage.")
         self.end()
 
     def report(self):

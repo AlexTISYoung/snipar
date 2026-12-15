@@ -17,9 +17,11 @@ Choose the input for your analysis
   haplotype order. Run ``pgs.py --transmission score`` and check
   ``diagnostics.json``. Pass the resulting ``scores.tsv`` to
   ``snipar-rdr joint12 --ancestry-proportions``.
-* **Projected PCs.** Score each axis using ``pgs.py --robust --weights``
-  with the allele weights from an independent sample. Pass all the
-  files directly to ``snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt``.
+* **Projected PCs.** Score all selected axes together with allele
+  weights from an independent sample. Use ``--beta_col PC1 PC2`` for
+  one weights table or :ref:`repeat --weights <pgs_multiple>` for separate
+  files. Pass the outputs of ``pgs.py study --robust`` to
+  ``snipar-rdr joint12 --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt``.
   See the :download:`worked PC example <../examples/wfadmix/docs/pc.md>`.
 * **Existing individual scores.** GRDR also accepts a single table of
   global ancestry fractions or projected PCs by IID. Sibling differences

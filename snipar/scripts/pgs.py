@@ -12,8 +12,12 @@ the direct/population coefficient ratio with its standard error.
 
     ``pgs.py direct --pgs direct.pgs.txt --phenofile phenotype.txt``
 
-    ``pgs.py --transmission --help`` lists the separate options for local ancestry
-    and projected PC scores. These analyses use observed family transmissions.
+    ``pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 --pedigree ped.txt --vcf phased.vcf.gz``
+
+    With several weight columns or repeated ``--weights``, each score gets its own
+    prefix, for example ``study.PC1`` and ``study.PC2``. The scores share genotype
+    reads and parent-of-origin inference. A supplied phenotype is fitted separately
+    for each score. Use ``pgs.py --transmission --help`` for local ancestry.
 
 Args:
 @parser@
@@ -45,6 +49,7 @@ Results:
         and the cross-design covariance of the direct-effect estimates.
 """
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -60,6 +65,22 @@ from numba import config as numba_config
 from snipar.resources import available_cpus
 from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options, family_vcf_samples,
                                  genotype_inputs, load_analysis_pedigree, read_id_list)
+
+
+class _WeightFiles(argparse.Action):
+    """Keep the single-file parser contract and collect repeated --weights options."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        paths = getattr(namespace, self.dest, None)
+        if paths is None:
+            paths = values
+        elif isinstance(paths, str):
+            paths = [paths, values]
+        else:
+            paths.append(values)
+        setattr(namespace, self.dest, paths)
+
+
 ######### Command line arguments #########
 parser = argparse.ArgumentParser(
     epilog="Use pgs.py --transmission --help to score local ancestry, "
@@ -79,9 +100,13 @@ add_analysis_pedigree_options(parser)
 parser.add_argument('--keep', type=Path, help='Keep proband IIDs listed one per line, without a header, '
                                              'for scoring and regression. Required relatives can contribute genotypes.')
 score_input = parser.add_mutually_exclusive_group(required=True)
-score_input.add_argument('--weights',type=str,help='Location of the PGS allele weights', default=None)
+score_input.add_argument('--weights', type=str, action=_WeightFiles, metavar='FILE',
+                         help='Allele weights. Repeat for robust scores in separate files. '
+                              'Each filename supplies the score name.')
 parser.add_argument('--SNP',type=str,help='Name of column in weights file with SNP IDs',default='SNP')
-parser.add_argument('--beta_col',type=str,help='Name of column with betas/weights for each SNP',default='b')
+parser.add_argument('--beta_col', type=str, nargs='+', metavar='COLUMN', default='b',
+                    help='Allele weight column. Provide several names to compute robust scores '
+                         'from one table with shared genotype reads and parental origin inference.')
 parser.add_argument('--A1',type=str,help='Name of column with allele beta/weights are given with respect to',default='A1')
 parser.add_argument('--A2',type=str,help='Name of column with alternative allele',default='A2')
 parser.add_argument('--sep',type=str,help='Column separator in weights file (default: whitespace).',default=None)
@@ -127,12 +152,42 @@ add_vcf_options(parser, bgen_quality=True)
 __doc__ = __doc__.replace("@parser@", get_parser_doc(parser))
 
 
+def _weight_label(filename):
+    """Derive a score's output name from its weights filename."""
+    name = Path(filename).name.removesuffix('.gz')
+    for suffix in ('.weights.txt', '.weights.tsv', '.weights', '.txt', '.tsv'):
+        if name.endswith(suffix):
+            return name[:-len(suffix)]
+    return name
+
+
 def _read_score_weights(args, *, robust=False):
-    print('Computing PGS from weights file')
-    weights = pgs.read_weights(args.weights, SNP=args.SNP, beta_col=args.beta_col,
-                               A1=args.A1, A2=args.A2, sep=args.sep, read_frequency=robust)
-    weights.remove_zeros()
-    return weights
+    """Return a single score for generation models, or robust scores keyed by output prefix."""
+    paths = args.weights if isinstance(args.weights, list) else [args.weights]
+    columns = [args.beta_col] if isinstance(args.beta_col, str) else args.beta_col
+    if len(paths) > 1 and len(columns) > 1:
+        raise ValueError('Use one --weights file with several --beta_col names or repeat --weights with one column')
+    if len(paths) > 1 or len(columns) > 1:
+        if not robust:
+            raise ValueError('Multiple scores require robust scoring with --weights')
+        labels = [_weight_label(path) for path in paths] if len(paths) > 1 else columns
+        if any(not re.fullmatch(r'[\w-][\w.-]*', label) for label in labels):
+            raise ValueError('Use score names with letters, digits, underscores, dots or hyphens and no leading dot')
+        if len({label.casefold() for label in labels}) != len(labels):
+            raise ValueError('Multiple scores require distinct weight filenames or column names')
+        prefixes = [f'{args.out}.{label}' for label in labels]
+    else:
+        prefixes = [args.out]
+
+    panel = []
+    for path in paths:
+        panel.extend(pgs.read_weight_columns(path, columns, SNP=args.SNP, A1=args.A1, A2=args.A2,
+                                             sep=args.sep, read_frequency=robust))
+    for prefix, weights in zip(prefixes, panel):
+        weights.remove_zeros()
+        if not len(weights.weights):
+            raise ValueError(f'No nonzero SNP weights for {prefix}')
+    return dict(zip(prefixes, panel)) if robust else panel[0]
 
 
 def _explicit_generation_model(args):
@@ -144,6 +199,8 @@ def main(args):
     explicit_robust = getattr(args, 'robust', False)
     generation_model = _explicit_generation_model(args)
     robust = explicit_robust or (args.weights is not None and args.imp is None and not generation_model)
+    if args.weights is None and isinstance(args.beta_col, list) and len(args.beta_col) > 1:
+        raise ValueError('Multiple weight columns require --weights')
     supplied_origin = getattr(args, 'parent_origin', None) or getattr(args, 'map', None)
     if supplied_origin and (not robust or args.weights is None):
         raise ValueError('Parent-of-origin options require robust scoring with --weights')
@@ -177,7 +234,7 @@ def main(args):
 
 
 def _compute_robust(args, weights, pedigree, ids, threads):
-    from snipar.pgs_family_scores import add_robust_scores, all_bgen_phased, compute_robust_scores
+    from snipar.pgs_family_scores import add_robust_scores, all_bgen_phased, compute_robust_panel
 
     if (args.bed is None) == (args.bgen is None):
         raise ValueError('Provide one observed genotype input to compute robust PGS')
@@ -197,21 +254,25 @@ def _compute_robust(args, weights, pedigree, ids, threads):
     # observed input alone, use transmission designs only with phase or labels.
     phased = args.imp is not None or parent_origin is not None or (kind == 'bgen' and all_bgen_phased(files))
     genetic_map = GeneticMap(getattr(args, 'map', None))
-    total = None
-    seen = np.zeros(len(weights.weights), dtype=bool)
+    panel = list(weights.values())
+    totals = [None] * len(panel)
+    seen = [np.zeros(len(axis.weights), dtype=bool) for axis in panel]
     for path, imputed_path, chromosome in zip(files, imputed, chromosomes):
         current_pedigree = pedigree if pedigree is not None else read.build_ped_from_par_gts(imputed_path)[0]
-        scores = compute_robust_scores(
-            weights, current_pedigree, **{kind + 'file': path}, ids=ids,
+        scores = compute_robust_panel(
+            panel, current_pedigree, **{kind + 'file': path}, ids=ids,
             parent_origin=parent_origin,
             parent_origin_map=genetic_map,
             chromosome=chromosome, batch_size=args.batch_size, num_threads=threads, phased=phased, seen=seen,
         )
-        if scores is not None:
-            total = scores if total is None else add_robust_scores(total, scores)
-    if total is None:
-        raise ValueError('No weighted SNPs with matching alleles in the genotype inputs')
-    return total, phased
+        for axis, score in enumerate(scores):
+            if score is not None:
+                previous = totals[axis]
+                totals[axis] = score if previous is None else add_robust_scores(previous, score)
+    missing = [prefix for prefix, score in zip(weights, totals) if score is None]
+    if missing:
+        raise ValueError('No weighted SNPs with matching alleles in the genotype inputs for ' + ', '.join(missing))
+    return dict(zip(weights, totals)), phased
 
 
 def _main(args, weights, ped, *, ids=None, robust=False):
@@ -229,11 +290,17 @@ def _main(args, weights, ped, *, ids=None, robust=False):
     print('Number of threads: '+str(num_threads))
     if args.compute_controls and (args.imp is None or args.phenofile is not None):
         raise ValueError('Use --compute_controls with imputed genotypes and analyse the resulting PGS files separately')
+    phased = False
     if robust and args.weights is not None:
-        pg, phased = _compute_robust(args, weights, ped, ids, num_threads)
-        # GRDR fields always retain the supplied weight scale.
-        pg.write(args.out + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA',
-                 extra_fields=pg.shared.fields(pg.par_status, phased))
+        scores, phased = _compute_robust(args, weights, ped, ids, num_threads)
+        for prefix, pg in scores.items():
+            # GRDR fields always retain the supplied weight scale.
+            pg.write(prefix + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA',
+                     extra_fields=pg.shared.fields(pg.par_status, phased))
+        if args.phenofile is None:
+            return None
+        results = {prefix: _fit(args, pg, ids, robust, phased, prefix) for prefix, pg in scores.items()}
+        return results[args.out] if len(results) == 1 else results
     elif args.weights is not None:
         if args.bed is None and args.bgen is None:
             raise ValueError('Weights provided but no observed genotypes provided')
@@ -327,7 +394,10 @@ def _main(args, weights, ped, *, ids=None, robust=False):
             pg.filter_ids(pg.ids[np.isin(pg.ids, ids)])
     else:
         raise ValueError('Weights or PGS must be provided')
+    return _fit(args, pg, ids, robust, phased, args.out)
 
+
+def _fit(args, pg, ids, robust, phased, outprefix):
     if args.phenofile is not None:
         if not robust and not args.parsum and 'parental' in pg.sid and 'paternal' not in pg.sid:
             print('Using the parental sum because separate paternal and maternal scores are unavailable')
@@ -365,7 +435,7 @@ def _main(args, weights, ped, *, ids=None, robust=False):
             from snipar.pgs_robust import fit_robust_pgs
 
             return fit_robust_pgs(y, pg, ibdrel_path=args.grm, covariates=covariates,
-                                  sparse_thresh=args.sparse_thresh, outprefix=args.out, phased=phased)
+                                  sparse_thresh=args.sparse_thresh, outprefix=outprefix, phased=phased)
         ## Estimate models, then write one table for this complete invocation.
         model_estimates = {}
         ratio = None
@@ -377,18 +447,18 @@ def _main(args, weights, ped, *, ids=None, robust=False):
             population_fit, direct_fit, ratio = pgs.fit_pgs_model_pair(
                 y, pg, ibdrel_path=args.grm, covariates=covariates,
                 fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum,
-                outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
+                outprefix=outprefix, sparse_thresh=args.sparse_thresh, write_effects=False)
             alpha_1 = population_fit['alpha'], population_fit['cols']
             alpha_2 = direct_fit['alpha'], direct_fit['cols']
             model_estimates.update({1: alpha_1, 2: alpha_2})
         elif '1' in gen_models:
             print('Estimating population effect (1 generation model)')
-            alpha_1 = pgs.fit_pgs_model(y, pg, 1, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
+            alpha_1 = pgs.fit_pgs_model(y, pg, 1, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=outprefix, sparse_thresh=args.sparse_thresh, write_effects=False)
             model_estimates[1] = alpha_1
         if '2' in gen_models:
             if not paired_models:
                 print('Estimating direct effect and parental NTCs (2 generation model)')
-                alpha_2 = pgs.fit_pgs_model(y, pg, 2, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
+                alpha_2 = pgs.fit_pgs_model(y, pg, 2, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=outprefix, sparse_thresh=args.sparse_thresh, write_effects=False)
                 model_estimates[2] = alpha_2
             if args.h2f is not None:
                 print('Adjusting two-generation model results and heritability estimate for assortative mating')
@@ -401,10 +471,10 @@ def _main(args, weights, ped, *, ids=None, robust=False):
                 adjusted = adj_estimates, adj_ses
         if '3' in gen_models:
             print('Estimating direct effect and parental IGEs and grandparental coefficients (3 generation model)')
-            alpha_3 = pgs.fit_pgs_model(y, pg, 3, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=args.out, sparse_thresh=args.sparse_thresh, write_effects=False)
+            alpha_3 = pgs.fit_pgs_model(y, pg, 3, ibdrel_path=args.grm, covariates=covariates, fit_sib=args.fit_sib, parsum=args.parsum, gparsum=args.gparsum, outprefix=outprefix, sparse_thresh=args.sparse_thresh, write_effects=False)
             model_estimates[3] = alpha_3
         if model_estimates:
-            pgs.write_pgs_effects(args.out, model_estimates, ratio=ratio, adjusted=adjusted)
+            pgs.write_pgs_effects(outprefix, model_estimates, ratio=ratio, adjusted=adjusted)
     return None
 
 

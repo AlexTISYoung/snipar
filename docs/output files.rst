@@ -499,9 +499,18 @@ PGS file
 --------
 .. _pgs_file: 
 
-``pgs.py`` writes ``<out>.pgs.txt`` as a space-delimited table. The first
-four fields are ``FID IID FATHER_ID MOTHER_ID``. ``IID`` identifies the
-proband, and an ungenotyped parent's ID is written as ``NA``.
+``pgs.py`` writes ``<out>.pgs.txt`` for a single score.
+For :ref:`multiple robust scores <pgs_multiple>` it writes one
+``<out>.<name>.pgs.txt`` per score. With one weights table, ``<name>``
+is the selected weight column. With separate files, SNIPar uses the
+filename after removing the directory, an optional ``.gz`` suffix and
+one of ``.weights.txt``, ``.weights.tsv``, ``.weights``, ``.txt`` or
+``.tsv``. For example, ``PC1.weights.txt`` gives ``<out>.PC1.pgs.txt``.
+A phenotype fit uses the same prefix for each score's regression output.
+
+Each file is a space-delimited table. The first four fields are
+``FID IID FATHER_ID MOTHER_ID``. ``IID`` identifies the proband, and
+an ungenotyped parent's ID is written as ``NA``.
 
 * **Observed-only robust scores.** The diploid columns are ``proband``,
   ``sibship``, ``paternal`` and ``maternal``. ``sibship`` averages the genotyped

@@ -36,7 +36,7 @@ def main(argv=None):
     sim.add_argument("--out", type=Path, required=True)
 
     compare = commands.add_parser("compare-pgs", help="Check robust PC scores against known toy transmissions")
-    compare.add_argument("--out", type=Path, required=True, help="Directory for PC1.pgs.txt, PC3.pgs.txt and comparison.json")
+    compare.add_argument("--out", type=Path, required=True, help="Directory for axes.PC1.pgs.txt, axes.PC3.pgs.txt and comparison.json")
 
     mcps = commands.add_parser("mcps", help="Read published MCPS summaries and check power")
     mcps.add_argument("--workbook", type=Path,

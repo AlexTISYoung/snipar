@@ -454,8 +454,9 @@ pgs.py
 -------
 .. _pgs.py:
 
-Use ``pgs.py PREFIX --robust --weights FILE`` to
-:ref:`project a PC <pgs_pc_scores>`. For haplotype-specific ancestry
+Use ``pgs.py PREFIX --robust --weights FILE --beta_col PC1 PC2`` to
+:ref:`project several PCs together <pgs_pc_scores>`. For separate
+files, :ref:`repeat --weights <pgs_multiple>`. For haplotype-specific ancestry
 calls, use the :doc:`local ancestry commands <wfadmix>`.
 
 .. automodule:: snipar.scripts.pgs

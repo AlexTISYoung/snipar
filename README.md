@@ -29,9 +29,19 @@ The [release note](examples/wfadmix/docs/WFAdmix-release-note.pdf) and
 [illustrated guide](examples/wfadmix/docs/WFAdmix-guide.pdf) compare FLARE, Gnomix and RFMix on simulated families
 from public chromosome 22 haplotypes and include an All of Us v9 protocol.
 
-For projected PCs, use [ordinary robust PGS scoring](docs/pgs.rst#project-pcs-for-grdr)
-with per-axis SNP weights trained in an independent sample. Pass the resulting
-files together to `snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt`.
+For projected PCs, [score all axes together](docs/pgs.rst#project-pcs-for-grdr)
+using per-allele weights from an independent sample. SNIPar reuses the
+genotype blocks and parental origin assignments across PCs.
+
+```sh
+pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
+    --weights loadings.txt --beta_col PC1 PC2
+snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv --trait height \
+    --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt --out height.pc
+```
+
+For separate weight files, replace `--weights loadings.txt --beta_col PC1 PC2`
+with `--weights PC1.weights.txt --weights PC2.weights.txt`.
 See the [worked PC example](examples/wfadmix/docs/pc.md) for allele coding
 and marker coverage.
 

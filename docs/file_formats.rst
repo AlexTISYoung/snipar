@@ -144,8 +144,10 @@ freq``. ``direct_Beta`` and ``direct_SE`` supply the direct effect and
 standard error. HDF5 identifies fitted effects by ``estimate_cols``.
 Use :doc:`family_ld` for robust direct-effect summaries. :doc:`correlate`
 requires the effects and sampling covariances for its chosen model.
-``pgs.py`` can select a named weight column from text with matching SNP
-and allele columns. The score reader and writer live in ``snipar.pgs``.
+``pgs.py`` can select named weight columns from text with matching SNP
+and allele columns. For :ref:`several robust scores <pgs_multiple>`,
+supply several names to ``--beta_col`` or repeat ``--weights``.
+The score reader and writer live in ``snipar.pgs``.
 Saved scores start with ``FID IID`` and may include both parent IDs.
 For :ref:`projected PCs <pgs_pc_scores>`, pass the complete robust
 ``.pgs.txt`` files directly to ``snipar-rdr joint12 --pc-scores``.

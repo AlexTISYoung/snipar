@@ -80,7 +80,7 @@ class pgs(object):
         pgs : :class:`snipar.pgs`
 
     """
-    def __init__(self,snp_ids,weights,alleles, *, a1_freq=None):
+    def __init__(self,snp_ids,weights,alleles, *, a1_freq=None, _snp_dict=None):
         snp_ids = np.asarray(snp_ids)
         weights = np.asarray(weights)
         alleles = np.asarray(alleles)
@@ -89,7 +89,7 @@ class pgs(object):
         if not np.isfinite(weights).all():
             raise ValueError('PGS weights must be finite')
         self.snp_ids = snp_ids
-        self.snp_dict = make_id_dict(snp_ids)
+        self.snp_dict = make_id_dict(snp_ids) if _snp_dict is None else _snp_dict
         if len(self.snp_dict) != len(snp_ids):
             raise ValueError('PGS weights must have unique SNP IDs')
         self.weights = weights
@@ -112,7 +112,8 @@ class pgs(object):
         else:
             print('No zero weight SNPs found')
 
-    def _align_weights(self, ids, alleles):
+    def _align_markers(self, ids, alleles):
+        """Return genotype rows, weight rows and allele orientation for this panel."""
         weight_indices = np.fromiter((self.snp_dict.get(snp, -1) for snp in ids),
                                      dtype=np.intp, count=len(ids))
         variants = np.flatnonzero(weight_indices >= 0)
@@ -124,7 +125,11 @@ class pgs(object):
         matched = forward | reverse
         if not np.all(matched):
             print(f'Removing {np.sum(~matched)} SNPs due to allele mismatch between genotypes and PGS alleles')
-        return variants[matched], self.weights[weight_indices[matched]] * np.where(reverse[matched], -1, 1)
+        return variants[matched], weight_indices[matched], np.where(reverse[matched], -1, 1)
+
+    def _align_weights(self, ids, alleles):
+        variants, index, sign = self._align_markers(ids, alleles)
+        return variants, self.weights[index] * sign
 
     def compute(self, garray, cols=None):
         """Calculate centered polygenic scores for each genotype column."""
@@ -152,7 +157,15 @@ class pgs(object):
 
 
 def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None, *, read_frequency=False):
-    columns = [SNP, beta_col, A1, A2]
+    """Read one allele-weight column, retaining the original scalar API."""
+    return read_weight_columns(weights, [beta_col], SNP, A1, A2, sep, read_frequency=read_frequency)[0]
+
+
+def read_weight_columns(weights, beta_cols, SNP='SNP', A1='A1', A2='A2', sep=None, *, read_frequency=False):
+    """Read a panel once and share the marker identifiers, alleles and index across scores."""
+    if not beta_cols:
+        raise ValueError('Specify at least one weight column')
+    columns = [SNP, A1, A2, *beta_cols]
     is_path = isinstance(weights, (str, bytes, PathLike))
     if is_path:
         weights = fsdecode(weights)
@@ -166,25 +179,28 @@ def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None, *
     use_freq = read_frequency and 'A1_FREQ' in header
     if use_freq:
         columns.append('A1_FREQ')
-    if any(header.count(name) != 1 for name in columns):
+    if len(set(columns)) != len(columns) or any(header.count(name) != 1 for name in columns):
         raise ValueError('Weight file must contain each required column exactly once: ' + ', '.join(columns))
     if is_path:
-        frame = read_columns(weights, columns, delimiter=sep,
-                             dtype={SNP: str, beta_col: float, A1: str, A2: str},
+        dtype = dict.fromkeys(beta_cols, float)
+        dtype.update({SNP: str, A1: str, A2: str})
+        frame = read_columns(weights, columns, delimiter=sep, dtype=dtype,
                              comment='#', keep_default_na=False, float_precision='round_trip')
         ids = frame[SNP].to_numpy(dtype=str)
-        effects = frame[beta_col].to_numpy()
         alleles = frame[[A1, A2]].to_numpy(dtype=str)
+        effects = [frame[name].to_numpy() for name in beta_cols]
+        freq = frame['A1_FREQ'].to_numpy(dtype=float) if use_freq else None
     else:
-        snp, beta, a1, a2 = [header.index(name) for name in columns[:4]]
-        ids, effects, alleles = table[1:, snp], table[1:, beta].astype(float), table[1:, [a1, a2]]
+        ids = table[1:, header.index(SNP)]
+        alleles = table[1:, [header.index(A1), header.index(A2)]]
+        effects = [table[1:, header.index(name)].astype(float) for name in beta_cols]
+        freq = table[1:, header.index('A1_FREQ')].astype(float) if use_freq else None
     if not len(ids):
         raise ValueError('Weights file must contain a header and at least one variant')
     print(f'Read weights for {len(ids)} variants')
-    freq = None
-    if use_freq:
-        freq = frame['A1_FREQ'].to_numpy() if is_path else table[1:, header.index('A1_FREQ')]
-    return pgs(ids, effects, alleles, a1_freq=freq)
+    # remove_zeros replaces the arrays and index for an axis with a smaller panel.
+    index = make_id_dict(ids)
+    return [pgs(ids, b, alleles, a1_freq=freq, _snp_dict=index) for b in effects]
 
 
 def read_pgs(pgs_file):

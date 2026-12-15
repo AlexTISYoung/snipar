@@ -7,7 +7,7 @@ Estimate within-family associations with inherited ancestry using observed trios
 ## Choose a command
 
 * For haplotype-specific ancestry calls, use `pgs.py --transmission score` to produce `scores.tsv`. Use `pgs.py --transmission fit` for a quantitative phenotype or pass the table to `snipar-rdr joint12 --ancestry-proportions`.
-* For projected PCs, run `pgs.py PREFIX --robust --weights FILE` once per axis with observed genotypes and a pedigree. Supply the files together to `snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt`. See the [PC example](docs/pc.md) for input weights and marker coverage checks.
+* For projected PCs, use `pgs.py axes --robust` with observed genotypes and a pedigree. Specify several columns with `--beta_col PC1 PC3` or repeat `--weights` for separate files. Both use one parental origin analysis per chromosome. Supply the outputs together to `snipar-rdr joint12 --pc-scores axes.PC1.pgs.txt axes.PC3.pgs.txt`. See the [PC example](docs/pc.md) for input weights and marker coverage checks.
 
 Run `python run.py --help` **from this directory** for simulations, validation against known transmissions, and published benchmarks. The [experiment code](experiments/) and synthetic fixtures are part of the source checkout. Cohort analyses do not need them.
 
@@ -48,7 +48,7 @@ bash scripts/demo.sh
 
 The optional published summary check uses the [Wang et al. Supplementary Tables 1–13](https://doi.org/10.1038/s41586-026-11039-9). Install the `admix-benchmark` extra or openpyxl and provide the downloaded workbook with `python run.py mcps --workbook /path/to/41586_2026_11039_MOESM3_ESM.xlsx --out runs/mcps.json`. The supplementary files are not redistributed. Run the commands in the linked guides from `examples/wfadmix` after installing SNIPar.
 
-The demo generates genotypes, a pedigree, reference donors, ancestry and transmission truth. It prepares the VCF, infers parental origin from genotype anchors, then fits both true tracts and [archived FLARE calls](results/lai/workbench_calls.tsv.gz). It also runs the phase stress test and writes `PC1.pgs.txt` and `PC3.pgs.txt` using the bundled weights. No external LAI binary is needed for the replay. The command writes to `runs/` by default. Use a new output directory for each analysis.
+The demo generates genotypes, a pedigree, reference donors, ancestry and transmission truth. It prepares the VCF, infers parental origin from genotype anchors, then fits both true tracts and [archived FLARE calls](results/lai/workbench_calls.tsv.gz). It also runs the phase stress test and writes `axes.PC1.pgs.txt` and `axes.PC3.pgs.txt` in one scoring run using the bundled weights. No external LAI binary is needed for the replay. The command writes to `runs/` by default. Use a new output directory for each analysis.
 
 ## Read the results
 

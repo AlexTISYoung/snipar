@@ -55,13 +55,16 @@ def compare(out, *, vcf=None):
             if parent:
                 row["role" + j] = "mother" if parent.endswith("_P1") else "father"
 
-    report = {}
+    reference = {}
     for pc in ("PC1", "PC3"):
         ref = out / "reference" / pc
-        rows, audit = project(vcf, families, work / "truth_origins.tsv", panel / "loadings.tsv", pc, ref)
-        cli([str(out / pc), "--robust", "--vcf", str(vcf), "--vcf-pass-only", "--no-quality-filter",
-             "--map", str(panel / "map_@.txt"), "--pedigree", str(ref / "pedigree.txt"),
-             "--weights", str(panel / f"{pc}.weights.txt")])
-        report[pc] = _check(out / f"{pc}.pgs.txt", rows, pc, audit["snipar_center_shift"])
+        reference[pc] = project(vcf, families, work / "truth_origins.tsv", panel / "loadings.tsv", pc, ref)
+
+    cli([str(out / "axes"), "--robust", "--vcf", str(vcf), "--vcf-pass-only", "--no-quality-filter",
+         "--map", str(panel / "map_@.txt"), "--pedigree", str(out / "reference/PC1/pedigree.txt"),
+         "--weights", str(panel / "PC1.weights.txt"), "--weights", str(panel / "PC3.weights.txt")])
+    report = {}
+    for pc, (rows, audit) in reference.items():
+        report[pc] = _check(out / f"axes.{pc}.pgs.txt", rows, pc, audit["snipar_center_shift"])
     (out / "comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     return report

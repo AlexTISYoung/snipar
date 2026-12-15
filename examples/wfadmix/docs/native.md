@@ -70,14 +70,12 @@ The pipeline writes an internal `families.tsv` to freeze membership, typed paren
 Run from `examples/wfadmix` after creating `toy` above. The PGS map has `pposition` and `gposition` columns. Keep the local ancestry map with `chrom pos cm` columns for the ancestry workflow.
 
 ```sh
-for pc in PC1 PC3
-do
-    pgs.py "toy/$pc" --robust --pedigree toy/pedigree.txt \
-        --vcf toy/prepared/phased.vcf --vcf-pass-only --no-quality-filter \
-        --map 'examples/pc/map_@.txt' --weights "examples/pc/$pc.weights.txt"
-done
+pgs.py toy/axes --robust --pedigree toy/pedigree.txt \
+    --vcf toy/prepared/phased.vcf --vcf-pass-only --no-quality-filter \
+    --map 'examples/pc/map_@.txt' \
+    --weights examples/pc/PC1.weights.txt --weights examples/pc/PC3.weights.txt
 ```
 
-This produces `toy/PC1.pgs.txt` and `toy/PC3.pgs.txt`. The synthetic VCF is already filtered. For study data apply your usual genotype quality filters. Supply the complete robust files together to `snipar-rdr joint12 --pc-scores` with a matching IBD design and quantitative phenotype. Use `--ancestry-proportions` in a separate run if the desired axes are ancestry fractions.
+This infers parental origin once per chromosome and writes `toy/axes.PC1.pgs.txt` and `toy/axes.PC3.pgs.txt`. The synthetic VCF is already filtered. For study data apply your usual genotype quality filters. Supply the complete robust files together to `snipar-rdr joint12 --pc-scores` with a matching IBD design and quantitative phenotype. Use `--ancestry-proportions` in a separate run if the desired axes are ancestry fractions.
 
 See the [PC example](pc.md), [simulation audits](../audits/README.md), [two-source PGS comparison](pgs_bridge.md) and [GRM checks](grm.md).

@@ -968,19 +968,24 @@ and the heritability adjustment unchanged.
 
 .. _rdr_pc_scores:
 
-**Option 3. Projected PCs.** Supply one :ref:`robust score file per PC
-<pgs_pc_scores>` after a single ``--pc-scores`` flag. GRDR fits the
-slopes jointly. PC projections are signed, so keep every selected axis
-and omit ``--ancestry-baseline``.
+**Option 3. Projected PCs.** :ref:`Score all selected PCs together
+<pgs_pc_scores>` using per-allele coefficients from an independent sample.
+For example, use a weights table headed ``SNP A1 A2 A1_FREQ PC1 PC2``.
+A single scoring command shares genotype reads and parental origin
+inference across PCs. Supply the resulting files after one ``--pc-scores``
+flag. GRDR fits the slopes jointly. PC projections are signed, so keep
+every selected axis and omit ``--ancestry-baseline``.
 
 .. code-block:: bash
 
+   pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 \
+     --pedigree pedigree.txt --vcf phased.vcf.gz
+
    snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
      --trait height --covariates age sex \
-     --pc-scores PC1.pgs.txt PC2.pgs.txt --out height.pc
+     --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt --out height.pc
 
-Use distinct filenames such as ``PC1.pgs.txt`` and ``PC2.pgs.txt``.
-The filenames identify the axes. GRDR matches rows by IID and checks
+The distinct filenames identify the axes. GRDR matches rows by IID and checks
 the pedigree across files. Keep all measured offspring on every axis.
 The phenotype file supplies the outcomes. No separate regression in
 ``pgs.py`` is required.
