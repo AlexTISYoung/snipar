@@ -188,9 +188,10 @@ transmissions changes, with probability :math:`(1-\exp(-4d/100))/2`.
 A phasing switch changes the order of the recorded haplotypes and
 has a separate probability.
 
-**Custom maps.** Supply both cumulative curves as two-column text files
-headed ``pposition gposition`` (bp and cM). The ``@`` expands to a chromosome
-number. The following example also overrides the common reporting map::
+**Custom maps.** Supply each cumulative curve in either
+:ref:`supported format <common_genetic_map>` (headered ``pposition gposition``
+or four-column PLINK). The ``@`` expands to a chromosome number.
+The following example also overrides the common reporting map::
 
    ibd.py --bgen chr@ --pedigree ped.txt --phased-ibd --map average_@.txt \
        --paternal-map paternal_@.txt --maternal-map maternal_@.txt --out sib_@

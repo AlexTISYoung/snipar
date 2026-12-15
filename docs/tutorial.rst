@@ -296,7 +296,9 @@ relative is a parent. Run this example directly after unpacking the data.
 For phased BGEN, replace ``--vcf chr_1.vcf.gz`` with ``--bgen chr_@``.
 You can also substitute ``--king king.kin0 --agesex agesex.txt`` for the pedigree.
 Adding ``--robust`` explicitly requests the same estimates and requires
-phased genotypes on every selected chromosome. The genetic map is optional.
+phased genotypes on every selected chromosome. Use the supplied map for
+this simulated example. On GRCh38 autosomes, omit ``--map`` to use the
+bundled deCODE map. See :ref:`common_genetic_map` for both file formats.
 Offspring with two typed parents enter the trio regression. In one-parent
 sibships, duoHMM identifies the allele from the typed parent. The joint
 regression also uses the difference between each child's other allele and

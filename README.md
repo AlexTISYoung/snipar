@@ -50,6 +50,8 @@ gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
     --map genetic_map.txt --out observed_@
 ```
 
+The simulated tutorial genotypes come with their own map. For GRCh38 autosomes, omit `--map` to use SNIPar’s bundled sex-averaged deCODE map. To supply your own [genetic map](docs/input%20files.rst#genetic-map), use `--map chr_@.txt` with `pposition gposition` columns (bp, cM) or `--map autosomes.map` with PLINK columns (chromosome, marker ID, cM, bp). Use the same map for robust GWAS, family LD and SNP GRDR.
+
 For unphased observed genotypes, GWAS defaults to combining trio and sibling-difference estimates. To request that design on phased data, use `--trios-sibs`. For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)
 
 With `gwas.py --robust --imp`, a one-parent family can contribute a fully recovered missing genotype, a parent-specific transmission, or a sibling contrast. Phased imputation now saves the transmissions in the HDF5 file so GWAS can use them with observed BED data. When using older imputation files, supply phased BGEN or VCF genotypes to infer transmissions. [Imputation-based robust GWAS](docs/guide.rst)

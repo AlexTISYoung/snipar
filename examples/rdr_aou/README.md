@@ -140,7 +140,7 @@ Set this before the pilot and use the same reference for the full run if compari
 
 For phased GRCh38 input, SNIPar uses bundled paternal and maternal deCODE crossover maps for every family. Check the father and mother columns. There is no ancestry filter. No additional map preparation is required. These curves apply to SNIPar’s own parent-of-origin and sibling inference. Standalone duoHMM, hap-IBD, the mask and length summaries continue to use one common map. PC adjustment and the AF and LD reference are separate choices.
 
-For custom crossover curves, set `PATERNAL_MAP` and `MATERNAL_MAP` together. Use `@` for the chromosome number. Each file needs `pposition gposition` columns in bp and cumulative cM. Use `SIBLING_SEX_AVERAGED=1` to reproduce the earlier common transitions. See [map options](../../docs/ibd_hbd.rst#which-map-does-the-phased-caller-use).
+For custom crossover curves, set `PATERNAL_MAP` and `MATERNAL_MAP` together. Use `@` for the chromosome number. Each file accepts `pposition gposition` columns (bp, cumulative cM) or four PLINK columns (chromosome, marker ID, cumulative cM, bp). Use `SIBLING_SEX_AVERAGED=1` to reproduce the earlier common transitions. See [map options](../../docs/ibd_hbd.rst#which-map-does-the-phased-caller-use).
 
 ### Sibling IBD and inbreeding
 
@@ -185,7 +185,7 @@ chrom	vcf	map	scaffold
 chr1	panel/chr1.bgen	maps/chr1.map	markers/chr1.tsv
 ```
 
-For the bundled GRCh38 map set the third field to `default` or omit the map column from the header and rows. For another map provide a four-column PLINK file. Use a two-column chromosome and bp scaffold on the same build. For an already filtered SNP panel, `all` in the scaffold column selects every valid site within map support. Use a matching `.sample` file if the BGEN lacks sample IDs. Check the first listed allele is the intended REF and supply diploid phased calls. Both haplotype probabilities must exceed 0.99. The workflow removes scaffold sites with missing calls. Inspect the retained counts and gaps.
+For the bundled GRCh38 map set the third field to `default` or omit the map column from the header and rows. For a custom map in this manifest, provide a four-column PLINK file because `call_chromosome.sh` passes it to external hap-IBD. SNIPar’s own `--map` option also accepts headered `pposition gposition` files. Use a two-column chromosome and bp scaffold on the same build. For an already filtered SNP panel, `all` in the scaffold column selects every valid site within map support. Use a matching `.sample` file if the BGEN lacks sample IDs. Check the first listed allele is the intended REF and supply diploid phased calls. Both haplotype probabilities must exceed 0.99. The workflow removes scaffold sites with missing calls. Inspect the retained counts and gaps.
 
 ```bash
 bash examples/rdr_aou/call_chromosome.sh manifest.tsv chr1 genotyped.tsv families.tsv shards

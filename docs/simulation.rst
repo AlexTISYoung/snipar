@@ -191,8 +191,8 @@ Checking a phased robust GWAS against simulated effects
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The bundled simulated chromosome has phased genotypes, a quantitative
-phenotype and known SNP effects. From a fresh directory, run the following
-commands to compare the default observed-only estimate with the true DGE.
+phenotype and known SNP effects. From the ``sim`` directory, create a separate
+``phased_example`` directory to compare the observed-only estimate with the true DGE.
 Phased VCF or BGEN on all selected chromosomes automatically selects the
 robust family model when you omit ``--imp``.
 
@@ -227,6 +227,13 @@ compare precision as ``1 / direct_SE**2``. The three fits differ only
 in their handling of one-parent sibships. The default joint regression
 compares the allele from the untyped parent across siblings and uses the
 typed parent's transmission in the same regression.
+
+Return to ``sim`` before the singleton analysis. It uses the original
+simulated families and their true sibling IBD segments.
+
+.. code-block:: sh
+
+   cd ..
 
 Increasing power for family-GWAS by including singletons
 --------------------------------------------------------

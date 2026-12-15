@@ -26,9 +26,15 @@ if [[ -n "${PHASE_SCAFFOLD_LIST:-}" && ${#phase[@]} -ne $((1+${#vcfs[@]})) ]]; t
   echo "Each WGS chromosome needs a corresponding phase scaffold" >&2
   exit 2
 fi
-for file in "$fit/design.sqlite" "$origins" "$ref" "$map" "$phen"; do
+for file in "$fit/design.sqlite" "$origins" "$ref" "$phen"; do
   [[ -s "$file" ]] || { echo "Missing required input $file" >&2; exit 2; }
 done
+map_args=()
+if [[ "$map" != default && "$map" != . ]]; then
+  # SNIPar expands @ once it knows which chromosomes the VCFs contain.
+  [[ "$map" == *@* || -s "$map" ]] || { echo "Missing map $map" >&2; exit 2; }
+  map_args=(--map "$map")
+fi
 mkdir "$out"
 bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
 "$rdr" plan --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
@@ -38,7 +44,7 @@ build=(--transmission-qc)
 if [[ "${WGS_REFERENCE_WEIGHTS:-0}" == 1 ]]; then build+=(--reference-weights); fi
 if [[ -n "${DUO_HET_BELOW:-}" ]]; then build+=(--duo-het-below "$DUO_HET_BELOW"); fi
 inputs=(--vcf "${vcfs[@]}" --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
-  ${phase[@]+"${phase[@]}"} --origins "$origins" --map "$map" --mask "$run/joined/mask.tsv" \
+  ${phase[@]+"${phase[@]}"} --origins "$origins" ${map_args[@]+"${map_args[@]}"} --mask "$run/joined/mask.tsv" \
   --maf-ld "$ref" --maf-breaks .001 .01 .10 --min-maf 0 --min-call-rate .99 \
   "${build[@]}")
 if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then

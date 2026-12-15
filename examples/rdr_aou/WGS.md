@@ -17,7 +17,7 @@ done
 awk 'FNR==1 && NR!=1 {next} {print}' reference/chr{1..22}.tsv > maf_ld.tsv
 ```
 
-5. **Pilot one chromosome, then run all 22 autosomes.** List the oriented family VCF paths, one per line, in chromosome order in `vcfs.txt`. Supply a four-column, genome-wide PLINK map and use the matched IBD fit directory. The kernel command splits reference MAF at 0.1%, 1% and 10%, then splits each frequency band at its genome-wide median LD. It standardizes dosages using the genotype columns in the analysis VCF. Bins are fixed before using height. Inspect all eight retained marker counts, informative transmissions and callable coverage.
+5. **Pilot one chromosome, then run all 22 autosomes.** List the oriented family VCF paths, one per line, in chromosome order in `vcfs.txt`. Use the matched IBD fit directory and the same map that defined its cM intervals. In the fifth argument to `wgs_ldms.sh`, pass `default` for the bundled GRCh38 deCODE map, a genome-wide four-column PLINK file (chromosome, marker ID, cM, bp), or a pattern such as `maps/chr@.txt` for files with `pposition gposition` columns (bp, cM). The kernel command splits reference MAF at 0.1%, 1% and 10%, then splits each frequency band at its genome-wide median LD. It standardizes dosages using the genotype columns in the analysis VCF. Bins are fixed before using height. Inspect all eight retained marker counts, informative transmissions and callable coverage.
 
 ```bash
 export WGS_ORIGINS=/workspace/phase/origins_in_wgs_copy_order.tsv
@@ -27,7 +27,7 @@ bash examples/rdr_aou/wgs_chromosome_pilot.sh "$run" chr22 3 /workspace/wgs/chr2
 
 # Genome-wide primary fit. Use the same pooled annotation, covariates and cutoff.
 bash examples/rdr_aou/wgs_ldms.sh "$run" "$run/matched_3" vcfs.txt maf_ld.tsv \
-  autosomes.map /workspace/results/wgs_height "$run/inputs/phenotypes.tsv" \
+  default /workspace/results/wgs_height "$run/inputs/phenotypes.tsv" \
   y age male pc{1..10}
 ```
 
