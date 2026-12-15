@@ -14,10 +14,13 @@ FULL = "B 2 A 1 chr1 10 70 0".split()
 FULL_TSV = "B\t1\tA\t0\tchr1\t0.000000000\t2.000000000\n"
 
 
-@pytest.fixture
-def coords(tmp_path):
+@pytest.fixture(params=["plink", "snipar"])
+def coords(tmp_path, request):
     path = tmp_path / "map"
-    path.write_text("chr1 m0 0 10\nchr1 m1 0 40\nchr1 m2 2 70\n")
+    if request.param == "plink":
+        path.write_text("chr1 m0 0 10\nchr1 m1 0 40\nchr1 m2 2 70\n")
+    else:
+        path.write_text("pposition gposition\n10 0\n40 0\n70 2\n")
     return genetic_map(path, "chr1")
 
 

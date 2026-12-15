@@ -141,18 +141,18 @@ Unavailable scores are written as ``NA``.
 Phased score tables also include ``paternal_haplotype`` and
 ``maternal_haplotype`` for the alleles transmitted to the proband. For
 phased BGEN or VCF, duoHMM infers parental origin from the observed parent
-and child across the chromosome. The optional ``--parent-origin-map``
-takes a genetic map with ``pposition`` in bp and ``gposition`` in cM. Scores
+and child across the chromosome. By default, duoHMM uses the bundled
+GRCh38 deCODE map. Supply a :ref:`custom map <common_genetic_map>` with
+``--map`` for other builds. Scores
 use the same weights and allele frame for diploid and transmitted haplotype
 genotypes. Unweighted biallelic markers passing input filters can inform
 duoHMM. Only weighted, called and resolved alleles contribute to a
-haplotype score. Without an explicit map, this PGS phasing step approximates
-genetic distance at 1 cM per Mb. Add ``--parent-origin`` to use paternal-first,
+haplotype score. Add ``--parent-origin`` to use paternal-first,
 maternal-second haplotypes exported by ``family.py`` alongside any of
 the observed genotype formats. Supply the exported ``.bgen``, ``.vcf``,
 or ``.vcf.gz`` file, including its haplotype-order declaration. Use ``@``
-for chromosome-specific files. Choose either this export or
-``--parent-origin-map`` for in-run inference.
+for chromosome-specific files. Supply ``--map`` only when inferring
+parental origin from the observed genotypes.
 
 .. code-block:: sh
 

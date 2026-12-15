@@ -291,7 +291,7 @@ relative is a parent. Run this example directly after unpacking the data.
 .. code-block:: sh
 
    gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
-       --parent-origin-map genetic_map.txt --out observed_@
+       --map genetic_map.txt --out observed_@
 
 For phased BGEN, replace ``--vcf chr_1.vcf.gz`` with ``--bgen chr_@``.
 You can also substitute ``--king king.kin0 --agesex agesex.txt`` for the pedigree.
@@ -568,7 +568,7 @@ BGEN is ``--bgen chr_@``.
 .. code-block:: sh
 
    pgs.py observed_phased --vcf chr_@.vcf.gz --pedigree pedigree.txt --weights direct_weights.txt \
-       --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --parent-origin-map genetic_map.txt \
+       --SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2 --map genetic_map.txt \
        --phenofile phenotype.txt
 
 Inspect the sample sizes and meta-analysis weights in each design table.

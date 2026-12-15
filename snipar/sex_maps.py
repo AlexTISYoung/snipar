@@ -25,7 +25,7 @@ def add_options(parser):
     for role in ROLES:
         parser.add_argument("--" + role + "-map", type=Path, metavar="FILE",
                             help=f"Custom {role} crossover map. Supply both cumulative cM curves "
-                                 "with pposition and gposition columns. @ is replaced by the chromosome.")
+                                 "in either --map format. @ is replaced by the chromosome.")
 
 
 def requested(args):
@@ -75,7 +75,7 @@ def resolve(chrom, paths=None, build=None):
     if paths:
         anchors = []
         for filename in chromosome_paths(paths, chrom):
-            x, y = read_map_anchors(filename)
+            x, y = read_map_anchors(filename, chrom)
             if len(x) < 2 or y[-1] == y[0]:
                 raise ValueError(f"Expected a nonconstant chromosome crossover map in {filename}")
             anchors.append((x, y))

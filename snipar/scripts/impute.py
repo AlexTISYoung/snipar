@@ -59,9 +59,8 @@ from multiprocessing import get_context
 from time import time
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
-from types import SimpleNamespace
 from snipar.utilities import get_parser_doc
-from snipar.map import get_map_positions
+from snipar.map import GeneticMap, add_map_argument
 from snipar.imputation.allele_storage import DOSAGES, create_allele_matrix, write_allele_block
 from snipar.imputation.storage import (FAMILY_MARKER_FIELDS, add_storage_options, compression_options,
                                        create_matrix, metadata_options, write_matrix_block, write_metadata)
@@ -242,20 +241,16 @@ def _write_robust_transmissions(file, genotypes, pairs, identifiers, markers, *,
                 packed[i:i + len(rows), j // 4:j // 4 + output.shape[1]] = output
 
 
-def _parent_origin_recombination(bim, markers, positions, mapfile):
+def _parent_origin_recombination(bim, markers, positions, genetic_map, chromosome):
     from snipar.imputation.duohmm import recombination_probabilities
 
-    genetic_positions = None
-    if mapfile is not None:
-        genetic_positions = get_map_positions(
-            mapfile, SimpleNamespace(pos=positions), min_map_prop=None, extrapolate=True,
-        )
-        genetic_positions -= min(0., genetic_positions[0])
-    elif "morgans" in bim:
+    if genetic_map.filename is None and "morgans" in bim:
         # The third PLINK BIM field is in cM, as in SNIPAR's IBD input.
         cm = bim["morgans"].to_numpy(dtype=np.float64)[markers]
         if cm.size > 1 and np.any(cm != cm[0]):
-            genetic_positions = cm
+            return recombination_probabilities(positions, cm)
+    genetic_positions = genetic_map(chromosome, positions)
+    genetic_positions -= min(0., genetic_positions[0])
     return recombination_probabilities(positions, genetic_positions)
 
 
@@ -374,7 +369,7 @@ def run_imputation(data):
                     Origin sidecar to reuse for matching phased duos and markers.
 
                 parent_origin_map: str, optional
-                    Genetic map for local parental-origin inference, with pposition and gposition columns in bp and cM.
+                    Genetic map for local parental-origin inference in either --map format.
 
                 output_compression: str, optional
                     HDF5 compression, one of gzip (default), lzf, or none.
@@ -423,6 +418,7 @@ def run_imputation(data):
     threads = data.get("threads")
     filters = compression_options(data.get("output_compression", "gzip"), data.get("output_compression_opts"))
     chromosome = data.get("chromosome")
+    genetic_map = GeneticMap(data.get("parent_origin_map"), genome_build=data.get("genome_build"))
     pedigree_nan = data.get("pedigree_nan")
     silent_progress = data.get("silent_progress")
     logging.info("Processing %s, %s", phased_address, unphased_address)
@@ -508,7 +504,8 @@ def run_imputation(data):
                     logging.info("No matching parental origin calls in %s", source_path)
             n_local_duos = len(local_pairs)
             if n_local_duos:
-                recombination = _parent_origin_recombination(bim, markers, positions, data.get("parent_origin_map"))
+                recombination = _parent_origin_recombination(
+                    bim, markers, positions, genetic_map, chromosomes[0])
                 logging.info("Inferring parent of origin for %d parent-offspring pairs", n_local_duos)
         joint_hbd = None
         if posteriors is not None:
@@ -626,7 +623,7 @@ def run_imputation(data):
                     # Saved imputation origins include focal genotype evidence.
                     # Re-evaluate the origin with each target masked for robust GWAS.
                     _write_robust_transmissions(file, genotypes, pairs, duo_ids, np.sort(markers),
-                                                mapfile=data.get("parent_origin_map"),
+                                                mapfile=genetic_map,
                                                 chromosome=chromosomes[0], threads=threads,
                                                 width=width, filters=filters, budget=budget)
                 write_variant_index(file, filters=filters, memory_limit=budget)
@@ -767,7 +764,8 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
                                      else getattr(args, "parent_origin", None)),
             "parent_origin_required": getattr(args, "parent_origin", None) is not None,
             "discover_parent_origin": origin_paths is None,
-            "parent_origin_map": none_tansform(getattr(args, "parent_origin_map", None), "@", str(chromosome)),
+            "parent_origin_map": getattr(args, "map", None),
+            "genome_build": getattr(args, "genome_build", None),
             "imputation_encoding":getattr(args, "imputation_encoding", "float"),
             "output_compression":args.output_compression,
             "output_compression_opts":args.output_compression_opts,
@@ -882,9 +880,7 @@ origin_options.add_argument('--no_parent_origin', action='store_true',
                             help='Use the original phased imputation method without parental-origin inference.')
 origin_options.add_argument('--parent-origin', metavar='FILE',
                             help='Reuse duoHMM labels from an IBD origin HDF5 sidecar. Use @ for chromosome numbers.')
-parser.add_argument('--parent_origin_map', type=str,
-                    help='Genetic map for uncached parental-origin inference with pposition (bp) and gposition (cM) columns. '
-                         'Use @ for chromosome numbers. The default uses BIM cM if available or 1 cM per Mb.')
+add_map_argument(parser)
 add_storage_options(parser)
 parser.add_argument('--pedigree_nan',
                     type=str,

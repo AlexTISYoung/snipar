@@ -117,7 +117,7 @@ def run(root, sizes, phases, current, legacy, threads, jobs):
                            "--pedigree", str(fixture / "pedigree.txt"), "--out", str(target),
                            "--threads", str(threads), "-silent_progress"]
                 if not baseline and phase != "unphased":
-                    command += ["--parent_origin_map", str(fixture / "map.txt")] if origin else ["--no_parent_origin"]
+                    command += ["--map", str(fixture / "map.txt")] if origin else ["--no_parent_origin"]
                 if posterior is not None:
                     command += ["--ibd-posterior", str(posterior)]
                 tasks.append((k, phase, method, target, command))

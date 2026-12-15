@@ -290,7 +290,7 @@ def compare(fixture, phased_vcf, out, threads, repeat, ibd=None, origin_truth=No
         common += ['--ibd', str(ibd)]
     result = dict(platform=platform.platform(), python=platform.python_version(), threads=threads, modes={})
     modes = {'statistical_phase': ['--no_parent_origin'],
-             'parent_origin': ['--parent_origin_map', str(fixture / 'map.txt')]}
+             'parent_origin': ['--map', str(fixture / 'map.txt')]}
     measurements = {mode: [] for mode in modes}
     # Warm up once, then alternate execution order within each measured pair.
     for run in range(repeat + 1):

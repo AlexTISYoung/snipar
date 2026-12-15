@@ -220,8 +220,9 @@ ibd.py
 .. _ibd.py:
 .. automodule:: snipar.scripts.ibd
 
-``--map`` accepts a SHAPEIT-format map with ``pposition`` (bp) and
-``gposition`` (cM) columns. SNIPar interpolates between the map anchors and
+``--map`` accepts a headered file with ``pposition`` (bp) and ``gposition`` (cM)
+or a four-column PLINK map (chromosome, marker, cM, bp). See
+:ref:`common_genetic_map`. SNIPar interpolates between the map anchors and
 extrapolates linearly past either end using the slope of the nearest anchor
 interval. Without ``--map``, it uses informative BIM cM values when available
 or the bundled GRCh38 deCODE map, with a warning. Use
@@ -344,11 +345,10 @@ support inform which child allele came from the missing parent. At other sites,
 imputation uses the existing genotype and local haplotype rules. The output
 uses the standard imputation HDF5 layout.
 
-Supply ``--parent_origin_map`` with ``pposition`` (bp) and ``gposition`` (cM)
-columns to use a genetic map for locally inferred calls. SNIPar extends
-that map linearly at its endpoints. Otherwise the model uses informative BIM cM
-values when BED and phased BGEN are supplied together, or approximates 1 cM per
-Mb. ``--no_parent_origin`` runs the previous phased method on the same inputs.
+Use :ref:`--map <common_genetic_map>` for a custom map when inferring
+origin locally. Otherwise the model uses informative BIM cM values when
+BED and phased BGEN are supplied together, or the bundled GRCh38 deCODE
+map. ``--no_parent_origin`` runs the previous phased method on the same inputs.
 
 Use the same phased genotypes in both commands to reuse the saved origin
 calls. For a SNIPar ``--ibd`` prefix such as ``phased_@.ibd``,
@@ -424,8 +424,8 @@ sibling differences in alleles inherited from the untyped parent.
 ``--sibling-transmission-model overlap`` fits the two existing contrasts
 separately and accounts for their covariance. ``--no-sibling-transmissions``
 uses the ordinary sibling contrast alone in those families. The optional
-``--parent-origin-map`` (also ``--map``) supplies the genetic map for
-parent–offspring transmissions. Use ``--trios-sibs`` to restrict the analysis
+:ref:`--map <common_genetic_map>` overrides the bundled GRCh38 deCODE
+map for parent–offspring transmissions. Use ``--trios-sibs`` to restrict the analysis
 to trios and sibling differences. This is the observed-only default for
 unphased data or a mix of phased and unphased chromosomes.
 See the :ref:`observed-only GWAS walkthrough <tutorial_observed_gwas>`.

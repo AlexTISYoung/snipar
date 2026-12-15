@@ -151,7 +151,7 @@ def run(args):
     number = args.chrom.removeprefix("chr")
     if number not in {str(c) for c in range(1, 23)}:
         raise ValueError(f"Expected a mapped autosome, received {args.chrom}")
-    map_bp, map_cm = genetic_map(args.map, args.chrom)
+    map_bp, map_cm = genetic_map(args.map, args.chrom, getattr(args, "genome_build", None))
     sample = subprocess.check_output([args.bcftools, "query", "-l", args.vcf], text=True).splitlines()
     if len(set(sample)) != len(sample):
         raise ValueError("Duplicate VCF participant IDs")
@@ -253,8 +253,11 @@ if __name__=="__main__" and sys.argv[1:2]==["integrate"]:
 
 
 if __name__ == "__main__":
+    from snipar.map import add_map_argument
+
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("vcf", "pedigree", "map", "out"):
+    add_map_argument(parser)
+    for name in ("vcf", "pedigree", "out"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--chrom", required=True)
     mode = parser.add_mutually_exclusive_group()

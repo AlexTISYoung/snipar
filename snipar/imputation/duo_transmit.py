@@ -12,16 +12,13 @@ from numba import njit
 
 from snipar.ibd_prephase import read_phased_calls
 from snipar.imputation.duohmm import advance_parental_origin, call_parental_origin, recombination_probabilities
-from snipar.map import get_map_positions
+from snipar.map import GeneticMap, chromosome_key
 from snipar.resources import available_cpus, get_memory_budget, plan_batches
 from snipar.utilities import open_bgen
 
 
 def chromosome_names(names):
-    def label(name):
-        value = name.lower().removeprefix('chr').removesuffix('.0')
-        return str(int(value)) if value.isdecimal() else value
-    return np.array([label(name) for name in np.asarray(names, dtype=str)])
+    return np.array([chromosome_key(name) for name in np.asarray(names, dtype=str)])
 
 
 def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=1, batch_size=None,
@@ -59,23 +56,16 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
     fixed = decode_bytes * decode_threads + boundary_bytes
     per_marker = 20 * len(samples) + 3 * len(duos) + 32 * min(len(duos), threads)
 
+    genetic_map = mapfile if isinstance(mapfile, GeneticMap) else GeneticMap(mapfile)
     for chromosome in np.unique(chrom[markers]):
         ordered = np.flatnonzero((chrom == chromosome) & biallelic)
         if not len(ordered):
             continue
         ordered = ordered[np.argsort(positions[ordered], kind='stable')]
         pos = positions[ordered]
-        genetic = None
-        if mapfile is not None:
-            if flanking_only and not chromosome and '@' in str(mapfile):
-                raise ValueError('Cannot expand @ in --parent-origin-map for BGEN markers with no chromosome. '
-                                 'Supply a single --chr_range, use @ in the BGEN filename pattern, '
-                                 'or provide the map filename directly.')
-            path = str(mapfile).replace('@', chromosome)
-            genetic = get_map_positions(path, SimpleNamespace(pos=pos), min_map_prop=None, extrapolate=True)
-            # Extrapolating below the first anchor can give negative cM. Only
-            # differences enter the transition probabilities.
-            genetic -= min(0., genetic[0])
+        genetic = genetic_map(chromosome, pos)
+        # Endpoint extension can give negative cM. Only differences enter the HMM.
+        genetic -= min(0., genetic[0])
         recombination = recombination_probabilities(pos, genetic)
         _, width = plan_batches(len(ordered), per_marker, batch_size=batch_size, fixed_bytes=fixed,
                                 memory_limit=budget)

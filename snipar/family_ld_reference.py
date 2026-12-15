@@ -12,6 +12,7 @@ from scipy.sparse.csgraph import connected_components
 
 from snipar.family_ld import VARIANT, chromosome_label, reference_digest, score_contrasts
 from snipar.genotype_cli import family_vcf_samples, genotype_inputs, load_analysis_pedigree
+from snipar.map import GeneticMap
 from snipar.read import bgen
 from snipar.read.bed import _read_iids
 from snipar.read.family import observed_family_rows
@@ -151,6 +152,7 @@ class _Columns:
 
 def prepare_reference(args):
     ped, excluded = load_analysis_pedigree(args)
+    genetic_map = GeneticMap(args.map)
     keep = set(ped[:, 1]) - excluded
     if args.keep:
         keep &= set(Path(args.keep).read_text().split())
@@ -205,13 +207,13 @@ def prepare_reference(args):
                     if dest in outputs:
                         raise ValueError("Use a unique --out path with @ for each autosome")
                     outputs.append(dest)
-                    _score_chromosome(args, f, read, plan, halves, group, c, dest, scales)
+                    _score_chromosome(args, f, read, plan, halves, group, c, dest, scales, genetic_map)
     if not outputs:
         raise ValueError("No requested autosomal genotype records")
     return outputs
 
 
-def _score_chromosome(args, f, read, plan, halves, group, c, dest, external):
+def _score_chromosome(args, f, read, plan, halves, group, c, dest, external, genetic_map):
     iids, child, duo, parent, used, operator, correction, counts = plan
     half = None if halves is None else np.array([halves[x] for x in iids])
     if half is not None and (half.all() or not half.any()):
@@ -224,14 +226,13 @@ def _score_chromosome(args, f, read, plan, halves, group, c, dest, external):
         if len(duo):
             from snipar.imputation.duo_transmit import prepare_duo_transmissions
 
-            mapfile = args.map.replace("@", c) if args.map else None
             transmitted = local.enter_context(
                 prepare_duo_transmissions(
                     f,
                     child[duo],
                     parent,
                     group.index.to_numpy(),
-                    mapfile=mapfile,
+                    mapfile=genetic_map,
                     threads=args.threads,
                     chromosome_fallback=c,
                 )

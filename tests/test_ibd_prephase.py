@@ -74,7 +74,7 @@ def test_phased_ibd_reuses_origin_in_imputation(tmp_path, hdf5_dataset_paths):
         (tmp_path / f'local_1.ibd.{suffix}').symlink_to(tmp_path / f'phase_1.ibd.{suffix}')
     for name in ['phase', 'local']:
         impute.main(impute.parser.parse_args([
-            *common, '--ibd', str(tmp_path / f'{name}_@.ibd'), '--parent_origin_map', str(genetic_map),
+            *common, '--ibd', str(tmp_path / f'{name}_@.ibd'), '--map', str(genetic_map),
             '--chunks', '3', '-silent_progress', '--out', str(tmp_path / f'imputed_{name}_@'),
         ]))
     with (h5py.File(tmp_path / 'imputed_phase_1.hdf5') as reused,

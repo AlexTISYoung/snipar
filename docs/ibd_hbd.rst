@@ -142,8 +142,9 @@ Choose the recombination map
 
 For GRCh38 autosomes, omit ``--map`` to use the sex-averaged deCODE map
 bundled with SNIPar. A warning names the assumed build. A populated BIM
-cM column takes precedence over the bundled map. An explicit SHAPEIT
-``--map`` with ``pposition gposition`` takes precedence over both.
+cM column takes precedence over the bundled map. An explicit ``--map``
+takes precedence over both and accepts :ref:`either format <common_genetic_map>`
+(headered ``pposition gposition`` or four-column PLINK).
 If your positions use GRCh37, set ``--genome-build GRCh37`` and provide
 a matching map or informative BIM positions. SNIPar does not lift over
 coordinates. To write the common map in PLINK format for hap-IBD, use::

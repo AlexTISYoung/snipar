@@ -22,6 +22,7 @@ from snipar.genotype_cli import add_quality_options, add_vcf_filters, genotype_i
 from snipar.imputation.preprocess_data import prepare_imputation_pedigree
 from snipar.imputation.selective import empty_imputation, ibd_relationships, select_sibships
 from snipar.imputation.storage import add_storage_options
+from snipar.map import add_map_argument
 from snipar.numrange import NumRangeAction, parseNumRange
 from snipar.observed import open_observed
 from snipar.pedigree import create_pedigree, get_sibpairs_from_king, get_sibpairs_from_ped
@@ -283,7 +284,7 @@ def _run(args):
         if args.impute:
             impute_args = argparse.Namespace(**(vars(prepared) | {
                 'ibd': args.ibd_input, 'no_parent_origin': args.no_duohmm, 'pedigree_nan': '0',
-                'parent_origin_map': args.parent_origin_map or args.map,
+                'map': args.map,
             }))
             if selections is not None:
                 impute_args._selected_pedigrees = {
@@ -331,7 +332,7 @@ parser.add_argument('--chrom', type=int, help='Chromosome number for a single ge
 sex_maps.add_options(parser)
 ibd.ibd_hbd_io.add_options(parser)
 ibd.ibd_reference.add_options(parser)
-parser.add_argument('--map', help='Genetic map in SHAPEIT format. Use @ for chromosome numbers.')
+add_map_argument(parser)
 parser.add_argument('--p_error', type=float, help='Genotyping error probability. Estimated when informative duos are available.')
 model = parser.add_mutually_exclusive_group()
 model.add_argument('--phased-ibd', action='store_true', help='Require input phase for sibling IBD.')
@@ -351,7 +352,6 @@ parser.add_argument('--ld_out', action='store_true', help='Write variant LD scor
 parser.add_argument('--threads', type=int, help='Maximum threads per chromosome.')
 parser.add_argument('--processes', type=int, default=1, help='Maximum concurrent chromosomes during imputation.')
 parser.add_argument('--chunks', type=int, default=1, help='Minimum imputation marker blocks per chromosome.')
-parser.add_argument('--parent_origin_map', help='Genetic map for locally fitted duoHMM calls.')
 parser.add_argument('--pcs', help='Principal components used for imputation frequency estimates.')
 parser.add_argument('--pc_num', type=int)
 parser.add_argument('-find_optimal_pc', action='store_true')

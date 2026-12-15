@@ -124,15 +124,13 @@ def pedigree(args):
         print("id",*sorted(selected),sep="\n",file=f)
 
 
-def genetic_map(path,chrom):
-    points=[(int(r[3]),float(r[2])) for r in lines(path) if r[0]==chrom]
-    if len(points)<2:
-        raise ValueError(f"need at least two map rows for {chrom} with matching contig spelling")
-    # NumPy interpolation uses contiguous coordinate vectors.
-    bp,cm=np.array(points, order="F").T
-    if np.any(np.diff(bp)<=0) or np.any(np.diff(cm)<0) or not np.isfinite(cm).all() or cm[-1]<=cm[0]:
-        raise ValueError("GRCh38 PLINK map needs strictly increasing bp and nondecreasing cM")
-    return bp,cm
+def genetic_map(path, chrom, genome_build=None):
+    from snipar.map import GeneticMap
+
+    bp, cm = GeneticMap(path, genome_build=genome_build).anchors(chrom)
+    if len(bp) < 2 or cm[-1] <= cm[0]:
+        raise ValueError(f"Need at least two anchors with positive genetic span for {chrom}")
+    return bp, cm
 
 
 def write_segments(out, rows, chrom, loc, bp, cm):
@@ -353,6 +351,8 @@ def chrom_inputs(args):
 
 
 def main():
+    from snipar.map import add_map_argument
+
     p=argparse.ArgumentParser(description=__doc__)
     sp=p.add_subparsers(dest="stage",required=True)
     c=sp.add_parser("candidates")
@@ -369,7 +369,8 @@ def main():
     q=sp.add_parser("chromosome")
     q.add_argument("--family-phased",action="store_true",
                    help="Require anchors to agree with duoHMM paternal-first offspring orientation")
-    for k in ("vcf","map","chrom","pedigree","ibd","out"):
+    add_map_argument(q)
+    for k in ("vcf","chrom","pedigree","ibd","out"):
         q.add_argument("--"+k,required=True)
     q.add_argument("--hbd",help="raw hap-IBD within-person .hbd.gz file")
     q.add_argument("--bcftools",default="bcftools")

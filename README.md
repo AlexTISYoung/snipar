@@ -47,7 +47,7 @@ For an observed-only GWAS or PGS, supply `--pedigree pedigree.txt` or `--king ki
 
 ```sh
 gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
-    --parent-origin-map genetic_map.txt --out observed_@
+    --map genetic_map.txt --out observed_@
 ```
 
 For unphased observed genotypes, GWAS defaults to combining trio and sibling-difference estimates. To request that design on phased data, use `--trios-sibs`. For quantitative phenotypes, `pgs.py` uses robust family designs by default with observed genotypes. For paired population and direct PGS coefficients and their ratio, request `--gen_models 1-2`. [Observed-only GWAS and PGS walkthroughs](docs/tutorial.rst#family-based-gwas-without-imputed-parental-genotypes)

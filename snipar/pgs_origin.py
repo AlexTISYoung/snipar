@@ -74,7 +74,7 @@ def _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, s
 
 
 def _score_inferred(source, children, parents, markers, weights, means, mapfile, batch_size, threads,
-                    result, called):
+                    result, called, chromosome_fallback):
     parent_children, roles = np.nonzero(parents >= 0)
     parent_samples = parents[parent_children, roles]
     samples = np.union1d(children, parent_samples).astype(np.intp, copy=False)
@@ -84,7 +84,8 @@ def _score_inferred(source, children, parents, markers, weights, means, mapfile,
     child_duos[parent_children, roles] = np.arange(len(duos))
 
     for haplotypes, labels, columns, score in iter_origin_blocks(
-            source.reader, samples, duos, markers, mapfile=mapfile, batch_size=batch_size, threads=threads):
+            source.reader, samples, duos, markers, mapfile=mapfile, batch_size=batch_size, threads=threads,
+            chromosome_fallback=chromosome_fallback):
         # Accumulate from right to left as in the backward pass, preserving
         # floating point addition order across different batch sizes.
         columns, score = columns[::-1], score[::-1]
@@ -194,7 +195,8 @@ def _score_labeled(source, children, parents, markers, weights, means, labeled, 
 
 
 def score_parental_haplotypes(source, child_rows, parent_rows, markers, weights, means, *,
-                               labeled_bgen=None, mapfile=None, batch_size=None, num_threads=1):
+                               labeled_bgen=None, mapfile=None, batch_size=None, num_threads=1,
+                               chromosome_fallback=None):
     """Return centered paternal and maternal haplotype scores for observed children.
 
     ``source`` is an open observed genotype source. Child and parent rows
@@ -233,6 +235,6 @@ def score_parental_haplotypes(source, child_rows, parent_rows, markers, weights,
                        labeled_bgen, batch_size, num_threads, scores, called)
     elif not source.bed and source.phased:
         _score_inferred(source, child_rows[eligible], parent_rows[eligible], markers, weights, means, mapfile,
-                        batch_size, num_threads, scores, called)
+                        batch_size, num_threads, scores, called, chromosome_fallback)
     result[eligible[called]] = scores[called]
     return result

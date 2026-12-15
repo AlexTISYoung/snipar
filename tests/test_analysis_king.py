@@ -51,11 +51,14 @@ def test_phased_pgs_keeps_relatives_for_each_selected_proband(tmp_path):
     selected = ['1_0', '1001_0', '1005_0', '2000_0']
     keep = tmp_path / 'keep'
     keep.write_text('\n'.join(selected) + '\n')
+    plink = tmp_path / 'chr1.map'
+    rows = (DATA / 'genetic_map.txt').read_text().splitlines()[1:]
+    plink.write_text(''.join(f'1 . {cm} {bp}\n' for bp, cm in (row.split() for row in rows)))
     common = ['--vcf', DATA / 'chr_1.vcf.gz', '--keep', keep, '--chr_range', 1,
-              '--parent-origin-map', DATA / 'genetic_map.txt', '--weights', DATA / 'direct_weights.txt',
+              '--weights', DATA / 'direct_weights.txt',
               '--SNP', 'sid', '--A1', 'nt1', '--A2', 'nt2', '--beta_col', 'ldpred_beta']
-    run(pgs, tmp_path / 'known', *common, '--pedigree', DATA / 'pedigree.txt')
-    run(pgs, tmp_path / 'inferred', *common, '--king', DATA / 'king.kin0', '--agesex', DATA / 'agesex.txt')
+    run(pgs, tmp_path / 'known', *common, '--map', DATA / 'genetic_map.txt', '--pedigree', DATA / 'pedigree.txt')
+    run(pgs, tmp_path / 'inferred', *common, '--map', plink, '--king', DATA / 'king.kin0', '--agesex', DATA / 'agesex.txt')
     known, inferred = (pd.read_csv(tmp_path / f'{prefix}.pgs.txt', sep=r'\s+').set_index('IID').sort_index()
                        for prefix in ('known', 'inferred'))
     assert set(inferred.index) == set(selected)

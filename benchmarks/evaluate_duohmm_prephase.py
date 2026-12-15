@@ -161,7 +161,7 @@ def run_imputation(cohort, arm, python, threads, environment):
     link_input(segments, Path(f'{isolated}.segments.gz'))
     command = [str(python), '-m', 'snipar.scripts.impute', '--bgen', str(cohort.bgen), '--ibd', str(isolated),
                '--pedigree', str(cohort.fixture / 'pedigree.txt'), '--out', str(target), '--threads', str(threads),
-               '--parent_origin_map', str(cohort.fixture / 'map.txt'), '-silent_progress']
+               '--map', str(cohort.fixture / 'map.txt'), '-silent_progress']
     if soft:
         command += ['--ibd-posterior', str(posterior.resolve(strict=True))]
     if mode == 'sidecar' and origin.is_file():

@@ -144,8 +144,11 @@ def run(args):
 
 
 if __name__ == "__main__":
+    from snipar.map import add_map_argument
+
     p = argparse.ArgumentParser(description=__doc__)
-    for key in ("vcf","map","pedigree","out","qc","log"):
+    add_map_argument(p)
+    for key in ("vcf","pedigree","out","qc","log"):
         p.add_argument("--"+key,type=Path,required=True)
     p.add_argument("--chrom",required=True)
     p.add_argument("--bcftools",default="bcftools")

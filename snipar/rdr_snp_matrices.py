@@ -25,6 +25,7 @@ import tempfile
 import numpy as np
 
 from snipar import rdr_inputs
+from snipar.map import GeneticMap, add_map_argument
 from .rdr_snp_build import Accumulator
 from .rdr_snp_qc import TransmissionQC
 from .rdr_snp_duo import align_frequency, heterozygosity_adjustment, oriented_frequency
@@ -328,8 +329,10 @@ def _cm_positions(block, chrom, pos, coordinate_map):
     coordinates = np.full(len(pos), np.nan)
     for chromosome in np.unique(chrom):
         map_key = str(chromosome).removeprefix("chr")
-        if map_key in coordinate_map:
-            selected = chrom == chromosome
+        selected = chrom == chromosome
+        if isinstance(coordinate_map, GeneticMap):
+            coordinates[selected] = coordinate_map(map_key, pos[selected])
+        elif map_key in coordinate_map:
             bp, cm = coordinate_map[map_key]
             coordinates[selected] = np.interp(pos[selected], bp, cm, left=np.nan, right=np.nan)
     return coordinates
@@ -1102,31 +1105,6 @@ def _attach_phase(blocks, roster, phase_ids, phase_blocks, *, automatic=False):
         yield b
 
 
-def _read_map(path):
-    if not path:
-        return None
-    bychrom = defaultdict(list)
-    with _open(path) as f:
-        for l in f:
-            if not l.strip():
-                continue
-            chrom, _, cm, bp = l.split()
-            bychrom[chrom.removeprefix("chr")].append((int(bp), float(cm)))
-    result = {}
-    for chrom, items in bychrom.items():
-        bp, cm = (np.asarray(x) for x in zip(*sorted(items)))
-        if (
-            len(bp) < 2
-            or np.any(np.diff(bp) <= 0)
-            or np.any(~np.isfinite(cm))
-            or np.any(np.diff(cm) < 0)
-            or cm[-1] <= cm[0]
-        ):
-            raise ValueError(f"Invalid cM map for chromosome {chrom}")
-        result[chrom] = (bp, cm)
-    return result
-
-
 def _bed_inputs(prefix, width, chromosomes):
     paths = [prefix]
     if "@" in prefix:
@@ -1151,7 +1129,7 @@ def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
     from .vcf import _vcf_files, convert_vcf
 
     options = dict(chromosomes=chromosomes, duos=duos,
-                   origin_map=args.parent_origin_map, threads=args.threads)
+                   origin_map=args.genetic_map, threads=args.threads)
     if bgen:
         return phased_bgen(bgen, width, **options)
     paths = [path for pattern in vcf for _, path in _vcf_files(pattern, chromosomes)]
@@ -1217,8 +1195,9 @@ def main(argv=None, *, randomized=False):
     parser.add_argument("--chr_range", nargs="+", type=parseNumRange, action=NumRangeAction,
                         help="Autosomes to include, e.g. 1-22 or 22")
     parser.add_argument("--threads", type=int, default=1, help="Threads for parental origin inference")
-    parser.add_argument("--parent-origin-map", metavar="FILE",
-                        help="DuoHMM pposition/gposition map as for gwas.py. Use @ for chromosome.")
+    add_map_argument(parser)
+    parser.add_argument("--genome-build", choices=("GRCh37", "GRCh38"),
+                        help="Bundled genetic positions assume GRCh38. Supply --map for GRCh37.")
     parser.add_argument("--no-auto-origins", action="store_true",
                         help="Disable the phased-data duoHMM and reproduce the no-origin analysis.")
     parser.add_argument(
@@ -1237,10 +1216,6 @@ def main(argv=None, *, randomized=False):
     parser.add_argument(
         "--origins",
         help="Override automatic duoHMM with observed child,parent origin TSV: child_id, parent_id, chrom, start_bp/end_bp or start_cm/end_cm, hap (0/1)",
-    )
-    parser.add_argument(
-        "--map",
-        help="PLINK genetic map: chromosome, marker, cM, bp; required for cM origin intervals",
     )
     parser.add_argument(
         "--mask", help="Optional native callable mask for both kernels: chrom, start_cm, end_cm"
@@ -1316,18 +1291,10 @@ def main(argv=None, *, randomized=False):
     if args.no_auto_origins and (args.origins or separate):
         parser.error("--no-auto-origins cannot be combined with --origins or a phase scaffold")
     automatic = phased and not args.origins and not args.no_auto_origins
-    if automatic and args.map and not args.mask and not args.parent_origin_map:
-        # Also accept GWAS --map. Legacy PLINK maps keep their original role.
-        if "@" in args.map:
-            args.parent_origin_map, args.map = args.map, None
-        else:
-            with _open(args.map) as handle:
-                if {"pposition", "gposition"} <= set(handle.readline().split()):
-                    args.parent_origin_map, args.map = args.map, None
-    if args.parent_origin_map and not automatic:
-        parser.error("--parent-origin-map requires automatic origins on phased input")
+    args.genetic_map = GeneticMap(args.map, genome_build=args.genome_build)
     info = dict(method="supplied" if args.origins else "duoHMM" if automatic else "none",
-                separate_scaffold=separate, genetic_map=bool(args.parent_origin_map))
+                separate_scaffold=separate, genetic_map=automatic,
+                map_source=("supplied" if args.map else "deCODE_GRCh38") if automatic else None)
 
     def inputs(roster=None):
         if args.bfile:
@@ -1355,8 +1322,6 @@ def main(argv=None, *, randomized=False):
         return fresh
 
     origin = OriginCalls(args.origins) if args.origins else None
-    if (args.mask or (origin and origin.unit == "cm")) and not args.map:
-        parser.error("cM origin or callable-mask intervals require --map")
     manifest = build_snp_grms(
         blocks,
         sample,
@@ -1367,7 +1332,7 @@ def main(argv=None, *, randomized=False):
         maf_ld_file=args.maf_ld,
         maf_breaks=args.maf_breaks,
         origins=origin,
-        coordinate_map=_read_map(args.map),
+        coordinate_map=args.genetic_map,
         mask=args.mask,
         min_maf=args.min_maf,
         min_call_rate=args.min_call_rate,

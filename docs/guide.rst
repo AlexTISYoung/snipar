@@ -416,8 +416,9 @@ do not by themselves establish full siblinghood.
 For each child of a typed parent in the transmission designs, duoHMM uses flanking markers to identify the child's haplotype
 inherited from the genotyped parent. GWAS requires origin probability of at
 least 0.99 using flanking evidence, and drops missing or incompatible
-transmissions at that marker. Supply ``--parent-origin-map`` for genetic
-distances in cM. The fallback is 1 cM/Mb. The HMM can use flanking
+transmissions at that marker. By default, distances come from SNIPar's
+GRCh38 deCODE map. Supply :ref:`--map <common_genetic_map>` for another
+build or a custom map. The HMM can use flanking
 variants that later fail GWAS MAF or missingness filters. VCF site filters
 and a BGEN quality table apply before inference, so restricting the input
 to an isolated SNP removes the flanking evidence needed for duos. Each SNP's DGE

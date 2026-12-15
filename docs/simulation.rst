@@ -201,7 +201,7 @@ robust family model when you omit ``--imp``.
    snipar_example_data.py --dest phased_example
    cd phased_example
    gwas.py phenotype.txt --vcf chr_1.vcf.gz --pedigree pedigree.txt \
-       --parent-origin-map genetic_map.txt --out observed_@
+       --map genetic_map.txt --out observed_@
    python estimate_sim_effects.py observed_1.sumstats.hdf5 phenotype.effects.txt
 
 The final command reports the slope of estimated DGE on true DGE minus

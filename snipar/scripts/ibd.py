@@ -28,6 +28,7 @@ from snipar.resources import available_cpus
 from numba import config as numba_config
 import snipar.ibd
 from snipar import ibd_hbd_io, ibd_reference, sex_maps
+from snipar.map import add_map_argument
 import numpy as np
 from snipar.errors import UninformativeParentOffspringError, estimate_genotyping_error_rate
 from snipar.ibd_output import Relatedness
@@ -64,8 +65,7 @@ parser.add_argument("--make-reference", action="store_true",
                     help="Prepare marker frequencies and LD weights from an independent panel instead of fitting IBD.")
 parser.add_argument("--reference-keep", metavar="FILE",
                     help="For --make-reference, list unrelated reference IDs, one per line or FID IID.")
-parser.add_argument('--map', type=str, help='SHAPEIT-format genetic map with pposition (bp) and gposition (cM) '
-                                           'columns. SNIPar linearly extends the map at both ends.')
+add_map_argument(parser)
 parser.add_argument('--out',
                     type=str,
                     default = 'ibd',

@@ -141,7 +141,8 @@ def compute_robust_scores(weights, pedigree, *, bedfile=None, bgenfile=None, ids
             with _labeled_haplotypes(path) as labeled:
                 output[:, 4:] = score_parental_haplotypes(
                     source, children, parents, markers, effects, means, labeled_bgen=labeled,
-                    mapfile=parent_origin_map, batch_size=batch_size, num_threads=num_threads,
+                    mapfile=parent_origin_map, chromosome_fallback=chromosome,
+                    batch_size=batch_size, num_threads=num_threads,
                 )
     return pgarray(output, cohort[:, 1], sid=np.asarray(columns), fams=cohort[:, 0],
                    par_status=(parents < 0).astype(np.int8), ped=cohort)

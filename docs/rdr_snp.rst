@@ -45,7 +45,8 @@ BED files must use the same sample order.
 A PLINK prefix refers to a BED, BIM and FAM. The alternative ``--vcf`` takes one
 or more VCF or gzipped VCF files with diploid GT and the same sample IDs. Align
 all inputs to the same reference build. For a panel restricted to the IBD callable map,
-pass ``--mask callable.tsv --map autosomes.map``. The mask has tab-separated
+pass ``--mask callable.tsv`` and use the same map as the IBD analysis.
+The mask has tab-separated
 ``chrom start_cm end_cm`` columns. It applies the same half-open intervals to
 both SNP kernels. Allele frequencies and call rates use
 all genotype columns. VCF input retains sites marked PASS or dot. The optional ``--genotyped`` roster
@@ -65,7 +66,7 @@ filenames or prefixes in chromosome order. For example, to prepare
 matrices for two chromosomes from directly typed SNPs::
 
    snipar-rdr snp-grm --bgen panel/chr1.bgen panel/chr2.bgen \
-       --pedigree pedigree.txt --parent-origin-map maps/chr@.txt --out panel.matrices
+       --pedigree pedigree.txt --out panel.matrices
 
 The pattern ``--bgen 'panel/chr@.bgen'`` selects the matching autosomes
 1–22 in numeric order. Check the files printed by the command. Use all
@@ -90,10 +91,13 @@ is compatible with the observed parent. Each genotyped sibling is included.
 Where any required call is unresolved, the ordinary sibling contrast
 remains available. A lone duo contributes no deviation at that marker.
 
-Use one source per chromosome, including the flanking markers. The
-``--parent-origin-map`` file has ``pposition`` (bp) and ``gposition`` (cM)
-as in GWAS. The default approximation is 1 cM per Mb. The ``--map`` option
-also accepts this GWAS format when no cM mask or explicit origins are used.
+Use one source per chromosome, including the flanking markers. As in
+robust GWAS, the default is SNIPar's sex-averaged deCODE map for GRCh38
+autosomes. Supply ``--map`` for other builds. Both the headered
+``pposition gposition`` format and four-column PLINK maps are supported.
+The :ref:`same map <common_genetic_map>` supplies duoHMM distances and the
+cM coordinates used for masks and supplied parental-origin intervals.
+
 For VCF, the shared SNIPar converter checks phase consistency. An unphased
 file or incompatible phase sets leave only genotype contrasts. Check
 ``parental_origin``, ``supported_duo_family_loci`` and ``possible_duo_family_loci``
@@ -139,7 +143,8 @@ names with ``--phase-bgen phase/chr1.bgen phase/chr2.bgen``.
 List all chromosomes to orient. The origin TSV has ``child_id parent_id chrom
 start_cm end_cm hap`` or ``start_bp end_bp`` in place of the two cM coordinates.
 Intervals are half-open, and ``hap`` is 0 or 1 in the child's phased genotype.
-Supply the four-column PLINK map (chromosome, marker, cM, bp) for cM intervals. For a separate scaffold, sort each panel in genomic
+For cM intervals, use the map on which the intervals were defined.
+For a separate scaffold, sort each panel in genomic
 order. The software aligns alleles, compares overlapping direct calls against
 the phased scaffold, and uses only explicitly phased offspring copies on supported family intervals at concordant sites.
 The direct calls determine the SNP relationship throughout.

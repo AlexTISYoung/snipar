@@ -1,8 +1,66 @@
 from numba import njit
 from gzip import open as gzip_open
+from itertools import chain
 import numpy as np
 from os import path
 import snipar
+
+
+def add_map_argument(parser):
+    """Expose the same common genetic map option in each command."""
+    parser.add_argument(
+        "--map", metavar="FILE",
+        help="Genetic map with pposition (bp) and gposition (cM) columns, or a "
+             "four-column PLINK map (chromosome, marker, cM, bp). Use @ for the "
+             "chromosome number. The bundled deCODE map assumes GRCh38 autosomes.",
+    )
+
+
+def chromosome_key(chrom):
+    if chrom is None:
+        return ""
+    value = str(chrom).lower().removeprefix("chr").removesuffix(".0")
+    return str(int(value)) if value.isdecimal() else value
+
+
+class GeneticMap:
+    """Interpolate the common map, reusing anchors across blocks and marker scans."""
+
+    def __init__(self, filename=None, *, genome_build=None, warn=True):
+        self.filename = filename
+        self.genome_build = genome_build
+        self.warn = warn
+        self._anchors = {}
+
+    def anchors(self, chrom):
+        """Return the bp and cM vectors for a single chromosome."""
+        from snipar.map_panel import reference, warn_default
+
+        chrom = chromosome_key(chrom)
+        if self.filename is not None:
+            if "@" in str(self.filename) and not chrom:
+                raise ValueError("Cannot expand @ in --map without a chromosome. "
+                                 "Specify the chromosome or supply a single map filename.")
+            filename = str(self.filename).replace("@", chrom)
+            if filename not in self._anchors:
+                self._anchors[filename] = _read_maps(filename)
+            return _select_map(self._anchors[filename], chrom)
+        if self.genome_build == "GRCh37":
+            raise ValueError("GRCh37 requires an explicit --map or a populated BIM genetic map")
+        if chrom not in self._anchors:
+            self._anchors[chrom] = reference(chrom)
+            if self.warn:
+                warn_default()
+                self.warn = False
+        return self._anchors[chrom]
+
+    def __call__(self, chrom, positions):
+        bp, cm = self.anchors(chrom)
+        positions = np.asarray(positions)
+        output = np.interp(positions, bp, cm)
+        _linear_endpoints(positions, output, bp, cm)
+        return output
+
 
 @njit
 def pos_to_cM(pos, boundaries, cM_pos):
@@ -23,22 +81,62 @@ def decode_map_from_pos(chrom, pos, *, extrapolate=False):
     return output
 
 
-def read_map_anchors(mapfile):
-    """Read increasing physical anchors and nondecreasing cM, including plateaus."""
-    opener = gzip_open if str(mapfile).endswith('.gz') else open
-    with opener(mapfile, 'rt') as stream:
-        header = stream.readline().split()
-    if "pposition" not in header or "gposition" not in header:
-        raise ValueError("Map file must contain columns pposition and gposition")
+def _read_maps(mapfile):
+    """Read one headered curve or a PLINK map grouped by chromosome."""
+    opener = gzip_open if str(mapfile).endswith((".gz", ".bgz")) else open
+    with opener(mapfile, "rt") as stream:
+        first = next((line for line in stream if line.strip()), "")
+        header = first.split()
+        if "pposition" in header and "gposition" in header:
+            bp, cm = np.loadtxt(stream, usecols=(header.index("pposition"), header.index("gposition")),
+                                ndmin=2, unpack=True)
+            return {None: _validate_anchors(np.ascontiguousarray(bp), np.ascontiguousarray(cm))}
+        if len(header) != 4:
+            raise ValueError("Map file must contain columns pposition and gposition "
+                             "or four PLINK columns (chromosome, marker, cM, bp)")
+        # PLINK .map files are headerless. Also accept a labelled export.
+        if [field.lower() for field in header] not in (["chr", "snp", "cm", "bp"],
+                                                       ["chrom", "id", "cm", "pos"]):
+            stream = chain((first,), stream)
+        data = np.loadtxt(stream, dtype=[("chrom", "U16"), ("cm", float), ("bp", float)],
+                          usecols=(0, 2, 3), ndmin=1)
+    if not data.size:
+        raise ValueError("Map file must contain at least one position")
+    labels, codes = np.unique(data["chrom"], return_inverse=True)
+    keys = np.array([chromosome_key(label) for label in labels])
+    chrom = keys[codes]
+    result = {}
+    for key in np.unique(keys):
+        rows = data[chrom == key]
+        order = np.argsort(rows["bp"])
+        result[key] = _validate_anchors(rows["bp"][order], rows["cm"][order])
+    return result
 
-    bp_pos, cm_pos = np.loadtxt(
-        mapfile, usecols=(header.index("pposition"), header.index("gposition")),
-        skiprows=1, ndmin=2, unpack=True,
-    )
+
+def _select_map(curves, chrom):
+    if None in curves:
+        return curves[None]
+    if not chrom:
+        if len(curves) == 1:
+            return next(iter(curves.values()))
+        raise ValueError("A chromosome is required for a multi-chromosome PLINK map")
+    if chrom not in curves:
+        raise ValueError(f"No genetic map for chromosome {chrom}")
+    return curves[chrom]
+
+
+def read_map_anchors(mapfile, chrom=None):
+    """Read increasing physical anchors and nondecreasing cM, including plateaus."""
+    return GeneticMap(mapfile).anchors(chrom)
+
+
+def _validate_anchors(bp_pos, cm_pos):
     if not cm_pos.size:
         raise ValueError("Map file must contain at least one position")
     if not np.isfinite(cm_pos).all() or not np.isfinite(bp_pos).all():
         raise ValueError("Map cannot have non-finite positions")
+    if bp_pos[0] < 0:
+        raise ValueError("Map file cannot have negative physical positions")
     if (np.diff(bp_pos) <= 0).any():
         raise ValueError("Physical positions in the map must be strictly increasing")
     if cm_pos[0] < 0:
@@ -51,9 +149,9 @@ def read_map_anchors(mapfile):
     return bp_pos, cm_pos
 
 
-def get_map_positions(mapfile, gts, min_map_prop=0.5, *, extrapolate=False):
+def get_map_positions(mapfile, gts, min_map_prop=0.5, *, extrapolate=False, chrom=None):
     """Interpolate cM positions, using all map anchors if min_map_prop is None."""
-    bp_pos, cm_pos = read_map_anchors(mapfile)
+    bp_pos, cm_pos = read_map_anchors(mapfile, chrom)
     if min_map_prop is not None and cm_pos.size > 1 and cm_pos[0] == cm_pos[-1]:
         raise ValueError("Map file has no variation")
     if min_map_prop is None:

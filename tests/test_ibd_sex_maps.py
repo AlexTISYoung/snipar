@@ -1,4 +1,5 @@
 """Paternal and maternal transitions, parental origin and common reporting lengths."""
+import gzip
 from types import SimpleNamespace
 
 import h5py
@@ -7,6 +8,7 @@ import pytest
 
 from snipar import map_panel, sex_maps, ibd_prephase
 from snipar.ibd_phased import infer_phased_pair_ibd
+from snipar.map import GeneticMap, read_map_anchors
 from snipar.scripts import ibd
 
 
@@ -45,13 +47,44 @@ def test_bundled_coordinates_and_export(tmp_path, capsys):
     explicit = sex_maps.resolve("chr22", sex_maps.from_args(args))
     np.testing.assert_allclose(sex_maps.coordinates(pos, default), sex_maps.coordinates(pos, explicit))
     source = SimpleNamespace(bed=False)
-    np.testing.assert_allclose(
-        analysis._ibd_map(source, 22, pos, None), analysis._ibd_map(source, 22, pos, tmp_path / "average22"),
-        rtol=1.e-13,
-    )
+    expected = analysis._ibd_map(source, 22, pos, None)
+    for name in ("average22", "average@.map"):
+        np.testing.assert_allclose(analysis._ibd_map(source, 22, pos, tmp_path / name),
+                                   expected, rtol=1.e-13)
     assert "GRCh38" in capsys.readouterr().err
     with pytest.raises(ValueError, match="GRCh37"):
         analysis._ibd_map(source, 22, pos, None, genome_build="GRCh37")
+
+
+def test_common_map_formats_and_chromosome_selection(tmp_path):
+    plink = tmp_path / "genome.map.gz"
+    with gzip.open(plink, "wt") as stream:
+        stream.write("2 a 6 200\nchr01 b 0 100\n2 c 4 100\n1 d 2 200\nchr1 e 2 300\n")
+    named = tmp_path / "chr1.map"
+    named.write_text("gposition marker pposition\n0 b 100\n2 d 200\n2 e 300\n")
+    pos = np.array([50, 100, 150, 250, 350])
+    curve = GeneticMap(plink, genome_build="GRCh37")
+    expected = [-1, 0, 1, 2, 2]
+    np.testing.assert_allclose(curve("chr1", pos), expected)
+    np.testing.assert_allclose(GeneticMap(tmp_path / "chr@.map")("01", pos), expected)
+    np.testing.assert_allclose(curve(2, pos), [3, 4, 5, 7, 9])
+    with pytest.raises(ValueError, match="chromosome 3"):
+        curve(3, pos)
+    with pytest.raises(ValueError, match="multi-chromosome"):
+        read_map_anchors(plink)
+
+
+@pytest.mark.parametrize("rows, error", [
+    ("1 a 1 100\n1 b 2 100\n", "strictly increasing"),
+    ("1 a 2 100\n1 b 1 200\n", "monotonic"),
+    ("1 a nan 100\n", "non-finite"),
+    ("1 a 0\n", "PLINK"),
+])
+def test_invalid_plink_map_does_not_fall_back_to_bundled_map(tmp_path, rows, error):
+    filename = tmp_path / "invalid.map"
+    filename.write_text(rows)
+    with pytest.raises(ValueError, match=error):
+        GeneticMap(filename)(1, np.array([100, 200]))
 
 
 def test_custom_map_validation_and_build_guard(tmp_path, capsys):

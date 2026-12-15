@@ -124,7 +124,7 @@ def test_both_formats_match_robust_transmissions_and_sibling_correction(tmp_path
                 for k, p, copy in [("a", "p", 0), ("b", "p", 1), ("d", "m", 1)]))
     bgen = ["--bgen", str(tmp_path / "g@")]
     vcf = ["--vcf", str(tmp_path / "g@.vcf")]
-    opts = ["--parent-origin-map", origin_map]
+    opts = ["--map", origin_map]
     for tag, flags in [("raw", bgen+opts), ("vcf", vcf+opts),
                        ("separate", vcf + ["--phase-bgen", str(tmp_path / "g@")] + opts),
                        ("manual", bgen + ["--origins", str(tmp_path / "origins")]),
@@ -141,6 +141,62 @@ def test_both_formats_match_robust_transmissions_and_sibling_correction(tmp_path
         np.testing.assert_allclose(q, 0 if tag == "none" else z.T @ z / 48, atol=1e-6)
         np.testing.assert_allclose(np.load(folder / "common/K.npy"),
                                    np.load(tmp_path / "raw/common/K.npy"), atol=1e-6)
+
+
+def test_one_map_for_grdr_duohmm_and_cm_mask(tmp_path, monkeypatch):
+    from snipar.imputation import duo_transmit
+
+    panel(tmp_path)
+    panel(tmp_path, 2)
+    (tmp_path / "map2").write_text("pposition gposition\n10 0\n4850 0.02\n")
+    (tmp_path / "both.map").write_text(
+        "1 a 0 10\n2 a 0 10\nchr1 b 0.01 4850\nchr2 b 0.02 4850\n")
+    (tmp_path / "mask").write_text("chrom\tstart_cm\tend_cm\n1\t0\t0.005\n2\t0\t0.005\n")
+    seen = []
+    original = duo_transmit.recombination_probabilities
+
+    def capture(pos, cm):
+        seen.append(np.diff(cm))
+        return original(pos, cm)
+
+    monkeypatch.setattr(duo_transmit, "recombination_probabilities", capture)
+    for name, path in [("named", "map@"), ("plink", "both.map")]:
+        folder = tmp_path / name
+        seen.clear()
+        main(["snp-grm", "--bgen", str(tmp_path / "g@"), "--pedigree", str(tmp_path / "ped"),
+              "--map", str(tmp_path / path), "--genome-build", "GRCh37",
+              "--mask", str(tmp_path / "mask"), "--block-size", "7", "--out", str(folder)])
+        meta = json.loads((folder / "manifest.json").read_text())
+        assert meta["parental_origin"]["map_source"] == "supplied"
+        assert meta["bins"][0]["markers"] == 24 + 12
+        assert len(seen) == 2
+        for distances, span in zip(seen, [0.01, 0.02]):
+            np.testing.assert_allclose(distances, span * 100 / 4840)
+    for kernel in ("K.npy", "Q.npy"):
+        np.testing.assert_array_equal(np.load(tmp_path / "named/common" / kernel),
+                                      np.load(tmp_path / "plink/common" / kernel))
+
+
+def test_automatic_origin_uses_ibd_default_map(tmp_path, monkeypatch):
+    from snipar import ibd
+    from snipar.imputation import duo_transmit
+
+    panel(tmp_path, 22)
+    original = duo_transmit.recombination_probabilities
+    seen = []
+
+    def capture(pos, cm):
+        expected = ibd._ibd_map(SimpleNamespace(bed=False), 22, pos, None)
+        np.testing.assert_allclose(np.diff(cm), np.diff(expected))
+        seen.append(len(pos))
+        return original(pos, cm)
+
+    monkeypatch.setattr(duo_transmit, "recombination_probabilities", capture)
+    args = ["snp-grm", "--bgen", str(tmp_path / "g22"), "--pedigree", str(tmp_path / "ped")]
+    main([*args, "--out", str(tmp_path / "default")])
+    assert seen == [48]
+    with pytest.raises(ValueError, match="GRCh37"):
+        main([*args, "--genome-build", "GRCh37", "--out", str(tmp_path / "wrong_build")])
 
 
 def test_phased_run_without_bins_and_with_shared_gwas_files(tmp_path):
@@ -172,6 +228,7 @@ def test_phased_run_without_bins_and_with_shared_gwas_files(tmp_path):
     assert np.isfinite(float(fit[0]["fitted_se"]))
     meta = json.loads((tmp_path / "fit/manifest.json").read_text())
     assert meta["parental_origin"]["method"] == "duoHMM"
+    assert meta["parental_origin"]["map_source"] == "deCODE_GRCh38"
     assert meta["bins"][0]["supported_duo_family_loci"] > 0
     assert meta["children"] == len(people)
     assert meta["result"]["sampling_se_file"] == "fitted_components.tsv"

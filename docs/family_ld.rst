@@ -36,8 +36,9 @@ reference, for example from phased genotypes and inferred relationships, run::
 The same observed PLINK BED, BGEN and diploid VCF inputs and pedigree or KING
 options as ``gwas.py`` are available. Use ``--vcf`` for phased or unphased
 VCF. PED fields are FID, IID, FATHER_ID and MOTHER_ID. KING FS and PO
-relationships use a companion table with IID, age and sex (M/F). Supply an
-optional ``--map`` as in the observed GWAS for phased duos. ``--keep`` takes
+relationships use a companion table with IID, age and sex (M/F). For phased
+duos, use the same :ref:`--map <common_genetic_map>` as the observed GWAS.
+Omit it in both commands for the bundled GRCh38 deCODE map. ``--keep`` takes
 one eligible proband IID per line. Other genotyped members of the same
 family still supply parental dosages or the sibship mean. Select probands
 representative of those tested for the traits. In the absence of a keep

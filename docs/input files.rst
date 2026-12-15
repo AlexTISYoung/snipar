@@ -72,20 +72,24 @@ to select chromosomes.
 
 .. _family_genetic_map:
 
+.. _common_genetic_map:
+
 Genetic map
 -----------
 
-On GRCh38 autosomes, SNIPar can use the bundled deCODE map. The program
-warns when it selects this default. A populated BIM cM column takes
-precedence. See the :ref:`crossover map options <ibd_transition_maps>`
-and :ref:`independent AF and LD reference format <ibd_reference_panel>`.
+On GRCh38 autosomes, omit ``--map`` to use the sex-averaged deCODE map
+distributed with SNIPar. SNIPar warns when it uses this default. For
+sibling IBD, informative BIM cM values take precedence over the bundled
+map. An explicit ``--map`` takes precedence over both. Use a map matching
+the genome build of your genotypes. SNIPar does not convert coordinates.
 
-For sibling IBD or duoHMM, ``--map chr_@.map`` supplies one map per
-chromosome. It is a whitespace-delimited text file (optionally gzipped)
-with a header containing ``pposition`` in base pairs and ``gposition``
-in centimorgans. Use strictly increasing physical positions, nondecreasing
-genetic positions and the same genome build as the genotypes. Additional
-columns are ignored. For example, two records in a chromosome map might read
+The IBD, imputation, GWAS, family LD, PGS and SNP GRDR commands all
+accept the same two formats. Use whitespace-delimited text, optionally
+gzipped. For one file per chromosome, pass a pattern such as
+``--map chr_@.map``. SNIPar replaces ``@`` with the chromosome number.
+
+A headered file describes one chromosome. Give ``pposition`` in base
+pairs and ``gposition`` in centimorgans. Extra columns are ignored.
 
 .. code-block:: text
 
@@ -93,12 +97,22 @@ columns are ignored. For example, two records in a chromosome map might read
    100000    0.12
    200000    0.20
 
-The IBD code assigns positions between anchors by interpolation. Outside
-the map it extends the slope of the first or last interval to cover the
-input markers. This preserves flanking variants when they pass the usual
-genotype and IBD filters. To supply this map to the duoHMM for phased
-observed-only GWAS or family PGS, use ``--parent-origin-map chr_@.map``
-with ``gwas.py`` or ``pgs.py``.
+A four-column PLINK file gives chromosome, marker ID, cM and bp in that
+order, without a header. It can contain several chromosomes. For example,
+pass ``--map autosomes.map`` to use one file for the entire analysis.
+
+.. code-block:: text
+
+   1 rs1 0.12 100000
+   1 rs2 0.20 200000
+   2 rs3 0.05 100000
+   2 rs4 0.18 200000
+
+Within a chromosome, use strictly increasing physical positions and
+nondecreasing genetic positions. SNIPar interpolates linearly between
+anchors and extends the slope of the nearest interval at either end.
+See the :ref:`crossover map options <ibd_transition_maps>` for the
+separate paternal and maternal maps used for phased IBD.
 
 Pedigree 
 ---------

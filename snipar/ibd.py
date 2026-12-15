@@ -5,10 +5,9 @@ from pathlib import Path
 import re
 from shutil import disk_usage
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from typing import NamedTuple
 from numba import get_num_threads, njit, prange
-from snipar.map import get_map_positions
+from snipar.map import GeneticMap
 from snipar.ld import compute_ld_scores_packed, pack_ld_hardcalls
 import numpy as np
 from snipar.observed import allele_stats, open_observed
@@ -596,9 +595,7 @@ def _workspace(stack, scratch, name, shape, dtype, memory, order='C'):
 
 
 def _ibd_map(source, chrom, positions, mapfile, *, ordered_bim=True, genome_build=None, warn=True):
-    if mapfile is not None:
-        return get_map_positions(mapfile, SimpleNamespace(pos=positions), min_map_prop=None, extrapolate=True)
-    if source.bed:
+    if mapfile is None and source.bed:
         # Keep the map in float64. The BED reader exposes a float32 cM
         # field, which can move a pair across the exact LD window boundary.
         genetic_map = np.loadtxt(Path(source.reader.location).with_suffix('.bim'),
@@ -609,20 +606,7 @@ def _ibd_map(source, chrom, positions, mapfile, *, ordered_bim=True, genome_buil
             if ordered_bim and np.any(np.diff(genetic_map) < 0):
                 raise ValueError('BIM genetic map must be nondecreasing')
             return genetic_map
-    if genome_build == 'GRCh37':
-        raise ValueError('GRCh37 requires an explicit --map or a populated BIM genetic map')
-    from snipar.map_panel import reference, warn_default
-    from snipar.map import _linear_endpoints
-    if str(chrom) not in {str(k) for k in range(1, 23)}:
-        raise ValueError('The default map requires an autosome. Supply --chrom or --map.')
-    if warn:
-        warn_default()
-    # Interpolate the same anchors exported by snipar-maps. This also
-    # keeps hap-IBD cutoffs, LD windows and sibling lengths on one scale.
-    bp, cm = reference(chrom)
-    output = np.interp(positions, bp, cm)
-    _linear_endpoints(positions, output, bp, cm)
-    return output
+    return GeneticMap(mapfile, genome_build=genome_build, warn=warn)(chrom, positions)
 
 
 def _joint_families(row_pairs, eligible=None):

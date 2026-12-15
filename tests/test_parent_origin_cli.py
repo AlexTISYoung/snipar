@@ -20,16 +20,17 @@ def test_phased_imputation_across_a_phase_switch(tmp_path):
         child = "0|1" if marker < switch else "1|0"
         records.append(f"1\t{position}\ts{marker}\tA\tG\t.\tPASS\t.\tGT\t{parent}\t{child}\n")
     vcf.write_text(header + "".join(records))
-    genetic_map = tmp_path / "map.txt"
+    genetic_map = tmp_path / "map1.txt"
     genetic_map.write_text("pposition gposition\n100 0\n300 0.001\n")
     common = ["--vcf", str(vcf), "--pedigree", str(pedigree), "--threads", "1",
-              "--parent_origin_map", str(genetic_map), "-silent_progress"]
+              "--map", str(tmp_path / "map@.txt"), "-silent_progress"]
     for name, options in (("whole", []), ("blocks", ["--chunks", "4"]),
                           ("legacy", ["--no_parent_origin", "--chunks", "4"])):
         impute.main(impute.parser.parse_args([*common, *options, "--out", str(tmp_path / name)]))
 
     perm = np.random.default_rng(42).permutation(len(positions))
     vcf.write_text(header + "".join(records[index] for index in perm))
+    genetic_map.write_text("1 a 0 100\n1 b 0.001 300\n")
     impute.main(impute.parser.parse_args([*common, "--chunks", "4", "--out", str(tmp_path / "shuffled")]))
 
     with (h5py.File(tmp_path / "whole.hdf5") as whole, h5py.File(tmp_path / "blocks.hdf5") as blocks,

@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from snipar.family_ld import VARIANT, fit_moments, read_sumstats
+from snipar.map import add_map_argument
 from snipar.genotype_cli import add_analysis_pedigree_options, add_vcf_options
 from snipar.numrange import parseNumRange, NumRangeAction
 
@@ -173,7 +174,7 @@ def reference_options(r):
         "--keep", help="One eligible proband IID per line; their genotyped relatives supply contrasts"
     )
     r.add_argument("--chr_range", type=parseNumRange, nargs="*", action=NumRangeAction)
-    r.add_argument("--map", "--parent-origin-map", help="DuoHMM recombination map as for gwas.py; optional @")
+    add_map_argument(r)
     r.add_argument(
         "--scale-file",
         help="Shared CHR SNP A1 A2 SCALE table; optional POS. Defines causal panel/units.",

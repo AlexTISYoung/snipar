@@ -21,6 +21,7 @@ Results:
 """
 import argparse
 from snipar.numrange import parseNumRange, NumRangeAction
+from snipar.map import GeneticMap, add_map_argument
 from snipar.docgen import get_parser_doc
 from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options, family_vcf_samples,
                                  genotype_inputs, load_analysis_pedigree)
@@ -48,9 +49,7 @@ parser.add_argument('--hybrid', action='store_true',
                     help='Fit a robust phased GWAS using observed family contrasts for up to two genotyped '
                          'full siblings and imputed parental genotypes for larger sibships. Supply the full '
                          'pedigree (or KING and age/sex) and --imp from family.py --impute --min-sibship-size 3.')
-parser.add_argument('--parent-origin-map', '--map', metavar='FILE',
-                    help='Genetic map with pposition (bp) and gposition (cM) columns for duoHMM in '
-                         'phased GWAS when transmissions are inferred. Use @ for chromosome numbers.')
+add_map_argument(parser)
 sib_transmission_options = parser.add_mutually_exclusive_group()
 sib_transmission_options.add_argument('--no-sibling-transmissions', action='store_true',
                     help='Use only the sibling contrast in one-parent sibships in phased observed-only GWAS. '
@@ -94,8 +93,8 @@ def _read_analysis_phenotype(args):
 def _reject_transmission_options(args, *, allow_map=False):
     if getattr(args, 'no_sibling_transmissions', False) or getattr(args, 'sibling_transmission_model', None):
         raise ValueError('Sibling transmission options require the phased observed-only estimator and no --imp')
-    if getattr(args, 'parent_origin_map', None) and not allow_map:
-        raise ValueError('--parent-origin-map requires phased observed BGEN or VCF for robust GWAS')
+    if getattr(args, 'map', None) and not allow_map:
+        raise ValueError('--map requires phased observed BGEN or VCF for robust GWAS')
 
 
 def _hybrid_files(args):
@@ -105,7 +104,7 @@ def _hybrid_files(args):
     from snipar.utilities import open_bgen, parse_obsfiles
 
     files, chroms = parse_obsfiles(args.bgen, 'bgen', chromosomes=args.chr_range)
-    if chroms[0] == 0 and any('@' in str(value) for value in (args.imp, args.out, args.parent_origin_map)):
+    if chroms[0] == 0 and any('@' in str(value) for value in (args.imp, args.out, args.map)):
         if args.chr_range is not None and len(args.chr_range) == 1:
             chroms[0] = args.chr_range[0]
         else:
@@ -400,6 +399,7 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
                                      family_labels, False)
     ######### Process chromosomes ###########
     start = time.time()
+    genetic_map = GeneticMap(getattr(args, 'map', None))
     for i in range(chroms.shape[0]):
         if args.bed is not None:
             print('Observed genotypes file: '+bedfiles[i])
@@ -420,7 +420,7 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
                            max_missing=args.max_missing, min_maf=args.min_maf,  
                            no_hdf5_out=args.no_hdf5_out, no_txt_out=False, cpus=cpus, add_jitter=False,
                            batch_size=args.batch_size, threads=threads, family_labels=family_labels,
-                           inference_model=inference_model, mapfile=getattr(args, 'parent_origin_map', None),
+                           inference_model=inference_model, mapfile=genetic_map,
                            sibling_transmissions=not getattr(args, 'no_sibling_transmissions', False),
                            sibling_transmission_model=getattr(args, 'sibling_transmission_model', None) or 'joint',
                            hybrid=hybrid,

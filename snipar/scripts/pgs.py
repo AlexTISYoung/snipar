@@ -45,6 +45,7 @@ import numpy as np
 import snipar.pgs as pgs
 import snipar.read as read
 from snipar.docgen import get_parser_doc
+from snipar.map import GeneticMap, add_map_argument
 from snipar.utilities import parse_filelist, parse_obsfiles
 from snipar.numrange import parseNumRange, NumRangeAction
 from numba import set_num_threads
@@ -84,9 +85,7 @@ origin_input = parser.add_mutually_exclusive_group()
 origin_input.add_argument('--parent-origin', metavar='FILE',
                           help='Use paternal-first, maternal-second offspring haplotypes from family.py. '
                                'Supply the .bgen, .vcf or .vcf.gz file alongside observed genotypes. Use @ for chromosomes.')
-origin_input.add_argument('--parent-origin-map', metavar='FILE',
-                          help='Genetic map for duoHMM inference with pposition (bp) and gposition (cM) columns. '
-                               'Use @ for chromosomes.')
+add_map_argument(origin_input)
 parser.add_argument('--fit_sib', action='store_true', default=False, help='Fit indirect effects from siblings')
 parser.add_argument('--parsum',action='store_true',default = False, help='Use the sum of maternal and paternal PGS in the regression (useful when imputed from sibling data alone)')
 parser.add_argument('--grandpar',action='store_true',default=False,help='Calculate imputed/observed grandparental PGS for individuals with both parents genotyped')
@@ -136,7 +135,7 @@ def main(args):
     explicit_robust = getattr(args, 'robust', False)
     generation_model = _explicit_generation_model(args)
     robust = explicit_robust or (args.weights is not None and args.imp is None and not generation_model)
-    supplied_origin = getattr(args, 'parent_origin', None) or getattr(args, 'parent_origin_map', None)
+    supplied_origin = getattr(args, 'parent_origin', None) or getattr(args, 'map', None)
     if supplied_origin and (not robust or args.weights is None):
         raise ValueError('Parent-of-origin options require robust scoring with --weights')
     if robust:
@@ -188,13 +187,14 @@ def _compute_robust(args, weights, pedigree, ids, threads):
     # Explicit --robust with --imp retains the four-design workflow. With
     # observed input alone, use transmission designs only with phase or labels.
     phased = args.imp is not None or parent_origin is not None or (kind == 'bgen' and all_bgen_phased(files))
+    genetic_map = GeneticMap(getattr(args, 'map', None))
     total = None
     for path, imputed_path, chromosome in zip(files, imputed, chromosomes):
         current_pedigree = pedigree if pedigree is not None else read.build_ped_from_par_gts(imputed_path)[0]
         scores = compute_robust_scores(
             weights, current_pedigree, **{kind + 'file': path}, ids=ids,
             parent_origin=parent_origin,
-            parent_origin_map=getattr(args, 'parent_origin_map', None),
+            parent_origin_map=genetic_map,
             chromosome=chromosome, batch_size=args.batch_size, num_threads=threads, phased=phased,
         )
         if scores is not None:

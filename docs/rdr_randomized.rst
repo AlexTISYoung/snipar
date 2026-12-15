@@ -33,9 +33,11 @@ The analysis includes autosomal SNPs passing QC at 1% MAF or higher.
 
    snipar-rdr snp-rhe --bgen 'genotypes/chr@' --pedigree pedigree.txt \
      --phenotypes height.txt --pheno height_std --min_maf 0.01 \
-     --parent-origin-map 'maps/chr@.txt' --between-only --out height_grdr
+     --between-only --out height_grdr
 
-The map is optional. For phased BGEN and VCF, the robust GWAS duoHMM
+This example uses the bundled GRCh38 deCODE map. If the GWAS used a
+custom map, supply the same :ref:`--map <common_genetic_map>` here.
+For phased BGEN and VCF, the robust GWAS duoHMM
 assigns parental origin automatically. See :ref:`rdr_phased_bgen`.
 With unphased BED (``--bed array``) a lone duo needs a separate phased
 scaffold. The between-family score retains sibling contrasts across
