@@ -1,0 +1,35 @@
+{
+  "seed": 1167,
+  "families": 150,
+  "reference_per_source": 64,
+  "min_bp": 2900,
+  "markers": 10145,
+  "start": 16052080,
+  "end": 51227030,
+  "cm": 74.10180900760952,
+  "filters": {
+    "positions": 1102381,
+    "outside_map": 234,
+    "low_maf": 131836,
+    "variant_filter": 6170,
+    "spacing": 952882,
+    "duplicate_position": 1114
+  },
+  "inputs_sha256": {
+    "vcf": "a90c16c4ff2b3196476d506ae13cb3047fae8670163c7c932c4b0239aef3daf5",
+    "panel": "b4023dc6ee2d62ee89c8d4d347db4d348e65518d66d346574cdae7a4bbd76858",
+    "map": "f5252f6431901c0c082895f8c4a117a4f2429c7969719a616dadbff6a4cf6f48"
+  },
+  "samples": 375,
+  "children": 225,
+  "switch_rate": 2.0,
+  "generations": 8.0,
+  "switch_events": 564,
+  "switch_intervals": 562,
+  "single_source_pairs": 15,
+  "generating": [
+    8.0,
+    -5.0
+  ],
+  "units": "simulated outcome units per full source fraction replacing C"
+}

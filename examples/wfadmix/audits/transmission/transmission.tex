@@ -1,0 +1,367 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=24mm,top=25mm,bottom=24mm,headheight=15pt,headsep=11mm,footskip=12mm]{geometry}
+\usepackage{amsmath,amssymb,mathtools}
+\usepackage{newtxtext,newtxmath}
+\usepackage[scale=.93]{sourcesanspro}
+\usepackage{microtype,graphicx,booktabs,array,xcolor,colortbl,fancyhdr,enumitem}
+\usepackage[hidelinks,pdfauthor={WFAdmix methods},pdftitle={When inherited ancestry predicts more or less than the founder difference}]{hyperref}
+\definecolor{ink}{HTML}{162E42}
+\definecolor{teal}{HTML}{006C68}
+\definecolor{umber}{HTML}{AC441C}
+\definecolor{mist}{HTML}{EAF4F2}
+\definecolor{slate}{HTML}{435F72}
+\hypersetup{colorlinks=true,urlcolor=teal,linkcolor=teal,citecolor=teal}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\sffamily\small\bfseries\color{teal}SNIPar\quad /\quad WFAdmix}
+\fancyhead[R]{\sffamily\small\color{slate}Transmission, mating and recombination}
+\fancyfoot[L]{\sffamily\small\color{slate}Methods note\quad /\quad 13 December 2026}
+\fancyfoot[R]{\sffamily\small\color{slate}\thepage\quad /\quad \pageref*{lastpage}}
+\renewcommand{\headrulewidth}{.35pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5.2pt}
+\setlength{\abovedisplayskip}{7pt}\setlength{\belowdisplayskip}{7pt}
+\renewcommand{\arraystretch}{1.13}
+\setlength{\emergencystretch}{1.6em}
+\newcommand{\sect}[2]{\clearpage\phantomsection\pdfbookmark[1]{#2}{sec-\thepage}{\sffamily\bfseries\color{teal}\small #1}\par\vspace{1pt}{\sffamily\bfseries\color{ink}\fontsize{22}{24}\selectfont #2\par}\vspace{2pt}}
+\newcommand{\sub}[1]{\par\vspace{4pt}{\sffamily\bfseries\large\color{teal}#1}\par\nopagebreak}
+\newcommand{\note}[1]{\par\vspace{3pt}\begingroup\setlength{\fboxsep}{9pt}\noindent\colorbox{mist}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\color{ink}#1}}\par\endgroup}
+\newcommand{\captext}[1]{{\sffamily\small\color{slate}#1\par}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Cov}{\operatorname{Cov}}
+\newcommand{\Var}{\operatorname{Var}}
+\newcommand{\Tr}{\mathsf{T}}
+\newcommand{\loc}{\mathrm{loc}}
+\newcommand{\source}{\mathrm{S}}
+\newcommand{\mix}{\mathrm{M}}
+\newcommand{\stay}{\mathrm{stay}}
+\newcommand{\dif}{\mathop{}\!\mathrm{d}}
+\newcommand{\file}[1]{\texttt{\small\detokenize{#1}}}
+\newcommand{\numval}[1]{\csname val#1\endcsname}
+\newcommand{\pair}[2]{\numval{#1#2}\,({\numval{#1#2se}})}
+\input{results/numbers.tex}
+\makeatletter\let\tableinput\@@input\makeatother
+\begin{document}
+\color{ink}
+\pdfbookmark[1]{Main result}{main}
+{\sffamily\bfseries\small\color{teal}01\quad /\quad MAIN RESULT\par}
+{\sffamily\bfseries\fontsize{26}{28}\selectfont When inherited ancestry predicts more\\ or less than the founder difference\par}
+\vspace{3pt}
+{\sffamily\large\color{slate}Rare mixed unions, changing source means and a linkage reversal\par}
+\vspace{3pt}
+Suppose two large source populations initially differ in mean additive genetic value by one within-source phenotype SD. If people with similar phenotypes are more likely to form mixed unions, the first admixed families inherit a narrower genetic difference. What does a within-family regression recover twenty generations later?
+
+\note{\textbf{The answer depends on who continues to mix.} On the same 22-autosome human map, the generation-20 transmission slope was \textbf{\numval{jointbeta}} under continued assortment in a common pool and \textbf{\numval{flowbeta}} under rare, recurrent exchange between two persisting sources. The genetic gap among those remaining in the two sources rose to \textbf{\numval{flowgapG}}. Both experiments started with a gap of one.}
+\vspace{4pt}
+
+\includegraphics[width=\linewidth]{figures/overview.pdf}
+\captext{\textbf{Figure 1.} Population targets under exact ancestry. Ribbons show pointwise $\pm 1.96$ Monte Carlo standard errors across simulated populations. F2 is the first informative offspring cohort. The horizontal dotted line marks the founding gap.}
+
+\sub{How can the slope exceed one?}
+A transmitted ancestry segment also carries nearby genetic variation. Early mate selection places some of that variation on the opposite homolog. Recombination moves part of the association onto the same homolog. If the association across homologs subsequently weakens, the linked contribution can turn positive even while the contrast at the same site remains below one.
+
+\textbf{Scale and scope.} Slopes are in founder phenotype SD per 100 percentage points of A replacing B. This is the unit of a regression slope. No sibling needs to differ by that much. A and B are artificial source labels. Only the crossover maps come from human data. The calculations use no cohort phenotypes or individual genomes.
+
+\sect{02\quad /\quad SELECTION}{Who enters mixed unions, and who stays?}
+Let $G$ be a person's additive genetic value and $P$ the matching phenotype. At founding the A minus B mean gaps are $d$ in $G$ and $\Delta=d+e$ in $P$, where $e$ is an environmental mean gap. Within each source assume joint normality, $\Var(P)=1$ and $\Cov(G,P)=h^2$. In the additive independent-noise model $h^2$ is the initial heritability.
+
+\sub{A small probability of contact, modulated by similarity}
+Randomly propose one A partner for each B adult. With $Y=P_A-P_B$ and independent proposals in the population limit, accept a proposed union with probability
+\[
+ p(Y)=q\exp\{-Y^2/(2\tau^2)\},\qquad 0<q\leq 1.
+\]
+Within each source rematch the remaining adults. Multiplying the $N(\Delta,2)$ density by $p(Y)$ and completing the square gives, for acceptance $M$,
+\begin{align}
+ m=\Pr(M)&=\frac{q\tau}{\sqrt{\tau^2+2}}\exp\!\left[-\frac{\Delta^2}{2(\tau^2+2)}\right],&
+ Y\mid M&\sim N\!\left(\frac{\tau^2\Delta}{\tau^2+2},\frac{2\tau^2}{\tau^2+2}\right). \label{eq:select}
+\end{align}
+Conditional regression gives $\E[G_A-G_B\mid Y]=d+h^2(Y-\Delta)$. Therefore
+\begin{equation}
+ d^{\mix}=\E[G_A-G_B\mid M]=d-\frac{2h^2(d+e)}{\tau^2+2}.\label{eq:gap}
+\end{equation}
+The contact parameter $q$ controls rarity. It cancels from the conditional gap. Setting $d=1$, $e=0$, $h^2=1/2$, $\tau=1$ and $q=0.05$ gives $m=2.44\%$, a phenotype gap of $1/3$ and a genetic gap of $2/3$. A zero phenotypic mean gap removes this selection term. A reversed gap changes its sign.
+
+\sub{Complementary selection in the remaining sources}
+For adults at time $t$ let $d_t^{\source}$ denote the gap between the two genealogically unmixed populations. Let $m_t$ be the fraction departing each one, and $d_t^{\mix}$ the gap between departing A and B adults. Equal fertility and Mendelian sampling imply
+\begin{equation}
+ \E[d_{t+1}^{\source}\mid\text{parents and pairings}]
+ =d_t^{\stay}=\frac{d_t^{\source}-m_t d_t^{\mix}}{1-m_t}
+ =d_t^{\source}+\frac{m_t}{1-m_t}(d_t^{\source}-d_t^{\mix}).\label{eq:balance}
+\end{equation}
+Apply this identity to each mean separately if the exit rates differ. Include all exits, including backcrosses. Under symmetry the A and B means move in opposite directions by half the change. When $m_t$ is small, the effect on those who stay is small in one generation. It accumulates under repeated selective departures.
+
+\note{At first contact the remaining adults' genetic and phenotypic gaps are about 1.008 and 1.017. With fresh independent environmental noise in their children, both expected offspring gaps are 1.008. The parents' selected noise does not persist. Equation~\eqref{eq:balance} remains valid after the source distributions cease to be Gaussian. Equation~\eqref{eq:gap} need not.}
+
+\sect{03\quad /\quad THE ESTIMAND}{What does a randomized transmission identify?}
+At locus $i$ on copy $h$ let $A_{hi}\in\{0,1\}$ indicate A origin, $x_{hi}=A_{hi}-1/2$, and let the inherited contribution be $g_{hi}=d x_{hi}+u_{hi}$. The residual $u$ is copied with the same segment as its ancestry. The decomposition is a convenient accounting identity for this additive simulation. For $L$ equally weighted markers define
+\[
+ X=\frac{1}{2L}\sum_{h,i}A_{hi},\qquad G=\frac{1}{2L}\sum_{h,i}g_{hi},\qquad P=G+\epsilon.
+\]
+Write $a_i=A_{1i}-A_{2i}$, $v_i=u_{1i}-u_{2i}$, $b_i=g_{1i}-g_{2i}=d a_i+v_i$ for one parent. Conditional on that parent's phased genome, let $S_i=+1$ or $-1$ indicate which homolog a gamete receives. Then $\E S_i=0$ and
+\begin{equation}
+ K_{ij}=\E(S_iS_j)=1-2r_{ij}=
+ \begin{cases}e^{-2s_{ij}},&\text{same chromosome, Haldane model},\\
+ 0,&\text{different chromosomes}.\end{cases}\label{eq:k}
+\end{equation}
+Here $s$ is map separation in Morgans. With Poisson crossovers, odd parity has probability $r=(1-e^{-2s})/2$. The identity $K=1-2r$ also holds under interference. Haldane assumes Poisson crossovers~[1].
+
+\sub{From meiosis to a family coefficient}
+The centered parental contributions to the child's $X$ and $G$ are $a^\Tr S/(4L)$ and $b^\Tr S/(4L)$. Thus their conditional variance and covariance are $a^\Tr Ka/(16L^2)$ and $a^\Tr Kb/(16L^2)$. Independent parents add their moments. Independent siblings double both moments when differenced. For equal family weighting and two children this yields
+\begin{equation}
+ \boxed{\displaystyle \beta_K=\frac{\sum_p a_p^\Tr K_p b_p}{\sum_p a_p^\Tr K_p a_p}
+ =d+\frac{\sum_p a_p^\Tr K_p v_p}{\sum_p a_p^\Tr K_p a_p}.}\label{eq:beta}
+\end{equation}
+The sum is over contributing parents. A nonzero denominator is essential. A trio regression on child minus midparent ancestry has the same population target under the stated model. Its regressor has conditional mean zero, so controls fixed by the parents do not alter this projection. The ratio of conditional moments need not equal the mean of a finite-sample ratio.
+
+\sub{The local comparator}
+Set $K=I$ on these same genomes to get $\beta_{\loc}=\sum a^\Tr b/\sum a^\Tr a$. Only sites where parental copies differ in origin contribute. This is a signed within-parent contrast at the same site. The difference from the map-weighted slope is exactly
+\begin{equation}
+ \beta_K-\beta_{\loc}=\frac{\sum_p\sum_{i\ne j}K_{p,ij}a_{pi}(b_{pj}-\beta_{\loc}a_{pj})}
+ {\sum_p a_p^\Tr K_p a_p}.\label{eq:wedge}
+\end{equation}
+Ancestry correlation alone cannot produce a difference if $b=d a$. The linked genetic residual matters, as does the ancestry variance used for normalization.
+
+\sect{04\quad /\quad DYNAMICS}{How earlier mate selection changes the sign}
+Choose a random adult in generation $t$ and one of its two homologs $h$ at random. For a fixed pair $i,j$ define the same-homolog and opposite-homolog moments
+\[
+ C_t^{xu}=\E[x_{hi}u_{hj}],\qquad T_t^{xu}=\E[x_{hi}u_{\bar h j}],\qquad
+ F_t^{xu}=C_t^{xu}-T_t^{xu}=\tfrac12\E[a_i v_j].
+\]
+Define $C^{xx},T^{xx},F^{xx}$ by replacing $u$ with $x$. Fixed centering avoids recentering the finite population each generation. In a balanced population with zero means the moments are covariances. With one shared map,~\eqref{eq:beta} becomes
+\begin{equation}
+ \beta_{K,t+1}-d=\frac{\sum_{ij}K_{ij}F^{xu}_{t,ij}}{\sum_{ij}K_{ij}F^{xx}_{t,ij}}.\label{eq:moment}
+\end{equation}
+The time subscript on $\beta$ names the children. The moments refer to their parents. The distinction between associations on the same and opposite homologs follows the family-GWAS analysis of Veller and Coop [2]. Here both numerator and denominator evolve.
+
+\sub{A recursion with a direct interpretation}
+Let $M_t$ be the symmetrized cross-mate moment of diploid mean $x_i$ in one mate and mean $u_j$ in the other. For instance, for pair $p,q$ average $\bar x_{pi}\bar u_{qj}$ and $\bar x_{qi}\bar u_{pj}$, where bars average the two homologs. Suppress the locus indices and superscripts. With equal fertility, random Mendelian transmission and a shared map,
+\begin{align}
+ C_{t+1}&=(1-r)C_t+rT_t,& T_{t+1}&=M_t,\label{eq:rec}\\
+ F_{t+1}&=(1-r)F_t+T_t-T_{t+1}.\label{eq:change}
+\end{align}
+These are population recursions, or one-step conditional expectations for finite cohorts. A gamete draws both loci from the same homolog with probability $1-r$. The child's opposite homologs come from separate parents, so their moment depends directly on current pairings.
+
+With $C^{xu}_1=0$ in expectation after the first meioses, iteration for $t\geq 2$ gives
+\begin{equation}
+ F^{xu}_t=\underbrace{\sum_{s=1}^{t-1}r(1-r)^{t-1-s}T^{xu}_s}_{\text{earlier associations now on one homolog}}
+ -\underbrace{T^{xu}_t}_{\text{current association across homologs}}.\label{eq:history}
+\end{equation}
+\note{\textbf{A sufficient condition for attenuation.} If $T^{xu}_s$ is nonnegative and nondecreasing for every pair, the sum in~\eqref{eq:history} cannot exceed its current value. If it falls sufficiently, earlier associations can dominate. At $r=0$ the sum is zero. At $r=1/2$ the pair has zero transmission weight. Intermediate distances permit a reversal.}
+
+A decline can occur while people continue to choose similar partners. Who is available also changes. For example, if $T_s=m_0 q_*^{s-1}$ with $m_0>0$ and $0<q_*<1$, then
+\[
+ F_t/m_0=\frac{r(1-r)^{t-1}-(1-q_*)q_*^{t-1}}{1-r-q_*}.
+\]
+When $q_*=1-r$ the limit is $(tr-1)(1-r)^{t-2}$. At a linked pair with $0<r<1/2$, $F_t$ starts negative and eventually turns positive in this example. The genome-wide sign still depends on the weighted sum.
+
+\sect{05\quad /\quad AN EXACT EXAMPLE}{A reversal with only two loci}
+Consider balanced unmixed founders and exchangeable genetic contributions. In a fraction $m$ of founder unions partners come from different sources, and in those unions the signed genetic gap is $d-\delta$, with $\delta>0$. All F1 siblings inherit the same ancestry fraction. Only F1 adults with one parent from each source can provide ancestry variation to F2.
+
+\sub{A single round of selection followed by random pairing}
+In F1, $C^{xx}_1=1/4$ and $T^{xx}_1=1/4-m/2$ for every locus pair. Equal use of all founder copies in expectation gives $C^{xu}_1=0$. Among mixed parents $a_i=\pm1$ throughout the genome and $\E[a_i v_j\mid\text{mixed}]=-\delta$. Thus $T^{xu}_1=m\delta/2$. The F2 slope is $d-\delta$ on every map under exchangeability.
+
+Now pair F1 individuals randomly across the whole population. Opposite-homolog moments in F2 vanish. Equation~\eqref{eq:rec} gives $C^{xu}_2=r m\delta/2$ and $C^{xx}_2=1/4-rm/2$. For two equally weighted sites, writing $\kappa=1-2r$ gives
+\begin{equation}
+ \beta_{\loc,3}=d,\qquad
+ \boxed{\displaystyle \beta_{K,3}=d+\frac{2\kappa r m\delta}{1+\kappa(1-2rm)}}.\label{eq:pulse}
+\end{equation}
+For $r=1/4$ (34.7 cM under Haldane), $m=0.01$ and $\delta=1/3$, the increment is only 0.00056. The extra term is positive for $0<r<1/2$. At perfect linkage no recombination created the association. With independent assortment no linked association enters the slope. For $t\geq 2$, random pairing multiplies each $C_2$ by $(1-r)^{t-2}$ and leaves $T_t=0$. Thus the reversal has an explicit dependence on distance and time.
+
+\sub{Keeping some resemblance between mates}
+Here is an exact example where the local contrast stays below the founder gap. Take $d=1$ and four equally frequent founder types. Each has the same residual on all copies of both sites. Use phenotype equal to genetic value for this example only.
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Founder type & $A_+$ & $A_-$ & $B_+$ & $B_-$\\
+\midrule
+Residual on each copy & $1/2$ & $-1/2$ & $1/2$ & $-1/2$\\
+Phenotype & 1 & 0 & 0 & $-1$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Pair $A_-$ with $B_+$ in a fraction $m=1/4$ of unions. Pair the rest within type. Mixed couples are perfectly matched, so $\delta=1$. In F1, match a fraction $\theta=1/24$ within phenotype class and pair the rest randomly. Within the exactly matched subset the F1 cross-mate moments for $xx$ and $xu$ are both $1/8$ because the $+1$ and $-1$ classes each have mass $1/4$ and the zero class has mean $x=u=0$. Hence $T_2^{xx}=T_2^{xu}=\theta/8$.
+
+\note{With $r=1/4$, direct substitution or enumeration of all gametes gives
+\[\beta_{\loc,3}=46/47<1<46/45=\beta_{K,3}.\]
+The all-copy gap remains exactly one. This constructed example uses arbitrary trait units and proves possibility. Its frequencies are illustrative.}
+
+\sect{06\quad /\quad RECURRENT INPUT}{Why fresh mixed unions can prevent reversal}
+Keep two source populations separate and let the children of A--B unions join a third population. First consider random pairing among the latter, with no backcrosses. Denote by $b_e$ the fraction of the total population who newly enter as first-generation offspring at time $e$, and by $g_e$ the genetic gap among their source parents. Under equal fertility, $b_e=s_{e-1}m_{e-1}$, where $s_t$ is the fraction still in either source.
+
+\sub{Information carried by each entry cohort}
+Assume balanced A and B entry, exchangeable conditional mean contributions along the genome and a shared map. Work in the infinite-population limit. The mean centered ancestry at each site in the mixed population is zero. Random pairing therefore makes its resident offspring's opposite-homolog $xx$ and $xu$ moments zero. Newly entering offspring have one intact source on each homolog. At entry, for every ordered pair of loci,
+\[
+ C^{xx}=1/4,\quad T^{xx}=-1/4,\quad
+ C^{xu}=(g_e-d)/4,\quad T^{xu}=-(g_e-d)/4.
+\]
+At age zero, $F^{xx}=1/2$. One generation later the cohort's inherited $C^{xx}$ contribution is $(1-2r)/4=K/4$. Each additional generation multiplies it by $1-r$. Its $xu$ contribution follows the same recursion with multiplier $g_e-d$. Linearity tracks contributions through descendants of different entry times without assigning a single age to an individual.
+
+\begin{align}
+ W_0&=\tfrac12\sum_{ij} K_{ij},&
+ W_a&=\tfrac14\sum_{ij} K_{ij}^2(1-r_{ij})^{a-1}\quad (a\geq 1),\label{eq:weights}\\
+ \beta_{K,t+1}&=\frac{\sum_{e=1}^{t} b_e W_{t-e}g_e}{\sum_{e=1}^{t} b_e W_{t-e}}.\label{eq:convex}
+\end{align}
+\textbf{This slope is a convex average of selected entry gaps.} If all $g_e<d$, it cannot exceed $d$. A constant entry gap gives exactly that slope on any map. The local comparator uses $W_0=L/2$ and $W_a=L/4$ for $a\geq1$. Linkage gives recent entrants extra relative weight. If gaps rise over time this reweighting raises the transmission slope relative to the local slope.
+
+\includegraphics[width=\linewidth]{figures/ages.pdf}
+\captext{\textbf{Figure 2.} Relative contribution per equal-sized entrant cohort under random resident pairing. On the human grid a cohort ten generations old carries about 12\% of the transmission information of a new cohort. The local comparator retains half.}
+
+Equation~\eqref{eq:convex} applies to the random resident model. With continued assortment in the recipient population or backcrosses, new opposite-homolog moments enter the recursion. The bounds need not hold. We test both departures below.
+
+\sect{07\quad /\quad DESIGN}{Testing the mechanism on a human map}
+\sub{Founders and transmission}
+Each run starts from two equally sized source populations. At every marker, $u_{hi}$ is an independent $N(0,2Lh^2)$ draw in founders, with $h^2=0.5$. The factor $2L$ keeps $\Var(G\mid\text{source})=0.5$ when the grid changes. Set $d=1$, $e=0$ and draw fresh independent $N(0,0.5)$ noise for every phenotype. In later generations the genetic variance can change. Units stay fixed.
+
+Each adult mates once, each couple has two children and sibling unions are prohibited. Every child inherits exactly the same local copy for ancestry and genetic contribution. We simulate 20 generations of offspring, F1 through F20. There is no mutation, viability selection, phenotype-based enrollment, ancestry error or claim of equilibrium.
+
+\sub{Genome and maps}
+The original comparison uses four independent one-Morgan chromosomes with 32 equidistant markers each. The main map uses the deCODE crossover rates [3, 4] for all 22 autosomes. On the GRCh38 grid we trim only joint terminal plateaus, retain internal plateaus and place 1,408 equal-weight markers approximately every 2 Mb across 2,785 Mb. We linearly interpolate male and female coordinates at each midpoint.
+
+The sex-averaged map spans 34.66 Morgans at the interval boundaries and 33.67 between the outer marker midpoints. Sex-specific runs randomly assign the two reproductive roles per couple and use the respective map for both transmission and~\eqref{eq:beta}. The full paternal and maternal spans are 27.13 and 42.18 Morgans. Crossovers are Poisson in genetic distance. Human recombination-rate variation is represented, while crossover interference and sequence-level architecture are omitted.
+
+\sub{Two ways of forming couples}
+\textbf{Common pool.} All adults may pair in each generation. The original rule puts full siblings on the same side of a random bipartition, pairs the two sides, then runs six sweeps of proposed partner swaps. Each comparison of two pairings uses probabilities proportional to $\exp(-D/2)$, where $D$ sums the following over the two proposed couples,
+\[
+ 0.9\,\frac{(X_p-X_q)^2}{\Var(X)} + 0.8\,\frac{(P_p-P_q)^2}{\Var(P)}.
+\]
+Variances refer to the current pool with a numerical floor. The coefficients set preferences. They are not correlations. This is a finite matching algorithm, with no assumption that matching has reached stationarity.
+
+\textbf{Recurrent mixing.} Shuffle the two sources and propose one A--B pair per source adult. Use equation~\eqref{eq:select} with $q=0.05$ and $\tau=1$. If the acceptance count is odd, return one randomly chosen pair to their sources. Pair remaining adults within A and within B using only the phenotype term above. Pair existing mixed descendants together using both terms. Within these pools, begin from a random valid pairing and prohibit sibling swaps. Only the offspring of new A--B couples enter the mixed pool from the sources in this main model.
+
+\note{These are deliberately different demographic histories. A paired experiment holds the entire F1 cohort fixed, then changes which partners are eligible and how they are matched. Other checks alter contact, backcrossing, map resolution and reproductive roles separately where possible.}
+
+\sect{08\quad /\quad RESULTS}{The sources move as selected families leave}
+\textbf{Seventy-two populations, 8,192 founders in each source.} Among initial candidate pairs, 2.43\% formed mixed unions. Their mean genetic and phenotype gaps were 0.661 (0.007) and 0.321 (0.006), close to the population predictions $2/3$ and $1/3$. The remaining parents' gaps were 1.010 and 1.016. Parentheses give Monte Carlo standard errors across runs.
+
+{\centering\includegraphics[width=.92\linewidth]{figures/sources.pdf}\par}
+\captext{\textbf{Figure 3.} Adult means before mating. F19 is the last generation paired. Lower contact uses $q=0.02$. Backcrosses allow admixed partners. Ribbons show $\pm1.96$ Monte Carlo standard errors.}
+
+\sub{Adults with only one source in their pedigree}
+\begin{center}\small
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{@{}rr rrr rrr@{}}
+\toprule
+ & & \multicolumn{3}{c}{Genetic value $G$} & \multicolumn{3}{c}{Phenotype $P$} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Adult & Remaining & A & B & Gap & A & B & Gap \\
+\midrule
+\tableinput results/source.tex
+\bottomrule
+\end{tabular}
+\end{center}
+\captext{\textbf{Table 1.} Remaining is the combined fraction in A and B. Means and differences use the original within-source phenotype SD. Gaps use unrounded values. At F20 the Monte Carlo SE of each gap is about 0.005.}
+
+\sub{Where did the original difference go?}
+Equal fertility preserves the expected total genetic contribution and number of copies from each origin across the whole population. Under exact balance let $g_t^{\mathrm{adm}}$ be the gap between A and B copies among admixed people. In the infinite-population limit
+\[
+ d=s_t d_t^{\source}+(1-s_t)g_t^{\mathrm{adm}}.
+\]
+In F19 the all-copy gap was 1.007 (0.004). Weighting the unmixed gap and cohort-average entry gap gives $0.646\times1.202+0.354\times0.647\simeq1.006$. The two groups can diverge while the overall gap barely changes.
+
+\sect{09\quad /\quad RESULTS}{Which association is larger at transmission?}
+\includegraphics[width=\linewidth]{figures/moments.pdf}
+\captext{\textbf{Figure 4.} The same-homolog and opposite-homolog ancestry--residual moments in the parents of each cohort. Each curve averages over ordered site pairs with weights $K_{ij}/\sum K$ and over populations. Positive $C-T$ raises the slope above one. Ribbons give $\pm 1.96$ Monte Carlo standard errors.}
+
+\sub{The common pool shows a reversal}
+By F5 only 1.06\% of adults remain genealogically unmixed in this model. The cross-homolog moment peaks early and then falls. The same-homolog moment responds later. By the parents of F20 the weighted means are $C=0.0110$, $T=0.0063$ and $D=0.0481$, where $D$ is weighted $F^{xx}$. Substituting the rounded means in~\eqref{eq:moment} gives
+\[
+ 1+(0.0110-0.0063)/0.0481\simeq 1.098.
+\]
+The measured mean of population slopes is 1.098. The local contrast is 0.977. Assortative mating has continued throughout. A falling cross-homolog association suffices to produce the reversal.
+
+\sub{Rare exchange keeps replenishing the selected contrast}
+Under recurrent mixing the corresponding means are $0.0231$, $0.0336$ and $0.0304$. Now $T>C$. Their rounded ratio yields about 0.655, compared with the mean slope 0.658. A ratio of averages can differ slightly from an average of ratios. Newly mixed parents contribute 23.6\% of the F20 ancestry segregation variance despite representing only about 1.4\% of all F19 adults. New A--B offspring have fully discordant homologs.
+
+The same-site contrast is 0.646. The paired difference $\beta_K-\beta_{\loc}$ is $0.0114\pm0.0064$ (one Monte Carlo SE). Its approximate 95\% simulation interval spans zero. The common-pool difference is $0.1206\pm0.0073$. A longer map lowers segregation variance in both models. The numerator can fall in proportion, leaving the slope nearly unchanged.
+
+\note{\textbf{Holding initial selection fixed.} In 48 matched runs, identical F1 genomes gave the same F2 target of 0.648. Letting all adults subsequently enter the common matching pool gave an F20 target of 1.094, versus 0.669 with continued separation. The paired increase was 0.425 (0.010). The intervention changes the later mating system as a whole.}
+
+\sect{10\quad /\quad ROBUSTNESS}{How much depends on the mating rule or map?}
+\captext{\textbf{Table 2.} F20 slopes in SD per full A-for-B replacement. $n$ is the initial number of adults per source, $R$ the number of replicate populations. Parentheses give Monte Carlo SEs, paired within population for the difference. Each replicate contributes equally.}
+\begin{center}\small
+\setlength{\tabcolsep}{4.4pt}
+\begin{tabular}{@{}lrr rrr@{}}
+\toprule
+Mating rule and map & $n$ & $R$ & $\beta_{\loc}$ & $\beta_K$ & Difference \\
+\midrule
+\tableinput results/effects.tex
+\bottomrule
+\end{tabular}
+\end{center}
+
+\sub{A map changes precision and weighting}
+For a newly mixed parent, $\sqrt{\sum K}/(4L)$ is the SD of the gamete's contribution to the child's ancestry. It falls from 0.0942 on the small map to 0.0393 on the main human grid. Yet the common-pool slope still exceeds one on the human and sex-specific maps. Under persistent sources, changing the main map to four chromosomes moves the slope by less than 0.002. The finest grid also halves $n$ for memory reasons. Treat it as a combined sensitivity check.
+
+\sub{What the comparisons change}
+\textbf{First round only.} After one common-pool round, mate at random across the whole population. The pulse formula extended to all distances predicts 1.005 at F20. The simulated 1.014 (0.013) is compatible with a small effect.
+
+\textbf{Lower contact and neutral entry.} With $q=0.02$, 83.0\% remain in the two sources at F20 and their genetic gap reaches 1.070. Under a constant 2.23\% entry probability, independent of phenotype, 63.9\% remain and their gap is 0.998. This rate roughly matches cumulative mixing in the main model. Assortment within the three pools continues.
+
+\textbf{Random resident pairing.} Retain the selective A--B proposals but randomize all remaining pairs within their respective pools. Feeding measured entry rates and entry gaps into~\eqref{eq:convex} predicts 0.741. The estimated slope minus prediction is $-0.0044$ (0.0084). The predicted and realized newest-cohort information shares are 23.23\% and 23.24\%.
+
+\textbf{Backcrosses.} After direct proposals, randomly offer up to half the admixed adults to each source without replacement, subject to availability. Accept with $0.15\exp(-Y^2/2)$, then uniformly thin to the same even count on each side. By F20 only 30.5\% remain in the two sources and their genetic gap is 1.396. The slope rises to 0.803. This deliberately stronger flow demonstrates sensitivity to partner access.
+
+\sect{11\quad /\quad DERIVATION CHECK}{Reconstructing the original result}
+Can the earlier four-chromosome result be predicted without looking at its linked genetic numerator? We use two recorded quantities per generation, the same-site contrast $\ell_t$ and the mean segregation variance $V_t$ of a gamete's contribution to offspring ancestry. This calculation provides a check on the mechanism. It uses the realized history of mate selection.
+
+\sub{A tractable approximation across distances}
+Approximate each opposite-homolog moment by a single value across locus pairs in a given generation. Retain the exact map for the same-homolog recursion. Start with $C^{xx}_{1,ij}=1/4$, $C^{xu}_{1,ij}=0$. Write $S=\sum_{ij}K_{ij}$ and $Q_t=8L^2 V_t$. By equation~\eqref{eq:beta}, $Q_t=\sum K_{ij}F^{xx}_{t,ij}$. Under the approximation,
+\begin{align}
+ \widehat T^{xx}_t&=\frac{\sum K_{ij}C^{xx}_{t,ij}-Q_t}{S},\qquad
+ \widehat T^{xu}_t=(d-\ell_t)(1/4-\widehat T^{xx}_t),\label{eq:approx}\\
+ \widehat\beta_{K,t+1}&=d+\frac{\sum K_{ij}(C^{xu}_{t,ij}-\widehat T^{xu}_t)}{Q_t}.
+\end{align}
+The second identity in~\eqref{eq:approx} uses the diagonal $C^{xx}=1/4$ and $C^{xu}=0$ in expectation. Each pair's $C$ then advances by equation~\eqref{eq:rec}. Accumulating the terms by separation shows where the change comes from.
+
+\begin{center}\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+F20 contribution to $\widehat\beta_K-d$ & Original four chromosomes & Human autosomes \\
+\midrule
+Same marker & $-0.0088$ & $-0.0034$\\
+Distinct markers below 5 cM & $-0.0002$ & $+0.0024$\\
+5 to below 10 cM & $+0.0153$ & $+0.0151$\\
+10 to below 20 cM & $+0.0232$ & $+0.0288$\\
+20 to below 50 cM & $+0.0281$ & $+0.0362$\\
+50 cM or more & $+0.0063$ & $+0.0111$\\
+\midrule
+Reconstructed slope & 1.064 & 1.090\\
+Measured slope & 1.068 & 1.098\\
+\bottomrule
+\end{tabular}
+\end{center}
+\captext{\textbf{Table 3.} Common-pool rule. The original column uses the earlier 192-population experiment, separate from the new 96-population repeat in Table 2. Entries are approximate signed contributions summed within each distance bin.}
+
+\sub{Why the map need not eliminate the effect}
+Unlinked loci receive exactly zero weight. Extending the genome adds many linked pairs to both sums in~\eqref{eq:moment}. If independent chromosome blocks follow the same moment trajectories, duplicating them multiplies both sums equally. The slope is unchanged even though segregation variance decreases. Unequal lengths and changing mate selection can alter that conclusion. The distance breakdown uses the simplifying approximation above, whereas Tables 1 and 2 and Figure 4 use directly measured moments.
+
+\sect{12\quad /\quad INTERPRETATION}{What to take to an empirical analysis}
+\sub{Specify the comparison before interpreting the slope}
+A founding difference, the gap between contemporaneous source populations, the difference between copies carried by admixed people and a within-family transmission slope are separate quantities. A family design can isolate random transmission while the population supplying that variation remains highly selected [5, 6]. An association can change sign relative to a benchmark even when transmission and ancestry are observed without error.
+
+\textbf{Report where the information comes from.} Measure parental segregation variance, age or length of ancestry tracts and contributions by family design. Compare recent mixed-parent lineages with later generations where possible. Avoid selecting families on realized sibling differences. A small number of recent lineages can carry disproportionate weight.
+
+\textbf{Check the actual analysis weights.} The formula here concerns equal-weight trios or two-child sibling differences under an additive model with independent residuals. Unequal sibships, parent-specific duo contrasts, sparse-GRM weighting, environment responding to inherited ancestry and ancestry-call errors require their own projections. Neither a global ancestry regression nor a parental correlation identifies the history in~\eqref{eq:history} by itself.
+
+\sub{Validation and reproducibility}
+The 14 simulation settings include 628 runs through F20, with 48 matched F1 repeats. Each slope is computed from conditional moments before sampling the next outcomes. Direct sibling regressions using simulated $P$ gave 1.028 (0.092) and 0.679 (0.079) at F20 in the common and recurrent models. Their greater sampling noise is expected. We verified the linear-time kernel against dense multiplication on all grids, tested 25,000 independent meioses from one parent, and enumerated the two-locus example using exact fractions.
+
+The accompanying archive contains the LaTeX source, crossover grids, code, aggregate tables and build instructions. The two-locus proof and the repeated-entry bound rely on different assumptions. Neither supplies a universal correction. No inference about a named population follows from these simulations.
+
+\sub{Sources and further reading}
+{\small
+[1] E. A. Thompson. \href{https://faculty.washington.edu/eathomp/Genetics/6.1_haldane.html}{Haldane's model of recombination}. University of Washington. Poisson parity and genetic distance.
+
+[2] C. Veller and G. M. Coop (2024). \href{https://doi.org/10.1371/journal.pbio.3002511}{Interpreting population- and family-based genome-wide association studies in the presence of confounding}. \emph{PLOS Biology} 22, e3002511. See the discussion of historical assortative mating and the cis/trans decomposition.
+
+[3] B. V. Halldorsson et al. (2019). \href{https://doi.org/10.1126/science.aau1043}{Characterizing mutagenic effects of recombination through a sequence-level genetic map}. \emph{Science} 363, eaau1043.
+
+[4] G. Palsson et al. (2025). \href{https://doi.org/10.1038/s41586-024-08450-5}{Complete human recombination maps}. \emph{Nature}. We use the crossover rates in the \href{https://github.com/DecodeGenetics/PalssonEtAl_Nature_2024/tree/main/data/maps}{deCODE supplementary maps} as distributed through SNIPar.
+
+[5] N. Zaitlen et al. (2017). \href{https://doi.org/10.1534/genetics.116.192138}{The effects of migration and assortative mating on admixture linkage disequilibrium}. \emph{Genetics} 205, 375--383. Background on the dynamics of local ancestry correlations.
+
+[6] D. Hugh-Jones (2026). \href{https://wyclif.substack.com/p/people-in-mixed-race-couples-are}{Discussion of selection into mixed couples}. Motivation for the source selection experiment.
+}
+\label{lastpage}
+\end{document}

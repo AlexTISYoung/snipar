@@ -1,0 +1,55 @@
+{
+  "families": 2048,
+  "generations": 20,
+  "reps": 384,
+  "seed": 98147,
+  "workers": 7,
+  "window": 4,
+  "scenarios": {
+    "random": [
+      0.0,
+      0.0,
+      2.0,
+      1.0
+    ],
+    "ancestry": [
+      0.9,
+      0.0,
+      2.0,
+      1.0
+    ],
+    "phenotype": [
+      0.0,
+      0.8,
+      2.0,
+      1.0
+    ],
+    "both": [
+      0.9,
+      0.8,
+      2.0,
+      1.0
+    ],
+    "source_null": [
+      0.9,
+      0.8,
+      0.0,
+      1.0
+    ],
+    "null": [
+      0.9,
+      0.8,
+      0.0,
+      0.0
+    ]
+  },
+  "sweeps": 6,
+  "chromosomes": 4,
+  "markers_per_chromosome": 32,
+  "interval_morgans": 0.03125,
+  "study_parent_generation": 19,
+  "tract_method": "continuous ancestry runs, counting chromosome ends",
+  "checks": 154,
+  "critical": 3.627708987984223,
+  "all_passed": false
+}

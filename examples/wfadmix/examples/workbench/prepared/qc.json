@@ -1,0 +1,17 @@
+{
+  "allowed_dot_filter": false,
+  "by_chromosome": {
+    "1": 100,
+    "2": 100
+  },
+  "excluded": {
+    "manifest_absent": 0
+  },
+  "failed_children": 0,
+  "incompatible_events": 0,
+  "kept": 200,
+  "manifest": 200,
+  "max_allowed_error": 0.005,
+  "retained_dot_filter": 0,
+  "source_lai": false
+}

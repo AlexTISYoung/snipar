@@ -1,0 +1,90 @@
+{
+  "export": {
+    "axis": "A",
+    "baseline": "B",
+    "units": "outcome per 1.0 replacement",
+    "covariates": [],
+    "input_children": 88,
+    "retained_children": 80,
+    "retained_families": 42,
+    "excluded_children": {
+      "missing_outcome_proband_or_covariate": 0,
+      "unknown_parent_role": 8,
+      "family_parent_score_or_transmission_qc": 0,
+      "no_complete_sibling": 0
+    },
+    "design_children": {
+      "trio": 16,
+      "maternal_duo": 10,
+      "siblings": 48,
+      "paternal_duo": 6
+    }
+  },
+  "native_beta": 8.716458615668914,
+  "native_model_se": 2.35975218725327,
+  "ols_cr1": {
+    "status": "ok",
+    "children": 80,
+    "families": 42,
+    "beta": 6.33758883944665,
+    "se": 2.9058444220162367
+  },
+  "designs": {
+    "siblings": {
+      "children": 48,
+      "native_beta": 8.37249874801246,
+      "native_model_se": 2.6724610623921925,
+      "native_weight": 0.7796685605988396,
+      "ols_cr1": {
+        "status": "ok",
+        "children": 48,
+        "families": 16,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable.",
+        "beta": 8.37249874801176,
+        "se": 2.5011966070831675
+      }
+    },
+    "trio": {
+      "children": 16,
+      "native_beta": 19.15483850702094,
+      "native_model_se": 6.900090007975763,
+      "native_weight": 0.11695620902782113,
+      "ols_cr1": {
+        "status": "ok",
+        "children": 16,
+        "families": 13,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable.",
+        "beta": 5.795228050110404,
+        "se": 7.61758568194724
+      }
+    },
+    "paternal_duo": {
+      "children": 6,
+      "native_beta": -25.92033996455666,
+      "native_model_se": 39.082415155087325,
+      "native_weight": 0.0036456083235082543,
+      "ols_cr1": {
+        "status": "ok",
+        "children": 6,
+        "families": 6,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable.",
+        "beta": -25.920339964526875,
+        "se": 34.06300881170784
+      }
+    },
+    "maternal_duo": {
+      "children": 10,
+      "native_beta": 0.4301899286319326,
+      "native_model_se": 7.472300188781496,
+      "native_weight": 0.09972962204983118,
+      "ols_cr1": {
+        "status": "ok",
+        "children": 10,
+        "families": 7,
+        "warning": "Few families or degenerate variance. Intervals may be unreliable.",
+        "beta": 8.425431910943342,
+        "se": 2.677640960497198
+      }
+    }
+  }
+}

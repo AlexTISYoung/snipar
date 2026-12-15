@@ -1,0 +1,8 @@
+{
+  "typed_child_sites": 8000,
+  "introduced_swapped_sites": 3200,
+  "called": 7492,
+  "correct": 7489,
+  "coverage": 0.9365,
+  "accuracy": 0.9995995728777363
+}

@@ -1,0 +1,94 @@
+{
+  "axes": [
+    "A",
+    "B"
+  ],
+  "baseline": "C",
+  "covariates": [
+    "covariate"
+  ],
+  "rows": 4160,
+  "units": "outcome per full fraction replacing C",
+  "method": "joint sparse GLS",
+  "variance_method": "REML",
+  "variance_components": {
+    "grm": 0.8258333910246582,
+    "family": 0.21788241526983582,
+    "residual": 0.3858960642358465
+  },
+  "redundant_components": [],
+  "sparse_threshold": 0.05,
+  "graph": {
+    "retained_pairs": 3120,
+    "between_family_pairs": 1200,
+    "connected_components": 1200,
+    "largest_component": 5
+  },
+  "models": {
+    "pooled": {
+      "children": 4160,
+      "families": 2400,
+      "transformed_rows": 3360,
+      "trios": 1200,
+      "duos": 1200,
+      "sibs_only": 1760,
+      "design_rank": 13,
+      "zero_contrast_families": 410,
+      "contrast_condition": 1.5873807341558541,
+      "status": "ok",
+      "beta": [
+        1.0669980333925895,
+        -0.6012067764066732
+      ],
+      "covariance": [
+        [
+          0.04568400061559162,
+          0.018046624897181767
+        ],
+        [
+          0.018046624897181836,
+          0.03842488036610957
+        ]
+      ],
+      "se": [
+        0.2137381590067427,
+        0.19602265268613617
+      ],
+      "lower": [
+        0.6480789396174784,
+        -0.9854041158255038
+      ],
+      "upper": [
+        1.4859171271677005,
+        -0.21700943698784264
+      ],
+      "component_sandwich": {
+        "status": "ok",
+        "groups": 1200,
+        "covariance": [
+          [
+            0.046667546286341,
+            0.01943332988594449
+          ],
+          [
+            0.01943332988594449,
+            0.03736363961433016
+          ]
+        ],
+        "se": [
+          0.2160267258612716,
+          0.19329676565925816
+        ],
+        "lower": [
+          0.6431655887149861,
+          -0.9804443008889366
+        ],
+        "upper": [
+          1.4908304780701929,
+          -0.22196925192440975
+        ]
+      }
+    }
+  },
+  "warnings": []
+}

@@ -33,6 +33,11 @@ observed-only analyses can start directly from the unpacked genotypes.
    Use the GWAS results and LD scores to estimate correlations between
    sets of SNP effects. See :doc:`correlate` for the output definitions.
 
+:doc:`Within-family ancestry associations <wfadmix>`
+   Start with phased genotypes and unknown ancestry. Learn sources, identify
+   parental transmissions, infer local ancestry and model related families.
+   Compare the result with projected PCs.
+
 .. rubric:: Polygenic scores
 
 :ref:`Compute and analyze a polygenic score <tutorial_imputed_pgs>`
@@ -66,6 +71,7 @@ trait, continue to :doc:`heritability_analyses`.
 
    Family workflow and GWAS <tutorial>
    Reference panels and sibling HBD <ibd_hbd>
+   Inherited ancestry <wfadmix>
    Polygenic scores <pgs>
    Binary traits in R <pgs_binary>
    Correlations of SNP effects <correlate>

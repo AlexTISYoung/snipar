@@ -1,0 +1,91 @@
+{
+  "simulation": {
+    "wall_seconds": 55.222,
+    "cpu_seconds": 54.065,
+    "peak_rss_bytes": 273313792
+  },
+  "training": {
+    "wall_seconds": 6.31,
+    "cpu_seconds": 45.232,
+    "peak_rss_bytes": 244703232
+  },
+  "ld": {
+    "wall_seconds": 1.422,
+    "cpu_seconds": 3.876,
+    "peak_rss_bytes": 257544192
+  },
+  "clean": {
+    "phase": {
+      "wall_seconds": 10.397,
+      "cpu_seconds": 10.193,
+      "peak_rss_bytes": 160002048
+    },
+    "project": {
+      "wall_seconds": 46.392,
+      "cpu_seconds": 49.075,
+      "peak_rss_bytes": 260796416
+    },
+    "learn_score": {
+      "wall_seconds": 24.735,
+      "cpu_seconds": 26.844,
+      "peak_rss_bytes": 349405184
+    },
+    "learn_audit": {
+      "wall_seconds": 19.735,
+      "cpu_seconds": 16.089,
+      "peak_rss_bytes": 286887936
+    },
+    "ld_project": {
+      "wall_seconds": 44.695,
+      "cpu_seconds": 50.078,
+      "peak_rss_bytes": 232189952
+    },
+    "learn_ld_score": {
+      "wall_seconds": 25.22,
+      "cpu_seconds": 25.624,
+      "peak_rss_bytes": 363020288
+    },
+    "learn_ld_audit": {
+      "wall_seconds": 13.676,
+      "cpu_seconds": 16.372,
+      "peak_rss_bytes": 404996096
+    }
+  },
+  "switch": {
+    "phase": {
+      "wall_seconds": 11.289,
+      "cpu_seconds": 11.42,
+      "peak_rss_bytes": 175661056
+    },
+    "project": {
+      "wall_seconds": 58.266,
+      "cpu_seconds": 52.411,
+      "peak_rss_bytes": 267988992
+    },
+    "learn_score": {
+      "wall_seconds": 35.999,
+      "cpu_seconds": 31.418,
+      "peak_rss_bytes": 343285760
+    },
+    "learn_audit": {
+      "wall_seconds": 17.003,
+      "cpu_seconds": 18.096,
+      "peak_rss_bytes": 286371840
+    },
+    "ld_project": {
+      "wall_seconds": 45.891,
+      "cpu_seconds": 50.329,
+      "peak_rss_bytes": 246792192
+    },
+    "learn_ld_score": {
+      "wall_seconds": 25.667,
+      "cpu_seconds": 26.26,
+      "peak_rss_bytes": 316018688
+    },
+    "learn_ld_audit": {
+      "wall_seconds": 13.49,
+      "cpu_seconds": 18.051,
+      "peak_rss_bytes": 459567104
+    }
+  }
+}

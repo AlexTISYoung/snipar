@@ -111,7 +111,9 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if native_anchor and (not return_fixed_anchor or ibd_working_weights or converged_components or origin_resolved):
         raise ValueError("The native marker anchor requires the pooled joint12 score")
     anchor_pilot = (.4, .6) if return_fixed_anchor and not native_anchor else None
-    if matrix_free_anchor and (not return_fixed_anchor or "stream" not in edges or grm is None):
+    if matrix_free_anchor and (not return_fixed_anchor or "stream" not in edges):
+        raise ValueError("A matrix-free score requires a streamed pooled design and return_fixed_anchor")
+    if matrix_free_anchor and grm is None and not native_anchor:
         raise ValueError("A streamed marker score requires observed diploid IBD and a pooled design")
     if dense_budget_bytes is None and "stream" not in edges and grm is not None:
         # Optional dense traces must still pass the fill and live reservation
@@ -141,8 +143,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     kernels,den,counts,(si,sj)=bank(edges,trios,ids,strict=False,
                                    duo_trio_denominator=duo_trio_denominator,
                                    duo_trio_summary=duo_trio_stage)
+    # The streaming reducer removes the extra sibling comparison before
+    # forming the native score. It can therefore be reported in the same fit.
     include_measured = bool(sibling_differences and joint12 and not ibd_working_weights
-                            and binary_outcome is None and len(si) >= 2 and not return_fixed_anchor)
+                            and binary_outcome is None and len(si) >= 2
+                            and (not return_fixed_anchor or (native_anchor and matrix_free_anchor)))
     blocks = None
     if binary_outcome is not None:
         from .binary import FamilyEntries
@@ -706,9 +711,18 @@ def main(argv=None, joint12=False):
     p.add_argument('--jackknife-memory-gib', type=float,
                    help='Optional total process memory allowance in GiB for choosing delete-group concurrency.')
     if joint12:
-        from .. import rdr_axc
+        from .. import rdr_axc, rdr_ancestry
         rdr_axc.arguments(p.add_argument_group("Exploratory moderation of genetic effects"))
+        rdr_ancestry.arguments(p.add_argument_group("Population heritability from observed ancestry contrasts"))
     args=rdr_inputs.resolve_columns(p.parse_args(argv))
+    ancestry_path = (args.ancestry_proportions or args.pc_scores) if joint12 else None
+    if joint12 and not ancestry_path and (args.ancestry_baseline or args.ancestry_pedigree):
+        p.error("Specify --ancestry-proportions or --pc-scores to use ancestry options")
+    if ancestry_path and (args.converged_components or args.ibd_working_weights or args.ibd_working_se
+                          or args.origin_resolved or args.materialize_scores or args.contrast_solver == "lanczos"):
+        p.error("Ancestry adjustment requires streamed pooled joint12 with the automatic or exact solver")
+    if ancestry_path and args.fit_checkpoints:
+        p.error("Run ancestry adjustment without --fit-checkpoints to evaluate the fitted kernel")
     if joint12:
         try:
             rdr_axc.validate(args)
@@ -816,10 +830,21 @@ def main(argv=None, joint12=False):
             grm = certified
             del kin
     use_measured = joint12 and not binary_counts and not args.ibd_working_weights
+    if ancestry_path:
+        from ..rdr_ancestry_input import read_scores
+        if binary_counts or rdr_liability.raw_binary(y) or rdr_liability.scale_info(args.phenotypes):
+            p.error("Use a quantitative phenotype retaining its population differences before ancestry standardization")
+        try:
+            scores = read_scores(ancestry_path, ids, fam, args.ancestry_baseline,
+                                 args.ancestry_pedigree, pcs=args.pc_scores is not None, design=args.design)
+        except (ValueError, OSError, csv.Error) as error:
+            p.error(str(error))
     if joint12 and args.sibling_differences is True and not use_measured:
         p.error("--sibling-differences requires a quantitative trait and sibship working weights")
     def run(mask, full=False):
-        return estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
+        anchor = bool(full and ancestry_path)
+        extra = dict(return_fixed_anchor=True, native_anchor=True, matrix_free_anchor=True) if anchor else {}
+        fitted, details = estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
                         grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"),
                         origin_resolved=getattr(args,"origin_resolved",False),
                         converged_components=getattr(args,"converged_components",False),
@@ -828,7 +853,14 @@ def main(argv=None, joint12=False):
                         ibd_se_probes=getattr(args,"ibd_se_probes",128),ibd_se_seed=getattr(args,"ibd_se_seed",87131),
                         binary_outcome=binary if full else None,
                         sibling_differences=bool(full and use_measured and args.sibling_differences is not False),
-                        **optional_fit)
+                        **extra, **optional_fit)
+        if anchor:
+            try:
+                details['ancestry'] = rdr_ancestry.from_fit(
+                    scores, y, x, fam, np.asarray(des.blocks)[valid], fitted['joint12'], details)
+            except (ValueError, LinAlgError) as error:
+                p.error(str(error))
+        return fitted, details
     def roster_fit(name, mask, full=False):
         if checkpoints is None:
             return run(mask, full)
@@ -948,6 +980,10 @@ def main(argv=None, joint12=False):
     qc['weights']={k:v['weights'] for k,v in result.items()}
     if joint12:
         qc['interval_method'] = interval_method
+        if 'ancestry' in qc:
+            rdr_ancestry.write(args.out, args.trait, qc['ancestry'])
+            if 'warning' in qc['ancestry']:
+                print("Warning: "+qc['ancestry']['warning'], file=sys.stderr)
         if 'sharing_test' in qc:
             from .sharing import write_components, write_summary
             write_summary(args.out, args.trait, qc['sharing_test'])
@@ -960,6 +996,10 @@ def main(argv=None, joint12=False):
             p.error(f"IBD estimates written. The requested AxC analysis failed. {exc}")
     primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")
+    if 'ancestry' in qc:
+        a = qc['ancestry']
+        print(f"Ancestry adjustment h2={a['adjusted']:.6g} (working SE {a['adjusted_se']:.5g}), "
+              f"change={a['change']:.6g} (paired SE {a['change_se']:.5g})")
 
     if "liability" in qc:
         detail = qc["liability"]

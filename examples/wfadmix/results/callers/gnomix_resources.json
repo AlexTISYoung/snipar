@@ -1,0 +1,36 @@
+{
+  "labeled": {
+    "training": {
+      "wall_seconds": 60.126,
+      "cpu_seconds": 58.627,
+      "peak_rss_bytes": 1183023104
+    },
+    "clean": {
+      "wall_seconds": 4.611,
+      "cpu_seconds": 4.596,
+      "peak_rss_bytes": 747421696
+    },
+    "switch": {
+      "wall_seconds": 5.014,
+      "cpu_seconds": 4.732,
+      "peak_rss_bytes": 747552768
+    }
+  },
+  "inferred": {
+    "training": {
+      "wall_seconds": 60.709,
+      "cpu_seconds": 59.76,
+      "peak_rss_bytes": 1088012288
+    },
+    "clean": {
+      "wall_seconds": 5.79,
+      "cpu_seconds": 4.876,
+      "peak_rss_bytes": 653803520
+    },
+    "switch": {
+      "wall_seconds": 4.857,
+      "cpu_seconds": 4.835,
+      "peak_rss_bytes": 679985152
+    }
+  }
+}

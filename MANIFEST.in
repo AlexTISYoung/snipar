@@ -9,6 +9,7 @@ include snipar/tests/test_pgs_binary.R
 include tests/conftest.py tests/run_documented_examples.py
 recursive-include tests test_*.py
 recursive-include docs *.txt *.rst *.py *.sh *.zip *.svg *.png Makefile make.bat
+recursive-include examples/wfadmix *.md *.py *.sh *.json *.tsv *.txt *.vcf *.tsv.gz *.pdf *.svg
 recursive-include examples/rdr_meta *.md *.py *.sh *.tsv
 recursive-include examples/rdr_aou *.md *.py *.sh *.sql *.json
 include benchmarks/calibrate_ibd_posteriors.py

@@ -1,0 +1,12 @@
+{
+  "candidate_edges": 121,
+  "excluded": {},
+  "kept_families": 48,
+  "kept_people": 136,
+  "offspring_by_observed_parents": {
+    "0": 48,
+    "1": 20,
+    "2": 20
+  },
+  "samples": 136
+}

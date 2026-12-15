@@ -40,7 +40,8 @@ def design_at(folder, *, complete_pairs=False):
     return a
 
 
-def fit(a, folder, stream_pairs, external, which, missing, *, anchor=False, native=False, action=False):
+def fit(a, folder, stream_pairs, external, which, missing, *, anchor=False, native=False, action=False,
+        sibling_differences=False):
     des = rdr.load_design(a.out)
     y, x = rdr.phenotypes(des, folder / "ph", "y", ["age"])
     ix = np.arange(len(y))
@@ -71,6 +72,7 @@ def fit(a, folder, stream_pairs, external, which, missing, *, anchor=False, nati
         return_fixed_anchor=anchor,
         native_anchor=native,
         matrix_free_anchor=action,
+        sibling_differences=sibling_differences,
     )
 
 
@@ -205,6 +207,35 @@ def test_packed_joint_ibd_anchor(tmp_path, missing, native):
             assert row @ x["fixed_anchor"] @ row / np.mean(e * e) == pytest.approx(
                 stream_fit[0]["joint12"]["h2"], abs=2.0e-6
             )
+
+
+def test_design_only_native_score_and_measured_comparison(tmp_path):
+    a = design_at(tmp_path)
+    opts = dict(sibling_differences=True)
+    args = (a, tmp_path, True, False, "qr", True)
+    regular = fit(*args, **opts)
+    actual = fit(*args, anchor=True, native=True, action=True, **opts)
+    same_fit(actual, regular)
+    result, qc = actual
+    assert "measured_siblings_h2" in qc["sharing_test"]
+    assert qc["sharing_test"] == regular[1]["sharing_test"]
+    assert qc["component_summary"] == regular[1]["component_summary"]
+    assert qc["fixed_weights"] == result["joint12"]["weights"]
+    op = qc["fixed_anchor"]
+    assert op.source is None
+    dense = fit(a, tmp_path, False, True, "qr", True, anchor=True, native=True)[1]["fixed_anchor"]
+    y, x = rdr.phenotypes(rdr.load_design(a.out), tmp_path / "ph", "y", ["age"])
+    ix = np.arange(len(y))
+    z = np.random.default_rng(123).normal(size=(len(y), 2))
+    rhs = np.column_stack((y, np.ones(len(y)), x, np.sin(ix * .43), z))[ix % 7 != 5]
+    projected = op.matmat(rhs)
+    np.testing.assert_allclose(projected, dense @ rhs, atol=1.e-9)
+    np.testing.assert_allclose(projected[:, 1:4], 0., atol=1.e-9)
+    assert rhs[:, 0] @ projected[:, 0] == pytest.approx(result["joint12"]["additive_variance"], abs=2.e-6)
+    with pytest.raises(ValueError, match="external diploid IBD"):
+        op.products(rhs, np.array([0]), np.array([1]), qc["rho"])
+    with pytest.raises(ValueError, match="observed diploid IBD"):
+        fit(*args, anchor=True, action=True)
 
 
 @pytest.mark.parametrize("native", [True, False])

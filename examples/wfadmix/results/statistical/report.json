@@ -1,0 +1,128 @@
+{
+  "beagle_sha256": "7319f4af9638be05c18dcc1bfb8fb41a58a09293507ebf0d54617d0e40df5a70",
+  "units": "cm per 1.0 (100%) substitution of A for B",
+  "k": 2,
+  "positive_source": "C1",
+  "dosage_checks": 27200,
+  "phase": {
+    "anchor_conflicts_masked": 78,
+    "anchors": 2487,
+    "swapped": 3830,
+    "child_sites": 8000,
+    "markers": 200,
+    "unresolved": 1344,
+    "dosage_checks": 27200,
+    "changed_het": 1840,
+    "unknown_role": 8
+  },
+  "heterozygotes": 3777,
+  "called": 3457,
+  "correct": 3221,
+  "accuracy": 0.9317327162279433,
+  "heldout": {
+    "1": -0.6919627366109511,
+    "2": -0.3108608051014669,
+    "3": -0.3113696030692575,
+    "4": -0.3114278879099816
+  },
+  "statistical": {
+    "pooled": {
+      "estimate": 9.284726975848715,
+      "se": 3.243103665566301,
+      "lower": 2.75669788059084,
+      "upper": 15.81275607110659,
+      "children": 87,
+      "families": 47
+    },
+    "trios": {
+      "estimate": 8.503377616671441,
+      "se": 5.730435929624131,
+      "lower": -3.7107574413853257,
+      "upper": 20.71751267472821,
+      "children": 20,
+      "families": 16
+    },
+    "duos": {
+      "estimate": 5.983678211429597,
+      "se": 15.764168805708803,
+      "lower": -28.07273797161217,
+      "upper": 40.04009439447137,
+      "children": 17,
+      "families": 14
+    },
+    "sibs_only": {
+      "estimate": 10.690192345150097,
+      "se": 3.248639634586934,
+      "lower": 3.8033839685290554,
+      "upper": 17.57700072177114,
+      "children": 50,
+      "families": 17
+    },
+    "observed_parents": {
+      "estimate": 7.965489893159397,
+      "se": 5.5492717334168615,
+      "lower": -3.3840451482739002,
+      "upper": 19.315024934592692,
+      "children": 37,
+      "families": 30
+    },
+    "sibling_differences": {
+      "estimate": 11.38980862665179,
+      "se": 3.0863334603286057,
+      "lower": 5.005241425652064,
+      "upper": 17.774375827651518,
+      "children": 64,
+      "families": 24
+    }
+  },
+  "oriented": {
+    "pooled": {
+      "estimate": 9.835522413485029,
+      "se": 3.172601870524891,
+      "lower": 3.4494060711819268,
+      "upper": 16.22163875578813,
+      "children": 87,
+      "families": 47
+    },
+    "trios": {
+      "estimate": 8.157460038865702,
+      "se": 5.82028172815789,
+      "lower": -4.248176805646301,
+      "upper": 20.563096883377703,
+      "children": 20,
+      "families": 16
+    },
+    "duos": {
+      "estimate": 11.673726671510622,
+      "se": 15.92123496985053,
+      "lower": -23.015664344946245,
+      "upper": 46.36311768796749,
+      "children": 15,
+      "families": 13
+    },
+    "sibs_only": {
+      "estimate": 10.849761554497467,
+      "se": 3.2076079677224985,
+      "lower": 4.082300296614277,
+      "upper": 17.617222812380657,
+      "children": 52,
+      "families": 18
+    },
+    "observed_parents": {
+      "estimate": 8.831392196021886,
+      "se": 5.521200326997548,
+      "lower": -2.478273985082133,
+      "upper": 20.141058377125905,
+      "children": 35,
+      "families": 29
+    },
+    "sibling_differences": {
+      "estimate": 11.315328144334709,
+      "se": 3.0502573690780315,
+      "lower": 5.0053900240546545,
+      "upper": 17.625266264614762,
+      "children": 64,
+      "families": 24
+    }
+  }
+}

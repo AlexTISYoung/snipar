@@ -1,0 +1,25 @@
+{
+  "families": 4096,
+  "generations": 20,
+  "reps": 128,
+  "seed": 21899,
+  "workers": 3,
+  "window": 4,
+  "scenarios": {
+    "both": [
+      0.9,
+      0.8,
+      2.0,
+      1.0
+    ]
+  },
+  "sweeps": 6,
+  "chromosomes": 4,
+  "markers_per_chromosome": 32,
+  "interval_morgans": 0.03125,
+  "study_parent_generation": 19,
+  "tract_method": "continuous ancestry runs, counting chromosome ends",
+  "checks": 26,
+  "critical": 3.1679772114549545,
+  "all_passed": false
+}

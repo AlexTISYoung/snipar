@@ -1,0 +1,262 @@
+{
+  "numpy": "2.5.1",
+  "scipy": "1.16.3",
+  "python": "3.12.13",
+  "families": 2000,
+  "reps": 800,
+  "seed": 109879,
+  "scenarios": [
+    {
+      "name": "baseline",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "null",
+      "beta": 0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "weak_individual",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "weak"
+    },
+    {
+      "name": "null_weak_individual",
+      "beta": 0.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "weak"
+    },
+    {
+      "name": "joint_similarity",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "similar"
+    },
+    {
+      "name": "null_similarity",
+      "beta": 0.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "similar"
+    },
+    {
+      "name": "joint_concordance",
+      "beta": 0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "concordance"
+    },
+    {
+      "name": "mixed",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "mixed",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "mixed_assort",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "trait",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "mixed_recruited",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "trait",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 1.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "individual"
+    },
+    {
+      "name": "heterogeneous",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 1.5,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.0,
+      "label_error": 0.0,
+      "enrollment": "all"
+    },
+    {
+      "name": "switch",
+      "beta": 2.0,
+      "generations": 6.0,
+      "history": "pulse",
+      "mating": "random",
+      "mix": [
+        0.3,
+        0.3,
+        0.4
+      ],
+      "heterogeneous": 0.0,
+      "parental": 2.0,
+      "sibling": 0.0,
+      "tagged": 0.0,
+      "lai_error": 0.0,
+      "mismatch": 0.0,
+      "phase_rate": 0.2,
+      "label_error": 0.0,
+      "enrollment": "all"
+    }
+  ]
+}

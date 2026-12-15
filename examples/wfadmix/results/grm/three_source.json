@@ -1,0 +1,96 @@
+{
+  "axes": [
+    "A",
+    "B"
+  ],
+  "baseline": "C",
+  "covariates": [
+    "covariate"
+  ],
+  "rows": 416,
+  "units": "outcome per full fraction replacing C",
+  "method": "joint sparse GLS",
+  "variance_method": "REML",
+  "variance_components": {
+    "grm": 0.0,
+    "family": 0.3868847069263599,
+    "residual": 0.9764020149875297
+  },
+  "redundant_components": [],
+  "sparse_threshold": 0.05,
+  "graph": {
+    "retained_pairs": 312,
+    "between_family_pairs": 120,
+    "connected_components": 120,
+    "largest_component": 5
+  },
+  "models": {
+    "pooled": {
+      "children": 416,
+      "families": 240,
+      "transformed_rows": 336,
+      "trios": 120,
+      "duos": 120,
+      "sibs_only": 176,
+      "design_rank": 13,
+      "zero_contrast_families": 40,
+      "contrast_condition": 1.6724206359793785,
+      "status": "ok",
+      "beta": [
+        1.6011606291164358,
+        -0.9169948446897425
+      ],
+      "covariance": [
+        [
+          0.525572289693665,
+          0.19763875663987754
+        ],
+        [
+          0.19763875663987757,
+          0.36853047622735685
+        ]
+      ],
+      "se": [
+        0.7249636471531969,
+        0.6070671101512228
+      ],
+      "lower": [
+        0.18025799059536607,
+        -2.106824516784949
+      ],
+      "upper": [
+        3.022063267637505,
+        0.27283482740546416
+      ],
+      "component_sandwich": {
+        "status": "ok",
+        "groups": 120,
+        "covariance": [
+          [
+            0.4464876412392901,
+            0.22418234123437397
+          ],
+          [
+            0.22418234123437397,
+            0.40529148065507337
+          ]
+        ],
+        "se": [
+          0.6681973071176582,
+          0.6366250707088698
+        ],
+        "lower": [
+          0.2780632238439009,
+          -2.177576068549766
+        ],
+        "upper": [
+          2.924258034388971,
+          0.3435863791702811
+        ]
+      }
+    }
+  },
+  "warnings": [
+    "A fitted variance is at or near zero."
+  ]
+}

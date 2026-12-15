@@ -1,0 +1,171 @@
+{
+  "axes": [
+    "C1"
+  ],
+  "baseline": "C2",
+  "covariates": [],
+  "units": "outcome per full fraction replacing C2",
+  "rows": 88,
+  "models": {
+    "pooled": {
+      "children": 87,
+      "families": 47,
+      "residual_ss": [
+        0.36723047579365525
+      ],
+      "status": "ok",
+      "beta": [
+        9.308405843305318
+      ],
+      "se": [
+        2.9018744317549943
+      ],
+      "covariance": [
+        [
+          8.420875217673371
+        ]
+      ],
+      "lower": [
+        3.467235571008871
+      ],
+      "upper": [
+        15.149576115601764
+      ],
+      "condition": 1.0
+    },
+    "trios": {
+      "children": 20,
+      "families": 16,
+      "residual_ss": [
+        0.15158376679835572
+      ],
+      "status": "ok",
+      "beta": [
+        8.031864374218175
+      ],
+      "se": [
+        5.591045639703223
+      ],
+      "covariance": [
+        [
+          31.25979134524442
+        ]
+      ],
+      "lower": [
+        -3.885167313731227
+      ],
+      "upper": [
+        19.948896062167577
+      ],
+      "condition": 1.0,
+      "warning": "Few families or degenerate variance. Intervals may be unreliable."
+    },
+    "duos": {
+      "children": 17,
+      "families": 14,
+      "residual_ss": [
+        0.029695365807529565
+      ],
+      "status": "ok",
+      "beta": [
+        16.516225618023004
+      ],
+      "se": [
+        12.645054169554367
+      ],
+      "covariance": [
+        [
+          159.8973949509643
+        ]
+      ],
+      "lower": [
+        -10.80175306915638
+      ],
+      "upper": [
+        43.83420430520239
+      ],
+      "condition": 1.0,
+      "warning": "Few families or degenerate variance. Intervals may be unreliable."
+    },
+    "sibs_only": {
+      "children": 50,
+      "families": 17,
+      "residual_ss": [
+        0.18595134318776993
+      ],
+      "status": "ok",
+      "beta": [
+        9.19796899367356
+      ],
+      "se": [
+        2.983289564301205
+      ],
+      "covariance": [
+        [
+          8.900016624468474
+        ]
+      ],
+      "lower": [
+        2.873677637199968
+      ],
+      "upper": [
+        15.522260350147153
+      ],
+      "condition": 1.0,
+      "warning": "Few families or degenerate variance. Intervals may be unreliable."
+    },
+    "observed_parents": {
+      "children": 37,
+      "families": 30,
+      "residual_ss": [
+        0.1812791326058853
+      ],
+      "status": "ok",
+      "beta": [
+        9.42168904491406
+      ],
+      "se": [
+        5.086836497625915
+      ],
+      "covariance": [
+        [
+          25.875905553579077
+        ]
+      ],
+      "lower": [
+        -0.9820597447129646
+      ],
+      "upper": [
+        19.825437834541084
+      ],
+      "condition": 1.0
+    },
+    "sibling_differences": {
+      "children": 64,
+      "families": 24,
+      "residual_ss": [
+        0.24864185308471923
+      ],
+      "status": "ok",
+      "beta": [
+        10.92744170246887
+      ],
+      "se": [
+        2.943765716296492
+      ],
+      "covariance": [
+        [
+          8.665756592442598
+        ]
+      ],
+      "lower": [
+        4.83779835016145
+      ],
+      "upper": [
+        17.01708505477629
+      ],
+      "condition": 1.0,
+      "warning": "Few families or degenerate variance. Intervals may be unreliable."
+    }
+  }
+}

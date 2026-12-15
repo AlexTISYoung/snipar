@@ -77,11 +77,11 @@ def _row_products(left, right, i, j):
 
 
 class ProjectedScore:
-    """Only for the pooled family score with an external diploid CSR.
+    """Apply the pooled score in measured roster order.
 
-    Paired actions are in the measured roster order. In particular the
-    contrast derivative has trace one against the *same* external IBD
-    matrix used to fit its eigenmodes, including when covariates are present.
+    The design and fitted contrast suffice for matmat. Marker products
+    also require the external diploid CSR used to fit the eigenmodes, so
+    the contrast derivative has trace one against that same IBD matrix.
     """
 
     def __init__(self, edges, ids, x, scores, labels, weights, denominator, gram, contrast, source):
@@ -90,10 +90,14 @@ class ProjectedScore:
         self.n = len(ids)
         self.shape = (self.n, self.n)
         self.u = np.linalg.qr(x, mode="reduced")[0]
-        self.source, lookup = source
-        if not sparse.issparse(self.source) or self.source.format != "csr":
-            raise ValueError("Applying pooled IBD scores requires a CSR relatedness matrix")
-        self.order = np.asarray([lookup[k] for k in ids], dtype=np.int64)
+        if source is None:
+            self.source = None
+            self.order = np.empty(0, dtype=np.int64)
+        else:
+            self.source, lookup = source
+            if not sparse.issparse(self.source) or self.source.format != "csr":
+                raise ValueError("Applying pooled IBD scores requires a CSR relatedness matrix")
+            self.order = np.asarray([lookup[k] for k in ids], dtype=np.int64)
         positions = dict(zip(ids, range(self.n)))
         self.index = np.array([positions.get(k, -1) for k in edges["ids"]], dtype=np.int64)
         self.scale = np.zeros(7)
@@ -112,8 +116,10 @@ class ProjectedScore:
 
     def _raw(self, rhs, *, rows=None, cols=None):
         collect = rows is not None
-        src = _vectors(self.source)
         if collect:
+            if self.source is None:
+                raise ValueError("Marker products require an external diploid IBD matrix")
+            src = _vectors(self.source)
             out = np.zeros(len(rows))
             slots = sparse.csr_matrix(
                 (np.arange(1, len(out) + 1), (np.minimum(rows, cols), np.maximum(rows, cols))),
@@ -122,8 +128,11 @@ class ProjectedScore:
             if slots.nnz != len(rows):
                 raise ValueError("Repeated unordered pair in marker mask")
         else:
+            # Numba needs typed arguments even when no marker trace or
+            # support entries are requested. Neither CSR is indexed here.
+            src = _vectors(sparse.csr_matrix((0, 0)))
             out = np.empty(0)
-            slots = sparse.csr_matrix(self.shape, dtype=np.int64)
+            slots = sparse.csr_matrix((0, 0), dtype=np.int64)
         mask = _vectors(slots)
         rhs = np.ascontiguousarray(rhs, dtype=float)
         target = np.zeros_like(rhs)

@@ -13,6 +13,8 @@ copy from the typed parent can be oriented.
 
 For quantitative and binary traits, see :doc:`rdr_binary` for ancestry
 PC adjustment, automatic liability conversion and population prevalence.
+For an outcome retaining population differences, see
+:ref:`inherited ancestry and population heritability <rdr_ancestry>`.
 For common arrays or frequency- and LD-binned WGS, see the
 :ref:`SNP-only and joint SNP–IBD analysis <rdr_snp>`.
 
@@ -881,6 +883,134 @@ The exact sibling eigendecomposition requires quadratic storage and generally cu
 time in the number of measured sibling contrasts. Repeated deletions can require
 additional eigendecompositions. Pilot the design and a complete fit on a
 representative subset before allocating memory for a biobank-sized analysis.
+
+.. _rdr_ancestry:
+
+Estimating the contribution of inherited ancestry
+-------------------------------------------------
+
+Two siblings can inherit different amounts of ancestry from the same
+parent. The optional calculation below uses these differences and
+transmissions in trios and duos to ask how much of the genetic variance
+could be associated with ancestry. It keeps the usual ``joint12`` estimate
+of segregation heritability as the primary result.
+
+**Start with a quantitative phenotype on its original scale.** Sex, age
+and other ordinary covariates can enter the fit. Use a phenotype that
+retains the differences along the axes being studied. The separate
+:doc:`rdr_binary` workflow for standardization by family background
+changes the target. Binary traits and panels already processed by
+``snipar-rdr standardize`` are excluded from this calculation.
+
+**Option 1. Global ancestry fractions.** Supply a table with one row per
+person, an ``IID`` column and all sources on the 0 to 1 scale. An optional
+``FID`` is ignored. The following two sibling rows illustrate the format.
+
+.. code-block:: text
+
+   IID    A      B      C
+   kid1   0.50   0.30   0.20
+   kid2   0.46   0.31   0.23
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+     --trait height --covariates age sex --ancestry-proportions global.tsv \
+     --ancestry-baseline C --out height.global
+
+Include parents as additional rows to use midparent contrasts. Current
+designs supply complete-trio links. For older designs add
+``--ancestry-pedigree pedigree.tsv`` with the same pedigree used by
+``design``. This accepts SNIPar ``FID IID FATHER_ID MOTHER_ID`` or
+the GRDR family, child and parent ID columns with optional block IDs.
+For external covariates and a sample subset use ``--covar`` and ``--keep``.
+Scores are required only for children retained in the fit. With no parental scores only
+measured sibling differences inform the ancestry slope. All measured
+offspring in the GRDR fit must have their own scores, even those without
+a usable transmission. A missing or duplicate child fails the analysis.
+Input files can be compressed with gzip.
+
+**Option 2. Include parental transmissions.** Use the
+:doc:`WFAdmix <wfadmix>` output from ``snipar-admix score`` directly.
+Check source labels, coverage and parental orientation before fitting.
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+     --trait height --covariates age sex \
+     --ancestry-proportions ancestry/scores.tsv --ancestry-baseline C \
+     --ancestry-pedigree pedigree.tsv --out height.transmitted
+
+Rows are joined by ``child``. GRDR uses the phenotype file and checks that
+the nuclear families agree. The optional pedigree checks parent IDs.
+In a three-source analysis provide ``x_A x_B x_C`` and the same sources
+for ``p1_``, ``p2_`` and ``t1_``. A missing vector has all fields blank.
+Child and parent proportions sum to one. With only the mother genotyped
+she is parent 1. Her transmitted contribution ``t1_`` sums to **one half**.
+For example, if her transmitted haplotype has 46% A and her two copies
+average 40%, the deviation is 0.23 − 0.40/2 = 0.03. The parent's score
+and transmitted contribution must cover the same intervals.
+
+* Two scored parents give a child minus midparent contrast.
+* One scored parent with observed transmission gives the contrast above.
+  Global child and parent fractions alone cannot identify it.
+* Incomplete transmissions lead to sibling differences for that whole
+  measured sibship. A singleton without a contrast still enters the GRDR
+  analysis and the denominator. Inspect the counts under
+  ``ancestry.children`` in the QC JSON.
+
+With K sources the last is the reference unless named explicitly. All
+other K − 1 contrasts enter jointly. For the two example rows the fitted
+sibling difference is 0.04 times the A slope minus 0.01 times the B
+slope. Each slope is per full replacement of C, so multiply by 0.01
+for one percentage point. Changing the reference leaves the predictor
+and the heritability adjustment unchanged.
+
+**Projected PCs.** Replace both ancestry options for the file and the
+baseline by ``--pc-scores scores.tsv``. Supply signed axes in the same
+IID layout or the output of ``snipar-admix pc``. Use common marker
+weights and centering learned in independent families. Retain all
+selected columns. The paired parent score is diploid and the transmitted
+PC is the haploid sum. Do not halve it again.
+
+Interpreting the adjustment
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The ordinary estimates file is unchanged. In ``PREFIX.ancestry.tsv``
+the first five rows are fractions of the **original** residual phenotype
+variance. Read ``raw`` for segregation heritability, ``residual_part`` for
+the residual segregation component, ``restored`` for the fitted predictor
+variance and ``adjusted`` for their sum. Use the paired SE of ``change``
+to compare adjusted with raw. The remaining rows give slopes in trait
+units and pedigree-clustered SEs. The QC entry ``ancestry`` contains both
+covariance matrices, the uncorrected sum (``plugin``), the subtracted trace
+(``noise``), transmission information and block leverage. Read
+``paired_labels`` for covariance order. The raw row retains the primary
+working SE. Its paired covariance uses the fitted ancestry predictor
+in the mean, as do the SEs of the adjusted estimate and change.
+
+GRDR uses the WFAdmix family deviations as instruments for the child's
+own scores. It divides by their cross-product with the child scores.
+Consequently a pooled slope involving duos can differ from a direct
+regression on the deviations. The fit holds the original GRDR weights
+and covariance kernels fixed. A trace correction accounts for estimation
+of the predictor and its overlap with the residual fit. The SE conditions
+on the supplied axes and working covariance. Pedigree deletions, if
+requested for the main analysis, do not enter these extra SEs.
+
+Use streamed pooled ``joint12`` without fit checkpoints. The automatic
+solver uses the exact sibling-contrast decomposition for this calculation.
+The program applies the fitted kernel to a few columns at a time without
+building a dense matrix of all participant pairs. Large sibling samples
+still need memory for the exact decomposition.
+
+Population heritability requires the residual genetic value to have equal
+population and segregation variances and zero population covariance with
+the predictor, or cancellation of the two discrepancies. Assortment,
+selection and ancestry inference error can violate these conditions.
+Inspect within-family information even when the ancestry axes agree
+closely across people. Singular designs and contrasts determined by a
+single pedigree cannot support this analysis.
 
 Simulation results and a runnable example
 -----------------------------------------

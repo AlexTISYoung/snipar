@@ -1,0 +1,15 @@
+{
+  "candidate_edges": 156,
+  "excluded": {
+    "component_missing_phenotype": 1,
+    "component_non_nuclear_or_incomplete": 12
+  },
+  "kept_families": 23,
+  "kept_people": 58,
+  "offspring_by_observed_parents": {
+    "0": 30,
+    "1": 8,
+    "2": 8
+  },
+  "samples": 144
+}
