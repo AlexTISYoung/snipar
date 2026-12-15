@@ -72,9 +72,11 @@ def test_joint_and_snp_only_from_phased_genotypes(tmp_path):
     main([*panel_fit, *traits, "--out", str(tmp_path / "snp")])
     main([*panel_fit, *traits, *observed_ibd, "--out", str(tmp_path / "joint")])
     main(["joint12", *traits, *observed_ibd, "--out", str(tmp_path / "reference")])
+    assert not (tmp_path / "joint.fitted_components.tsv").exists()
+    assert json.loads((tmp_path / "joint.qc.json").read_text())["se_method"] == "pedigree_jackknife"
 
     main([*panel_fit, *traits, *observed_ibd, "--jackknife-groups", "0",
-          "--out", str(tmp_path / "working")])
+          "--working-se", "--out", str(tmp_path / "working")])
     working = {r["parameter"]: r for r in rows(tmp_path / "working.estimates.tsv")}
     cov = {r["parameter"]: r for r in rows(tmp_path / "working.covariance.tsv")}
     np.testing.assert_allclose(float(working["total"]["se"])**2,

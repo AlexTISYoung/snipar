@@ -57,7 +57,7 @@ Analysis workflow and choosing an estimator
      - Use the four-component RDR likelihood. In the single-child simulation with parental effects, convergence improved information by 9.8% over one step.
    * - Typed SNP array or WGS bins + segment IBD
      - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or matrix-free ``snp-rhe``)
-     - Fit measured variant and residual IBD coefficients. Request fitted SEs with ``--fitted-component-se``. The residual coefficient can reflect imperfect tagging or model mismatch.
+     - Fit measured variant and residual IBD coefficients. Fitted genomic SEs are the default. The residual coefficient can reflect imperfect tagging or model mismatch.
    * - Trait pairs in independent cohorts
      - ``snipar-rdr snp-rg`` → ``snp-rg-report`` → ``snp-rg-meta``
      - Pools signed ``(h2_1, c_12, h2_2)`` vectors via 3×3 GLS across cohorts prior to taking the correlation ratio.
@@ -140,11 +140,11 @@ second column before reusing a path.
    * - ``snp-fit``
      - File prefix
      - For joint IBD
-     - Fit exact tiled marker-only or joint marker + residual IBD heritability with working or fitted genomic SEs.
+     - Fit exact tiled marker-only or joint marker + residual IBD heritability with fitted genomic SEs by default.
    * - ``snp-rhe``
      - New directory
      - For joint IBD
-     - Matrix-free 1- or 2-pass randomized marker / joint marker–IBD estimator keeping within-family blocks exact.
+     - Stream the markers twice for fitted genomic SEs or once with ``--working-se``.
    * - ``snp-rg``
      - New directory
      - For joint IBD
@@ -396,10 +396,63 @@ To calibrate a small panel set ``IBD_REFERENCE`` to the
 Use ``PATERNAL_MAP`` and ``MATERNAL_MAP`` together for custom curves. Use
 ``SIBLING_SEX_AVERAGED=1`` to use the common map for both parents.
 
+.. _rdr_native_files:
+
+Reusing SNIPar inputs
+~~~~~~~~~~~~~~~~~~~~~
+
+Use the same pedigree as observed family GWAS. The first four fields are
+``FID IID FATHER_ID MOTHER_ID``, in that order. The header is optional.
+Keep every genotyped full sibling, including those without phenotypes.
+IDs must be unique across families. For example::
+
+   FID IID FATHER_ID MOTHER_ID
+   A   c1  dad       mom
+   A   c2  dad       mom
+   A   dad 0         0
+   A   mom 0         0
+   B   c3  dad       other_mom
+
+Here c1 and c2 share a sibship. Their parents are recorded as founders
+and do not form another sibship. The paternal half-sibling c3 belongs to
+another nuclear family. The link through dad places both families in the
+same pedigree block. GRDR forms sibships by FID and parental IDs. If both
+parents are unknown, give a common FID only to verified full siblings.
+Keep known parent IDs even when a parent lacks genotypes. Use 0 for an
+unknown parent.
+
+No block column is needed. GRDR connects records by FID and known
+parent links for optional pedigree deletions and cross-fitting. The
+fitted genomic SE for a marker analysis uses no pedigree deletions.
+An existing GRDR pedigree with a header, **mother first** and explicit
+``block_id`` values remains valid. Use that format to supply additional
+dependence groups. Omit ``block_id`` to derive the blocks automatically.
+Rebuild matched SNP and IBD caches together if the
+family or block labels change.
+
+Use ``--phenotypes FILE --pheno height`` to select a numeric column.
+The file option also accepts ``--phenofile``, as in ``pgs.py``.
+Whitespace-delimited ``FID IID`` or ``IID`` headers and legacy ``id`` TSVs
+are supported. The older ``--trait`` and ``--phen`` spellings work.
+For several columns use ``--pheno height weight`` or ``--traits height weight``
+in ``screen``, ``plan`` and ``snp-rg``. Supply inline adjustment columns
+with ``--covariates age sex`` or a separate ``--covar FILE`` with the same
+IID convention. All external columns are used unless a subset is named.
+GRDR uses complete phenotype and covariate rows for the selected fit.
+Check the final roster if a GWAS imputed missing covariates.
+
+``--keep`` selects measured offspring by IID, one per line. It leaves
+parent genotypes and unmeasured siblings available for transmission
+inference. ``--genotyped`` names everyone with genotypes in the family
+design, including parents. It accepts a headerless IID list or a table
+with ``IID`` or ``id``. Only the segment workflow needs this separate roster
+when the genotype sample IDs are unavailable.
+
 Input files for the IBD analysis
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use tab-separated tables with a header. Files may be gzipped. Haplotype
+The following table shows the legacy TSV layout. For the pedigree, roster
+and phenotype alternatives see :ref:`rdr_native_files`. Files may be gzipped. Haplotype
 copies are numbered 0 and 1. All interval boundaries below are in cM.
 
 .. list-table::
@@ -425,8 +478,8 @@ copies are numbered 0 and 1. All interval boundaries below are in cM.
    * - phenotype.tsv
      - id, a numeric phenotype and any numeric covariates
 
-Give biological full siblings the same nuclear family ID. Give connected
-pedigrees the same dependency block ID. A parent identifier in the pedigree
+For the explicit five-column layout, give full siblings the same nuclear
+family ID and connected families the same block ID. A parent identifier in the pedigree
 identifies an observed genome only when it also appears in the genotyped
 roster. Keep supported zero-sharing regions in the callable mask and keep
 close-relative tracts. A header-only HBD file represents zero observed HBD on
@@ -552,7 +605,7 @@ Fit the primary IBD model
      --hbd hbd.tsv.gz --origins origins.tsv \
      --mask mask.tsv --out design.sqlite
    snipar-rdr joint12 --design design.sqlite \
-     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --phenotypes phenotype.tsv --pheno height --covariates age male pc1 pc2 \
      --out height_joint12
 
 With ``--sibling-states``, every genotyped full-sibling pair must have
@@ -594,7 +647,7 @@ To convert a design once without recomputing IBD, use a new path.
 
    snipar-rdr pack --design design.sqlite --out compact.sqlite
    snipar-rdr joint12 --design compact.sqlite --grm diploid.npz \
-     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --phenotypes phenotype.tsv --pheno height --covariates age male pc1 pc2 \
      --out height_from_compact
 
 Omit ``--grm`` when the original design already contains the sibling
@@ -669,7 +722,7 @@ of Lanczos controls. For example, to check another seed use
 .. code-block:: bash
 
    snipar-rdr joint12 --design design.sqlite \
-     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --phenotypes phenotype.tsv --pheno height --covariates age male pc1 pc2 \
      --contrast-solver lanczos --contrast-depth 24 --contrast-probes 128 \
      --contrast-seed 782 --out height_check
 
@@ -937,7 +990,7 @@ separate weights on these sources.
      --hbd hbd.tsv.gz --origins origins.tsv \
      --mask mask.tsv --origin-resolved --out design_origins.sqlite
    snipar-rdr joint12 --design design_origins.sqlite --grm diploid.npz \
-     --phenotypes phenotype.tsv --trait height --covariates age male pc1 pc2 \
+     --phenotypes phenotype.tsv --pheno height --covariates age male pc1 pc2 \
      --origin-resolved --jackknife-groups 0 --out height_by_origin
 
 The ``--origins`` table identifies the child's transmitted copy by the

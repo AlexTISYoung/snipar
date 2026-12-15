@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import rdr, rdr_ibd
+from . import rdr, rdr_inputs, rdr_ibd
 from .rdr_snp_matrices import FamilyRoster
 
 
@@ -306,7 +306,7 @@ def plan(args):
     if per_million is not None and getattr(args, "sibling_ibd_sd", None) is None:
         raise ValueError("--ibd-information-per-million requires --sibling-ibd-sd")
     masks_by_trait = {}
-    typed = [row["id"] for row in rdr_ibd.records(args.genotyped, ["id"])]
+    typed = list(rdr_inputs.participant_ids(args.genotyped))
     if len(set(typed)) != len(typed) or set(typed) & rdr_ibd.MISSING:
         raise ValueError("Missing or duplicate genotype IDs")
     roster = FamilyRoster(typed, args.pedigree)
@@ -347,7 +347,7 @@ def plan(args):
     )
     for trait in args.traits:
         y, x = rdr.phenotypes(
-            SimpleNamespace(ids=roster.ids), args.phenotypes, trait, args.covariates
+            SimpleNamespace(ids=roster.ids), args.phenotypes, trait, args.covariates, **rdr_inputs.sample_options(args)
         )
         measured = np.isfinite(y) & np.isfinite(x).all(axis=1)
         if pairs:
@@ -472,9 +472,10 @@ def plan(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr plan", description=__doc__)
-    for key in ("pedigree", "genotyped", "phenotypes"):
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    for key in ("pedigree", "genotyped"):
         p.add_argument("--" + key, type=Path, required=True)
-    p.add_argument("--traits", nargs="+", default=["y"])
+    p.add_argument("--pheno", "--traits", "--phen", dest="traits", nargs="+", default=["y"])
     p.add_argument(
         "--trait-pairs",
         action="store_true",
@@ -487,6 +488,7 @@ def main(argv=None):
         metavar=("H2_1", "H2_2", "RG", "RP"),
         help="Assumed standardized genetic variances and correlations, same model for each pair. Requires --effective-markers",
     )
+    rdr_inputs.add_sample_options(p)
     p.add_argument("--covariates", nargs="*", default=[])
     p.add_argument("--mask", type=Path, help="Callable cM mask for checking origin support")
     p.add_argument("--origins", type=Path, help="Observed cM copy assignments")
@@ -523,7 +525,7 @@ def main(argv=None):
     p.add_argument(
         "--out", type=Path, help="Optional aggregate JSON. No participant IDs are written."
     )
-    args = p.parse_args(argv)
+    args = rdr_inputs.resolve_columns(p.parse_args(argv))
     try:
         result = plan(args)
         if args.out:

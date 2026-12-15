@@ -12,6 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
+from snipar import rdr_inputs
+
 from .quadratic import covariance_weights
 from .measured import LABEL as MEASURED
 from .trio_score import DISJOINT, LABEL as ADJUSTED_TT
@@ -458,14 +460,14 @@ def score_bank(
     return labels, values, traces, dict(people=n, sibling_pairs=len(si), rho=rho, reference_variance=vp)
 
 
-def recover(qc, database, phenotypes, trio_grms=None, *, sibling_differences=False):
+def recover(qc, database, phenotypes, trio_grms=None, *, sibling_differences=False, **options):
     """Recover older conventional fits and check the roster against the saved scores."""
     from .cli import read_edges, read_trios
     from ..rdr import load_design, phenotypes as read_traits
 
     des = load_design(database, memory=False)
     data, fam = read_edges(database, des, stream=True)
-    yy, xx = read_traits(des, phenotypes, qc["trait"], qc["covariates"])
+    yy, xx = read_traits(des, phenotypes, qc["trait"], qc["covariates"], **options)
     ok = np.isfinite(yy) & np.isfinite(xx).all(axis=1)
     if sibling_differences and (qc.get("binary_outcome") or np.isin(yy[ok], [0.0, 1.0]).all()):
         raise ValueError("Sibling differences currently support quantitative outcomes only")
@@ -639,7 +641,7 @@ def main(argv=None):
     )
     p.add_argument("--ibd", type=Path, required=True, help="Prefix of a joint12 fit or its .qc.json file")
     p.add_argument("--design", type=Path, help="Original SQLite design when the requested traces are missing")
-    p.add_argument("--phenotypes", type=Path, help="Original phenotype table when the requested traces are missing")
+    p.add_argument("--phenotypes", "--phenofile", type=Path, help="Original phenotype table when the requested traces are missing")
     p.add_argument("--trio-grms", type=Path, help="Trio file if supplied in the original fit")
     p.add_argument(
         "--sibling-differences", action=argparse.BooleanOptionalAction, default=None,
@@ -647,6 +649,7 @@ def main(argv=None):
              "saved test. Adding it to an older quantitative fit needs --design and --phenotypes.",
     )
     p.add_argument("--out", type=Path, required=True, help="Output prefix for .sharing.tsv")
+    rdr_inputs.add_sample_options(p)
     a = p.parse_args(argv)
     path = a.ibd if str(a.ibd).endswith(".qc.json") else Path(str(a.ibd) + ".qc.json")
     try:
@@ -660,13 +663,13 @@ def main(argv=None):
         elif a.sibling_differences and not extended:
             if a.design is None or a.phenotypes is None:
                 raise ValueError("Adding --sibling-differences needs both --design and --phenotypes")
-            result = recover(qc, a.design, a.phenotypes, a.trio_grms, sibling_differences=True)
+            result = recover(qc, a.design, a.phenotypes, a.trio_grms, sibling_differences=True, **rdr_inputs.sample_options(a))
         elif "sharing_test" in qc or "trace_gram" in qc.get("working_component_diagnostics", {}).get(
             "ibd_working_weights", {}
         ):
             result = from_qc(qc)
         elif a.design is not None and a.phenotypes is not None:
-            result = recover(qc, a.design, a.phenotypes, a.trio_grms)
+            result = recover(qc, a.design, a.phenotypes, a.trio_grms, **rdr_inputs.sample_options(a))
         else:
             result = from_qc(qc)
         write_summary(a.out, qc["trait"], result)

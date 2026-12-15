@@ -9,8 +9,10 @@ from collections import defaultdict
 
 import numpy as np
 
+from snipar import rdr_inputs
 
-MISSING = {"", "0", ".", "NA", "N/A", "nan", "-9"}
+
+MISSING = rdr_inputs.MISSING
 CLASSES = ("sib", "duo", "trio")
 LABELS = ["within"] + [f"{a}_{b}" for a,b in itertools.combinations_with_replacement(CLASSES,2)]
 COMPONENT = {tuple(sorted((a,b))): j+1 for j,(a,b) in enumerate(itertools.combinations_with_replacement(CLASSES,2))}
@@ -205,9 +207,9 @@ class Family:
 
 
 def family_input(args,masks,genome,origins,qc, *, allow_empty=False):
-    typed = {r["id"] for r in records(args.genotyped, ["id"])}
+    typed = set(rdr_inputs.participant_ids(args.genotyped))
     byfam, parentdata, parentof, childmap = defaultdict(list), {}, {}, {}
-    for r in records(args.pedigree,["family_id","child_id","mother_id","father_id","block_id"]):
+    for r in rdr_inputs.pedigree_rows(args.pedigree, typed=typed, ancestry=parentof):
         kid,name = r["child_id"], r["family_id"]
         parents=tuple(v for v in (r["mother_id"],r["father_id"]) if v not in MISSING)
         meta=(r["mother_id"],r["father_id"],r["block_id"])

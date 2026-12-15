@@ -15,7 +15,7 @@ import tempfile
 import numpy as np
 from scipy.special import expit
 
-from . import rdr_screen
+from . import rdr_inputs, rdr_screen
 from .rdr_power.cli import jackknife_groups
 
 
@@ -180,7 +180,7 @@ def standardize(args, stage, tmp):
         location[pos, 1:] = x
         values[pos, :] = y
 
-    read = argparse.Namespace(traits=names, covariates=fixed, phenotypes=args.phenotypes, no_pairs=True)
+    read = argparse.Namespace(traits=names, covariates=fixed, phenotypes=args.phenotypes, no_pairs=True, **rdr_inputs.sample_options(args))
     with (args.screen / "traits.tsv").open(newline="") as f:
         reference = {r["trait"]: r for r in csv.DictReader(f, delimiter="\t")}
     _, _, varies, binary, cases, _, ambiguous = rdr_screen._read(read, roster.ids, on_row=receive)
@@ -241,7 +241,8 @@ def standardize(args, stage, tmp):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr standardize", description=__doc__)
-    for field in ("pedigree", "genotyped", "phenotypes", "screen", "out"):
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    for field in ("pedigree", "genotyped", "screen", "out"):
         p.add_argument("--" + field, type=Path, required=True)
     p.add_argument("--traits", type=Path, help="Optional subset of eligible traits, one per line")
     p.add_argument(
@@ -253,6 +254,7 @@ def main(argv=None):
         action="store_true",
         help="Save held-out mean residuals without dividing by their predicted SD",
     )
+    rdr_inputs.add_sample_options(p)
     args = p.parse_args(argv)
     try:
         if args.out.exists():

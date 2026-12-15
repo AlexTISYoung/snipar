@@ -22,7 +22,7 @@ common heritability estimate keeps the usual joint12 weights.
 .. code-block:: bash
 
    snipar-rdr joint12 --design design.sqlite --phenotypes phenotypes.tsv \
-       --trait trait_y --covariates age --out ibd_fit
+       --pheno trait_y --covariates age --out ibd_fit
 
    # Read the comparison again without reopening the genotype or phenotype files.
    snipar-rdr sharing-test --ibd ibd_fit --out replay
@@ -336,7 +336,7 @@ the aggregate JSON and any small cells under the site's release rules. Add
 
 .. code-block:: bash
 
-   snipar-rdr report --plan plan.json --trait trait_y --scope genome \
+   snipar-rdr report --plan plan.json --pheno trait_y --scope genome \
        --cohort STUDY_A --analysis trait-v1 --ibd ibd_fit --out a.json
 
 The coordinating analyst builds a tab-separated manifest with ``cohort``

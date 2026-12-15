@@ -314,7 +314,7 @@ Family-based genome-wide association analysis
 Use :ref:`gwas.py <gwas.py>` to estimate direct genetic effects. The
 regression with parental genotypes also estimates non-transmitted
 coefficients. Select a trait in the :ref:`phenotype file <phenotype>`
-by column name (``--phen``) or index (``--phen_index``, starting at 1).
+by column name (``--pheno`` or ``--phen``) or index (``--phen_index``, starting at 1).
 
 Without an imputation file, the genotype phase determines the default GWAS.
 When all selected inputs are consistently phased VCF or BGEN, GWAS estimates

@@ -9,29 +9,54 @@ are available exactly. Each probe group repeats the conversion when
 estimating numerical uncertainty. See ``liability_numerical_se`` and
 ``liability_numerical_covariance.tsv`` as well as ``liability_se``.
 
-Use ``snipar-rdr snp-rhe`` to check a marker analysis quickly on a defined
-phenotype roster. The default reads the genotype blocks once. With
-``--fitted-component-se`` a second scan gives sampling intervals using the
-fitted genomic covariance. Both fits keep the marker matrices implicit. For many
+By default, ``snipar-rdr snp-rhe`` reads the markers twice. The first scan
+estimates heritability and fits the genomic covariance. The second
+computes sampling SEs for the requested SNP sums and any joint total.
+With phased data this repeats parental-origin inference. For a quick
+one-scan check, use ``--working-se``. This keeps the point estimates and
+numerical SEs and uses a fixed sibling correlation of 0.2 for sampling
+SEs. The older ``--fitted-component-se`` spelling remains valid.
+
+Both fits keep the marker matrices implicit. For many
 traits, reusable matrices can be faster. See :doc:`rdr_snp` for the exact
 response calculation and its additional adjustment options.
 
 Start with a common array
 -------------------------
 
-The command accepts PLINK BED, VCF or :ref:`phased BGEN <rdr_phased_bgen>`.
-For BGEN, replace ``--bfile array`` with ``--bgen 'panel/chr@.bgen'``.
-Here ``array`` is a PLINK BED prefix. Keep all the genotyped siblings in the
-pedigree, including those with missing phenotypes. Use the measured
-offspring's ID, trait and covariates in the phenotype file. A single observed
-parent supplies a centered transmission where its child copy is known.
-Without parental phase information a lone duo supplies no marker deviation.
+For a single common SNP panel use the phased genotypes, pedigree and
+phenotype from the robust family GWAS. Here the input contains height
+residuals standardized to variance one among the eligible offspring.
+The analysis includes autosomal SNPs passing QC at 1% MAF or higher.
 
 .. code-block:: bash
 
-   snipar-rdr snp-rhe --bfile array --pedigree pedigree.tsv \
-     --phenotypes phenotype.tsv --trait height --covariates age male \
-     --common-bins common --probes 128 --seed 814 --out pilot_array
+   snipar-rdr snp-rhe --bgen 'genotypes/chr@' --pedigree pedigree.txt \
+     --phenotypes height.txt --pheno height_std --min_maf 0.01 \
+     --parent-origin-map 'maps/chr@.txt' --between-only --out height_grdr
+
+The map is optional. For phased BGEN and VCF, the robust GWAS duoHMM
+assigns parental origin automatically. See :ref:`rdr_phased_bgen`.
+With unphased BED (``--bed array``) a lone duo needs a separate phased
+scaffold. The between-family score retains sibling contrasts across
+families. It omits the additional within-sibship SNP distance equation,
+which can be sensitive to ancestry-dependent residual variances.
+
+Read ``h2`` and ``fitted_se`` for ``snp_sum`` in ``fitted_components.tsv``.
+In ``estimates.tsv``, check ``numerical_se`` for that row against the
+sampling SE. The fitted SE uses the genomic covariance and needs no
+pedigree deletions. The default of 128 random vectors controls numerical
+precision. ``--common-bins`` selects a named sum when partitioning the SNP
+panel. A single unpartitioned panel needs no additional label.
+
+For comparison with :doc:`family_ld`, match people, phenotype units and
+the retained background panel. On a unit-variance residual use
+``--phenotype-variances 1`` with the direct-effect summaries. The
+``v1`` slope is an approximate comparator. The default marker scales
+differ (empirical offspring dosage SD in family LD and allele-variance
+weights with a centered kernel in GRDR). ``seg_h2_1`` multiplies the
+slope by ``seg_factor`` on this scale. Report that quantity separately.
+The genome-wide family LD SE uses its own delete-autosome jackknife.
 
 Repeat with the corresponding phased, directly measured variants, the
 child's parental-origin intervals and an IBD design to get paired estimates.
@@ -41,10 +66,10 @@ child's parental-origin intervals and an IBD design to get paired estimates.
    snipar-rdr snp-rhe --vcf chr1.vcf.gz chr2.vcf.gz \
      --pedigree pedigree.tsv --genotyped genotyped.tsv \
      --origins origins.tsv --map chromosomes.map --mask mask.tsv \
-     --phenotypes phenotype.tsv --trait height --covariates age male \
+     --phenotypes phenotype.tsv --pheno height --covariates age male \
      --design design.sqlite --grm diploid.npz --also-snp-only \
      --common-bins common --probes 128 --seed 814 \
-     --ibd-anchor joint12-native --fitted-component-se \
+     --ibd-anchor joint12-native \
      --component-se-probes 128 --out pilot_joint
 
 This two-chromosome example requires the IBD calls, mask, origins and genetic
@@ -78,7 +103,7 @@ Read the pilot
   be poorly calibrated for individual marker bins. The fitted genomic SEs
   below are useful for component inference. Confirm unstable estimates
   using the full matrix calculation with ``snp-fit``.
-* With ``--fitted-component-se``, read ``fitted_components.tsv``,
+* By default, read ``fitted_components.tsv``,
   ``fitted_covariance.tsv`` and ``fitted_correlation.tsv``. These include the
   joint total when IBD is present. ``trace_mcse`` estimates numerical
   uncertainty of the reported sampling SE conditional on the fitted model.

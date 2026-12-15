@@ -105,11 +105,11 @@ snipar-rdr balance --design design.sqlite --out balance.tsv
 
 # 5. Fit the pooled estimate and its working standard error
 snipar-rdr joint12 --design design.sqlite --phenotypes phenotypes.tsv \
-  --trait trait_y --covariates age --out ibd_fit
+  --pheno trait_y --covariates age --out ibd_fit
 
 # 6. Prepare a summary for review under local disclosure rules
 snipar-rdr report --scope pilot --cohort DEMO --analysis ibd-v1 \
-  --trait trait_y --plan plan.json --ibd ibd_fit --out review_summary.json
+  --pheno trait_y --plan plan.json --ibd ibd_fit --out review_summary.json
 
 python - <<'PY'
 import csv, json
@@ -131,7 +131,7 @@ snipar-rdr sharing-test --ibd ibd_fit --out replay
 # Reproduce the comparison without the extra equation from the same fit.
 snipar-rdr sharing-test --ibd ibd_fit --no-sibling-differences --out original
 snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
-  --trait trait_y --covariates age --moderators families.tsv \
+  --pheno trait_y --covariates age --moderators families.tsv \
   --moderator exposure --out exposed
 
 python - <<'PY'

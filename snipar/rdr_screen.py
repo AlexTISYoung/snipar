@@ -17,8 +17,8 @@ import tempfile
 
 import numpy as np
 
-from . import rdr, rdr_ibd, rdr_plan
-from .rdr_rg_cli import _names, _open
+from . import rdr, rdr_inputs, rdr_ibd, rdr_plan
+from .rdr_rg_cli import _names
 from .rdr_snp_matrices import FamilyRoster
 
 
@@ -49,8 +49,7 @@ def _read(args, ids, *, on_row=None):
             pass
         raise ValueError(f"Expected numeric values in {title} on phenotype line {line}")
 
-    with _open(args.phenotypes) as handle:
-        rows = csv.reader(handle, delimiter="\t")
+    with rdr_inputs.phenotype_table(args.phenotypes, args.covariates, **rdr_inputs.sample_options(args)) as rows:
         header = _names(next(rows, []), "phenotype header")
         columns = {k: i for i, k in enumerate(header)}
         fixed = _names(["id", *args.covariates], "covariates")
@@ -198,7 +197,7 @@ def _summarizer(args, roster):
 
 
 def family_roster(args):
-    typed = [r["id"] for r in rdr_ibd.records(args.genotyped, ["id"])]
+    typed = list(rdr_inputs.participant_ids(args.genotyped))
     if len(typed) != len(set(typed)) or set(typed) & rdr_ibd.MISSING:
         raise ValueError("Missing or duplicate genotype IDs")
     return FamilyRoster(typed, args.pedigree)
@@ -209,7 +208,9 @@ def input_digests(args):
     from hashlib import file_digest
 
     result = {}
-    for key in ("pedigree", "genotyped", "phenotypes"):
+    for key in ("pedigree", "genotyped", "phenotypes", "keep", "covar"):
+        if getattr(args, key, None) is None:
+            continue
         with Path(getattr(args, key)).open("rb") as handle:
             result[key] = file_digest(handle, "sha256").hexdigest()
     return result
@@ -320,9 +321,11 @@ def screen(args, stage):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr screen", description=__doc__)
-    for field in ("pedigree", "genotyped", "phenotypes", "out"):
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    for field in ("pedigree", "genotyped", "out"):
         p.add_argument("--" + field, type=Path, required=True)
-    p.add_argument("--traits", nargs="+", help="Default: all non-covariate phenotype columns except id")
+    p.add_argument("--pheno", "--traits", "--phen", dest="traits", nargs="+", help="Default: all non-covariate phenotype columns except id")
+    rdr_inputs.add_sample_options(p)
     p.add_argument("--covariates", nargs="*", default=[])
     p.add_argument(
         "--min-n",
@@ -353,7 +356,7 @@ def main(argv=None):
         type=float,
         help="Optional calibration of between-family IBD information per million weighted family products",
     )
-    args = p.parse_args(argv)
+    args = rdr_inputs.resolve_columns(p.parse_args(argv))
     try:
         if args.out.exists():
             raise ValueError("Choose a new --out directory")

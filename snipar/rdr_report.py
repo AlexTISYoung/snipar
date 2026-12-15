@@ -172,7 +172,7 @@ def _marker(prefix, trait, ibd, covariates, weighting):
     _match(anchor["se"], ibd["estimates"]["joint12"]["working_se"], "IBD working SE")
     fc = fit.get("fitted_component_se")
     if not fc or fc.get("fit") not in ("phenotype", "scores"):
-        raise ValueError("Use --fitted-component-se --fitted-total for the matched marker fit")
+        raise ValueError("Use the default fitted genomic SEs for the matched marker fit")
     fitting = fc["fit"]
     point = "h2"
     if weighting == "fitted":
@@ -340,7 +340,7 @@ def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr report", description=__doc__)
     p.add_argument("--cohort", required=True, help="Nonidentifying study code")
     p.add_argument("--analysis", required=True, help="Study-wide outcome and protocol code")
-    p.add_argument("--trait", required=True, help="Local trait column used in plan and fits")
+    p.add_argument("--pheno", "--phen", "--trait", dest="trait", required=True, help="Local trait column used in plan and fits")
     p.add_argument("--scope", choices=("inventory", "pilot", "genome"), required=True)
     p.add_argument("--plan", type=Path, required=True, help="JSON from snipar-rdr plan")
     p.add_argument("--ibd", type=Path, help="Prefix of joint12 output")

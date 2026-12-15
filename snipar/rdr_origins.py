@@ -1,6 +1,8 @@
 """Resolve signed between-family IBD by the biological sex of each transmitting parent."""
 from collections import defaultdict
 
+from snipar import rdr_inputs
+
 from .rdr_ibd import Intervals, MISSING, hap, interval, records
 
 ORIGIN_COLUMNS = ("q_pp", "q_pm", "q_mp", "q_mm", "q_u")
@@ -32,7 +34,7 @@ class FamilyOrigins:
                     yield x, y, int(copy != paternal)
 
 
-def prepare(pedigree, masks, origins, labels=None):
+def prepare(pedigree, masks, origins, labels=None, *, typed=None):
     """Align supplied origin evidence to the two local copies used by IBD."""
     direct = defaultdict(list)
     if labels:
@@ -41,7 +43,7 @@ def prepare(pedigree, masks, origins, labels=None):
     groups = defaultdict(list)
     parents = {}
     paternal = {}
-    for row in records(pedigree, ["family_id", "child_id", "mother_id", "father_id"]):
+    for row in rdr_inputs.pedigree_rows(pedigree, typed=typed):
         kid, home = row["child_id"], row["family_id"]
         mother, father = row["mother_id"], row["father_id"]
         parents[home] = mother, father

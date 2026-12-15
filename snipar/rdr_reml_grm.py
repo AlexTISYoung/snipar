@@ -12,6 +12,8 @@ import tempfile
 import numpy as np
 from scipy import sparse
 
+from snipar import rdr_inputs
+
 from . import rdr_hbd, rdr_ibd as ibd
 
 
@@ -60,7 +62,7 @@ def build(genotyped, segments, mask, hbd, out, tmpdir=None, sibling_design=None,
     out = Path(out)
     if out.exists():
         raise FileExistsError(str(out))
-    ids = sorted(r["id"] for r in ibd.records(genotyped, ["id"]))
+    ids = sorted(rdr_inputs.participant_ids(genotyped))
     lookup = {who: j for j, who in enumerate(ids)}
     if not ids or len(ids) != len(lookup) or any(k in ibd.MISSING for k in ids):
         raise ValueError("Require distinct nonmissing genotyped IDs")

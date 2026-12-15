@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from . import rdr
-from .rdr_snp_fit import write_table, write_fitted
+from . import rdr, rdr_inputs
+from .rdr_snp_fit import add_se_options, fitted_se_enabled, write_table, write_fitted
 from .rdr_snp_rhe import RandomizedFit
 
 
@@ -14,10 +14,11 @@ def add_arguments(parser):
     from .rdr_liability import add_arguments as add_scale_arguments
 
     add_scale_arguments(parser)
-    parser.add_argument("--phenotypes", type=Path, required=True)
-    parser.add_argument("--trait", required=True)
+    parser.add_argument("--phenotypes", "--phenofile", type=Path, required=True)
+    parser.add_argument("--pheno", "--phen", "--trait", dest="trait", required=True)
+    rdr_inputs.add_sample_options(parser)
     parser.add_argument("--covariates", nargs="*", default=[])
-    parser.add_argument("--common-bins", nargs="+", default=[])
+    parser.add_argument("--common-bins", nargs="+", default=[], help="Optional named sum. A single panel already reports snp_sum")
     parser.add_argument("--rare-bins", nargs="+", default=[])
     parser.add_argument("--design", type=Path, help="Optional matched IBD design. Also give --grm")
     parser.add_argument("--grm", type=Path, help="Observed diploid IBD matrix matched to --design")
@@ -40,11 +41,7 @@ def add_arguments(parser):
         "--probes", type=int, default=128, help="Number of random vectors (minimum 16, default 128)"
     )
     parser.add_argument("--seed", type=int, default=81721)
-    parser.add_argument(
-        "--fitted-component-se",
-        action="store_true",
-        help="Use two marker scans for fitted genomic sampling SEs. Includes the joint total",
-    )
+    add_se_options(parser, randomized=True)
     parser.add_argument(
         "--component-se-probes",
         type=int,
@@ -55,7 +52,7 @@ def add_arguments(parser):
     parser.add_argument(
         "--fitted-score-weights",
         action="store_true",
-        help="Also compare fitted weights. Requires --fitted-component-se",
+        help="Also compare fitted weights. Incompatible with --working-se",
     )
     parser.add_argument(
         "--precision",
@@ -76,8 +73,9 @@ class Pilot:
             raise ValueError("--ibd-anchor requires a joint fit")
         if args.also_snp_only and not args.design:
             raise ValueError("--also-snp-only requires a joint fit")
-        if args.fitted_score_weights and not args.fitted_component_se:
-            raise ValueError("--fitted-score-weights requires --fitted-component-se")
+        self.fitted = fitted_se_enabled(args)
+        if args.fitted_score_weights and not self.fitted:
+            raise ValueError("--fitted-score-weights is incompatible with --working-se")
         self.anchor = None
 
     def start(self, roster, names):
@@ -89,7 +87,7 @@ class Pilot:
             raise ValueError(
                 "Families connected through close relationships have different pedigree blocks"
             )
-        y, x = rdr.phenotypes(SimpleNamespace(ids=roster.ids), a.phenotypes, a.trait, a.covariates)
+        y, x = rdr.phenotypes(SimpleNamespace(ids=roster.ids), a.phenotypes, a.trait, a.covariates, **rdr_inputs.sample_options(a))
         self.keep = keep = np.flatnonzero(np.isfinite(y) & np.isfinite(x).all(axis=1))
         if not len(keep):
             raise ValueError("No complete phenotype and covariate records")
@@ -114,7 +112,7 @@ class Pilot:
             )
             self.anchor["materialized"] = False
             ibd = kin, score
-        se = (a.component_se_probes, a.component_se_seed) if a.fitted_component_se else None
+        se = (a.component_se_probes, a.component_se_seed) if self.fitted else None
         self.fit = RandomizedFit(
             y[keep],
             x[keep],
@@ -153,13 +151,13 @@ class Pilot:
             a.common_bins,
             a.also_snp_only,
             rare=a.rare_bins,
-            replay=measured if a.fitted_component_se else None,
+            replay=measured if self.fitted else None,
             reweight=a.fitted_score_weights,
             liability=self.liability,
         )
         if self.binary_counts:
             qc["binary_outcome"] = self.binary_counts
-        if a.fitted_component_se:
+        if self.fitted:
             write_fitted(directory, qc["fitted_component_se"])
         if self.anchor is not None:
             # The native equation must recover the standalone GRDR fit.
@@ -173,9 +171,11 @@ class Pilot:
                 qc["fixed_ibd_h2"] = h2
             qc["ibd_reference"] = self.anchor
         qc["trait"] = a.trait
-        qc["sampling_model"] = "sibship_working"
+        qc["covariates"] = list(a.covariates)
+        qc["sampling_model"] = "fitted_genomic" if self.fitted else "sibship_working"
+        qc["estimates_sampling_model"] = "sibship_working"
         qc["requested_probes"] = a.probes
-        qc["marker_scans"] = 2 if a.fitted_component_se else 1
+        qc["marker_scans"] = 2 if self.fitted else 1
         qc["max_numerical_over_sampling"] = max(
             (v["numerical_over_sampling"] or 0.0) for v in qc["working_rows"]
         )
@@ -199,6 +199,7 @@ class Pilot:
         )
         return dict(
             file="estimates.tsv",
+            sampling_se_file="fitted_components.tsv" if self.fitted else "estimates.tsv",
             diagnostics="fit.json",
             measured=qc["n"],
             max_numerical_over_sampling=qc["max_numerical_over_sampling"],

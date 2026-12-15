@@ -30,16 +30,17 @@ run both estimators and check the sampling error of their sum and difference.
 Prepare the SNP kernels
 -----------------------
 
-Start with directly measured, biallelic autosomal hard calls and the
-:ref:`GRDR pedigree <rdr_joint12>`. The tab-separated pedigree has columns
-``family_id child_id mother_id father_id block_id``. Give each nuclear family its
-own family ID. Give all connected nuclear families the same pedigree block ID
-for uncertainty estimation. Include a row for each genotyped sibling, even
-without a phenotype. Participant IDs must be unique across the cohort. In
-PLINK input, snipar uses the IID column. For example::
+Use the :ref:`same family files as GWAS <rdr_native_files>` with directly
+measured, biallelic autosomal hard calls. For example::
 
-   snipar-rdr snp-grm --bfile data/chip --pedigree pedigree.tsv \
-       --min-maf 0.05 --min-call-rate 0.99 --out chip.matrices
+   snipar-rdr snp-grm --bed data/chip --pedigree pedigree.txt \
+       --min_maf 0.05 --min-call-rate 0.99 --out chip.matrices
+
+The SNP builders also accept ``--king relationships.kin0 --agesex agesex.txt``
+in place of ``--pedigree``. Use the same family source in both analyses.
+``--bfile`` and ``--min-maf`` remain aliases. For per-chromosome inputs
+use ``@`` in the BED, VCF or BGEN prefix and optionally ``--chr_range 1-22``.
+BED files must use the same sample order.
 
 A PLINK prefix refers to a BED, BIM and FAM. The alternative ``--vcf`` takes one
 or more VCF or gzipped VCF files with diploid GT and the same sample IDs. Align
@@ -47,7 +48,7 @@ all inputs to the same reference build. For a panel restricted to the IBD callab
 pass ``--mask callable.tsv --map autosomes.map``. The mask has tab-separated
 ``chrom start_cm end_cm`` columns. It applies the same half-open intervals to
 both SNP kernels. Allele frequencies and call rates use
-all genotype columns. VCF input retains sites marked PASS or dot. The optional one-column ``--genotyped`` TSV (header ``id``)
+all genotype columns. VCF input retains sites marked PASS or dot. The optional ``--genotyped`` roster
 controls which genotyped individuals serve as family members. The result is a
 reusable directory with offspring IDs, family and block labels, family-pair
 exclusions and the K and Q matrices for each SNP bin. Check marker counts and
@@ -64,7 +65,7 @@ filenames or prefixes in chromosome order. For example, to prepare
 matrices for two chromosomes from directly typed SNPs::
 
    snipar-rdr snp-grm --bgen panel/chr1.bgen panel/chr2.bgen \
-       --pedigree pedigree.tsv --origins origin_bp.tsv --out panel.matrices
+       --pedigree pedigree.txt --parent-origin-map maps/chr@.txt --out panel.matrices
 
 The pattern ``--bgen 'panel/chr@.bgen'`` selects the matching autosomes
 1–22 in numeric order. Check the files printed by the command. Use all
@@ -80,12 +81,33 @@ including any INFO threshold, before the analysis. This option takes
 phased calls and rejects unphased records. Use ``--bfile`` for unphased
 PLINK hard calls or ``--vcf`` for diploid VCF genotypes.
 
-A phased file identifies two ordered copies. To use a single genotyped
-parent, supply ``--origins`` in that same copy order. If family phasing
-changed the order, pass the corrected scaffold through ``--phase-bgen``
-or ``--phase-vcf`` along with the original marker panel. To use the
-same genotypes for segment IBD, see :ref:`the chromosome workflow
-<rdr_ibd_inputs>`.
+A phased BGEN identifies two ordered copies. Neither copy has to be
+paternal throughout a chromosome. For one genotyped parent, ``snp-grm``
+and ``snp-rhe`` run the same duoHMM as observed robust GWAS. They infer the
+child copy from flanking markers, leaving the focal marker out, require
+posterior probability at least 0.99 and check that the transmitted allele
+is compatible with the observed parent. Each genotyped sibling is included.
+Where any required call is unresolved, the ordinary sibling contrast
+remains available. A lone duo contributes no deviation at that marker.
+
+Use one source per chromosome, including the flanking markers. The
+``--parent-origin-map`` file has ``pposition`` (bp) and ``gposition`` (cM)
+as in GWAS. The default approximation is 1 cM per Mb. The ``--map`` option
+also accepts this GWAS format when no cM mask or explicit origins are used.
+For VCF, the shared SNIPar converter checks phase consistency. An unphased
+file or incompatible phase sets leave only genotype contrasts. Check
+``parental_origin``, ``supported_duo_family_loci`` and ``possible_duo_family_loci``
+in ``manifest.json``. Allow temporary space on local scratch for the
+packed transmissions and, for VCF, genotype conversion. Use ``--threads``
+for the HMM. The second scan for fitted sampling SEs repeats inference.
+
+An explicit ``--origins`` file overrides inference, including at gaps.
+If family phasing changed the copy order, pass the corrected scaffold
+through ``--phase-bgen`` or ``--phase-vcf`` with the direct calls. A phased
+scaffold also works with automatic inference. Use ``--no-auto-origins``
+without a scaffold to reproduce the earlier fit without origin calls.
+Segment ``design`` reads tracts and still needs separate origin evidence
+for a typed-parent contribution. See :ref:`rdr_ibd_inputs`.
 
 Parental origin and missing data
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -134,7 +156,7 @@ Fitting the same trait with and without segment IBD
 ---------------------------------------------------
 
 For a pooled analysis across family backgrounds, use ``--between-only`` in
-both ``snp-fit`` and ``snp-rg`` unless the model for within-family SNP distances
+``snp-rhe``, ``snp-fit`` and ``snp-rg`` unless the model for within-family SNP distances
 has been checked. This retains sibling contrasts in comparisons between
 families. The expected squared SNP distance within a sibship can vary with
 parental heterozygosity. If residual variances or covariances also differ
@@ -144,25 +166,22 @@ continues to use within-sibship variation in IBD.
 
 For a quick one-trait analysis without storing genotypic matrices, see
 :doc:`rdr_randomized`. For multiple traits, construct a panel once with
-``snp-grm`` as above and reuse it. Each command below expects a tab-separated
-phenotype file with an ``id`` column, one row per participant, a numeric
-trait and numeric covariates. An intercept is included.
+``snp-grm`` as above and reuse it. Use one row per participant in the :ref:`phenotype file <rdr_native_files>`. An intercept is included.
 
 An array without segment IBD::
 
    snipar-rdr snp-fit --matrices chip.oriented --common-bins common \
-       --phenotypes traits.tsv --trait height --covariates age sex \
-       --between-only --fitted-component-se --out results/height.snp
+       --phenotypes traits.tsv --pheno height --covariates age sex \
+       --between-only --out results/height.snp
 
 For a joint analysis and a matched SNP-only fit on the same people, reuse
 the mask, parent assignments, pedigree blocks and IBD design. Build the
 diploid matrix as described in the :ref:`IBD workflow <rdr_joint12>`::
 
    snipar-rdr snp-fit --matrices chip.oriented --common-bins common \
-       --phenotypes traits.tsv --trait height --covariates age sex \
+       --phenotypes traits.tsv --pheno height --covariates age sex \
        --design design.sqlite --grm diploid.npz --also-snp-only \
-       --ibd-anchor joint12-native --fitted-score-weights \
-       --fitted-component-se --fitted-total --out results/height.joint
+       --ibd-anchor joint12-native --fitted-score-weights --out results/height.joint
 
 The joint covariance model assigns one coefficient to each SNP bin and one to
 residual segment IBD. It also fits individual and shared-sibship residual
@@ -263,7 +282,7 @@ covariance and approximate normal 95% intervals.
 
 The fitted tables report the requested sums. When these disjoint groups
 span all SNP bins, the program also reports identifiable differences and
-residual IBD with ``--fitted-total``. Algebraically identical sums can have
+residual IBD in a joint fit. Algebraically identical sums can have
 a single row. The original ``.estimates.tsv`` includes each individual
 ``snp:<bin>``, ``snp_sum`` and the native ``ibd_grdr`` comparison.
 
@@ -314,12 +333,11 @@ sums at 1%::
        --sparse-updates --buffer-mib 512 --out wgs.matrices
 
    snipar-rdr snp-fit --matrices wgs.matrices --phenotypes traits.tsv \
-       --trait height --covariates age sex pc1 pc2 \
+       --pheno height --covariates age sex pc1 pc2 \
        --design design.sqlite --grm diploid.npz --also-snp-only \
        --rare-bins maf1_ld_low maf1_ld_high maf2_ld_low maf2_ld_high \
        --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high \
-       --between-only --fitted-component-se --fitted-total \
-       --component-covariance phenotype --out results/height.wgs
+       --between-only --out results/height.wgs
 
 The pooled slope is conditional on the allele coding, cohort and phenotype
 scale. A rare-bin coefficient estimates covariance tagged by that bin,
@@ -394,10 +412,17 @@ This changes the weighting of rare variants. Report the choice.
 Sampling errors and weights
 ---------------------------
 
-The default ``snp-fit`` command fits each trait once, with zero pedigree
-deletions. A working covariance uses :math:`W=0.8I+0.2FF^T`, where F gives
-each measured offspring's sibship. For marker inference use
-``--fitted-component-se`` and, in the joint model, ``--fitted-total``.
+By default ``snp-fit`` and ``snp-rhe`` report fitted genomic sampling SEs for
+the requested SNP sums and the joint total when IBD is included.
+Use ``fitted_se`` in the fitted components table. The older options
+``--fitted-component-se`` and ``--fitted-total`` remain valid. No pedigree
+deletions are needed.
+
+For a faster check, ``--working-se`` skips the fitted covariance calculation.
+The point estimates are unchanged. Read ``se`` in the estimates table for
+the working model :math:`W=0.8I+0.2FF^T`, where F gives each offspring's
+sibship. This table remains available alongside the fitted results.
+
 The default auxiliary model fits projected phenotype products to the
 corresponding projected genetic and residual covariance kernels using
 nonnegative least squares. ``--component-covariance scores`` retains the
@@ -418,8 +443,8 @@ vectors. ``--component-se-probes`` defaults to 256 and
 adding data.
 
 With ``--fitted-score-weights``, snipar also reweights the equations using
-the fitted genomic covariance. This needs ``--fitted-component-se`` and the
-phenotype covariance fit. It shifts each estimate along combinations of
+the fitted genomic covariance. This needs the default phenotype
+covariance fit and cannot be combined with ``--working-se``. It shifts each estimate along combinations of
 scores whose response to every modeled kernel is zero. The fitted covariance
 determines how much to subtract. If the equations are exactly identified
 there is no such direction and the estimates are unchanged. Otherwise read
@@ -436,8 +461,8 @@ This calculation changes the combination, not the list of eligible pairs.
 The weighted estimates remain calibrated to the same fitted kernels. If the
 true covariance falls outside this model, their projections can differ.
 
-To request a separate delete-group analysis, omit the fitted options and
-specify ``--jackknife-groups J`` for at least three groups. This repeats the
+For a separate delete-group analysis, ``snp-fit --jackknife-groups J``
+overrides the default when J is at least three. Omit both SE flags. This repeats the
 fit J times, leaving out whole pedigree blocks, and uses a Student interval
 with J minus one degrees of freedom. It can overestimate the sampling
 variation of quadratic pair statistics. The marker list, calls and allele

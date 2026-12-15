@@ -208,6 +208,11 @@ def test_randomized_cli_uses_the_same_marker_panel(tmp_path):
     )
     raw = json.loads((tmp_path / "ref.qc.json").read_text())
     base = raw["fits"][0]
+    for result in (qc, base):
+        fitted_rows = {r["parameter"]: r for r in result["fitted_component_se"]["rows"]}
+        assert fitted_rows["total"]["fitted_se"] > 0
+        assert fitted_rows["residual_ibd"]["fitted_se"] > 0
+        assert fitted_rows["total"]["h2"] == pytest.approx(float(joint["total"]["h2"]), abs=2e-5)
     assert qc["ibd_reference"]["label"] == base["native_ibd_grdr"]["label"] == "joint12-native"
     np.testing.assert_allclose(qc["native_ibd_h2"], base["native_ibd_grdr"]["h2"], atol=2.0e-5)
     run("historical", ibd + ["--ibd-anchor", "joint12"])

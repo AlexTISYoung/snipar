@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 
+from . import rdr_inputs
+
 
 def _digest(path):
     h = hashlib.sha256()
@@ -25,6 +27,7 @@ def signature(args, root, metadata):
     written to the restart directory. Workspace limits may change on a retry.
     """
     files = [root / "manifest.json", Path(args.phenotypes)]
+    files.extend(Path(f) for f in rdr_inputs.sample_options(args).values() if f is not None)
     files.extend(root / metadata[k] for k in ("pedigree", "excluded_families", "ids", "families", "blocks"))
     for item in metadata["bins"]:
         files += [root / item["K"], root / item["Q"]]

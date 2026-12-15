@@ -7,7 +7,7 @@ def read_phenotype(file_path, column=None, column_index=None, na_values='NA'):
     """
     Read data from a text file with header structure where either:
     - First two columns are 'FID' and 'IID'
-    - First column is 'IID'
+    - First column is 'IID' or GRDR's 'id'
     
     Parameters:
     file_path (str): Path to the text file
@@ -24,27 +24,28 @@ def read_phenotype(file_path, column=None, column_index=None, na_values='NA'):
     """
     with open(file_path, 'r') as file:
         header = next((line.split() for line in file if line.strip()), [])
+    id_column = 'id' if header[:1] == ['id'] else 'IID'
     if header[:2] == ['FID', 'IID']:
         columns = header[2:]
-    elif header[:1] == ['IID']:
+    elif header[:1] == [id_column]:
         columns = header[1:]
     else:
-        raise ValueError("Phenotype header must start with IID or FID IID")
+        raise ValueError("Phenotype header must start with IID or FID IID, or GRDR id")
     if column is None:
         column_index = 1 if column_index is None else column_index
         if not 1 <= column_index <= len(columns):
             raise ValueError(f"Column index {column_index} out of range")
         column = columns[column_index - 1]
-    if column in ('FID', 'IID') or column not in columns:
+    if column in ('FID', 'IID', id_column) or column not in columns:
         raise ValueError(f"Unknown phenotype column: {column}")
     if columns.count(column) != 1:
         raise ValueError(f"Duplicate phenotype column: {column}")
     print('Reading phenotype from column:', column)
-    df = pd.read_csv(file_path, sep=r"\s+", usecols=['IID', column], dtype={'IID': str},
+    df = pd.read_csv(file_path, sep=r"\s+", usecols=[id_column, column], dtype={id_column: str},
                      keep_default_na=False, na_values={column: na_values})
     values = pd.to_numeric(df[column], errors='coerce').to_numpy(dtype=float)
-    keep = (df['IID'] != '').to_numpy() & np.isfinite(values)
-    ids = df.loc[keep, 'IID'].to_numpy(dtype=str)
+    keep = (df[id_column] != '').to_numpy() & np.isfinite(values)
+    ids = df.loc[keep, id_column].to_numpy(dtype=str)
     if len(set(ids)) != len(ids):
         raise ValueError("Phenotype file contains duplicate individual IDs")
     return gtarray(values[keep, None], ids=ids)

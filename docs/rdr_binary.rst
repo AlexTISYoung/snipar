@@ -109,7 +109,7 @@ a phenotype model does not remove this dependence.
      --min-n 5000 --min-pair-n 5000 --min-cases 1000 --out screen
    snipar-rdr standardize "${raw[@]}" --screen screen --pcs pc1 pc2 --out adjusted
    snipar-rdr joint12 --design design.sqlite --phenotypes adjusted/phenotypes.tsv \
-     --trait a --population-prevalence 0.12 --out results_a
+     --pheno a --population-prevalence 0.12 --out results_a
 
 The thresholds here are study choices. A person counts once, whether
 they have relatives in one or several categories. Review ``traits.tsv`` and
@@ -164,9 +164,9 @@ Read the results
   quadratic statistic. ``liability_se_method`` identifies this correction
   or the fallback working SE. A blank conversion warrants review of the
   sibling product, derivative and warning in ``.qc.json``.
-* **Marker components.** With ``snp-fit --fitted-component-se``, read
+* **Marker components.** By default, ``snp-fit`` writes
   ``.fitted_components.tsv`` and ``.fitted_liability_covariance.tsv``.
-  For a joint model, include ``--fitted-total``. The program transforms
+  A joint fit includes uncertainty for the total. The program transforms
   the component vector and its covariance together so the converted
   components sum to the converted total. ``.liability_covariance.tsv``
   corresponds to the ordinary ``.estimates.tsv``. The matrix-free

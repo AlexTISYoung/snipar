@@ -8,6 +8,8 @@ import tempfile
 import numpy as np
 from scipy import sparse, stats
 
+from snipar import rdr_inputs
+
 from .rdr_mixed_likelihood import MixedLikelihood
 from .rdr_reml_design import families, prepare, read_outcome
 from .rdr_reml_grm import build, load
@@ -111,7 +113,7 @@ def fit_design(directory, outcomes, household, with_se):
 
 
 def run(a):
-    data = read_outcome(a.phenotypes, a.trait, a.covariates)
+    data = read_outcome(a.phenotypes, a.trait, a.covariates, **rdr_inputs.sample_options(a))
     if a.jackknife_groups in (1, 2) or a.jackknife_groups < 0:
         raise ValueError("Choose zero or at least three jackknife groups")
     with tempfile.TemporaryDirectory(dir=a.tmpdir) as tmp:
@@ -180,8 +182,8 @@ def run(a):
 
 def main(argv):
     p = argparse.ArgumentParser(prog="snipar-rdr reml", description=__doc__)
-    for k in ("phenotypes", "out"):
-        p.add_argument("--" + k, required=True, type=Path)
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    p.add_argument("--out", required=True, type=Path)
     for k in ("grm", "pedigree", "prepared"):
         p.add_argument("--" + k, type=Path)
     p.add_argument(
@@ -189,7 +191,8 @@ def main(argv):
         type=Path,
         help="ID array for an externally supplied SciPy CSR NPZ, in matrix order",
     )
-    p.add_argument("--trait", default="y")
+    p.add_argument("--pheno", "--phen", "--trait", dest="trait", default="y")
+    rdr_inputs.add_sample_options(p)
     p.add_argument("--covariates", nargs="*", default=[])
     p.add_argument(
         "--no-household", action="store_true", help="Fit the original four RDR covariance terms"
@@ -201,7 +204,7 @@ def main(argv):
         help="Full grouped refits to include phenotypic-variance uncertainty",
     )
     p.add_argument("--tmpdir", type=Path)
-    result = run(p.parse_args(argv))
+    result = run(rdr_inputs.resolve_columns(p.parse_args(argv)))
     print(f"Joint REML h2={result['h2']:.6g}; model SE(VA)={result['model_se_va']}")
 
 
@@ -210,18 +213,20 @@ def prepare_main(argv):
         prog="snipar-rdr reml-prepare",
         description="Prepare a reusable joint REML design for a specified observation mask and covariates.",
     )
-    for k in ("grm", "pedigree", "phenotypes", "out"):
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    for k in ("grm", "pedigree", "out"):
         p.add_argument("--" + k, type=Path, required=True)
     p.add_argument("--grm-ids", type=Path)
-    p.add_argument("--trait", default="y")
+    p.add_argument("--pheno", "--phen", "--trait", dest="trait", default="y")
+    rdr_inputs.add_sample_options(p)
     p.add_argument("--covariates", nargs="*", default=[])
-    a = p.parse_args(argv)
+    a = rdr_inputs.resolve_columns(p.parse_args(argv))
     a.out.parent.mkdir(parents=True, exist_ok=True)
     if a.out.exists():
         raise FileExistsError(f"Choose an unused design path: {a.out}")
     K, ids = load(a.grm, a.grm_ids, require_parents=True)
     homes = families(a.pedigree, ids)
-    data = read_outcome(a.phenotypes, a.trait, a.covariates)
+    data = read_outcome(a.phenotypes, a.trait, a.covariates, **rdr_inputs.sample_options(a))
     with tempfile.TemporaryDirectory(dir=a.out.parent) as temp:
         dest = Path(temp) / "design"
         meta = prepare(K, ids, homes, data, dest)

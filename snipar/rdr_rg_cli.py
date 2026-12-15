@@ -11,7 +11,7 @@ import sys
 
 import numpy as np
 
-from . import rdr, rdr_rg, rdr_snp_fit as snp
+from . import rdr, rdr_inputs, rdr_rg, rdr_snp_fit as snp
 
 
 def _names(values, field):
@@ -52,12 +52,11 @@ def selection(columns, covariates, traits=None, pairs=None):
     return names, requested
 
 
-def load_outcomes(path, ids, covariates, traits=None, pairs=None):
+def load_outcomes(path, ids, covariates, traits=None, pairs=None, **options):
     """Read a wide phenotype file once, handling missing values trait by trait."""
     lookup = {t: i for i, t in enumerate(ids)}
     seen = set()
-    with _open(path) as handle:
-        rows = csv.reader(handle, delimiter="\t")
+    with rdr_inputs.phenotype_table(path, covariates, **options) as rows:
         header = next(rows, [])
         names, request = selection(header, covariates, traits, pairs)
         positions = [header.index(c) for c in [*names, *covariates]]
@@ -227,7 +226,7 @@ def run(args):
             if next(reader, []) != ["trait1", "trait2"]:
                 raise ValueError("Use a tab-separated pairs file with header trait1, trait2")
             pairs = [r for r in reader if r]
-    names, request, y, x = load_outcomes(args.phenotypes, ids, args.covariates, args.traits, pairs)
+    names, request, y, x = load_outcomes(args.phenotypes, ids, args.covariates, args.traits, pairs, **rdr_inputs.sample_options(args))
 
     from . import rdr_liability
 
@@ -355,13 +354,13 @@ def main(argv=None):
 
     add_arguments(p, panel=True)
     p.add_argument("--matrices", required=True, help="existing snp-grm bundle")
-    p.add_argument("--phenotypes", required=True, help="wide TSV with id, phenotypes and covariates")
+    p.add_argument("--phenotypes", "--phenofile", required=True, help="Wide phenotype file with IID, FID IID or id")
     p.add_argument(
         "--covariates", nargs="+", default=[], help="shared adjustment columns, intercept automatic"
     )
     g = p.add_mutually_exclusive_group()
     g.add_argument(
-        "--traits",
+        "--pheno", "--traits", "--phen", dest="traits",
         nargs="+",
         help="analyze all pairs of these columns. Default is every non-covariate except id",
     )
@@ -404,4 +403,5 @@ def main(argv=None):
         "--checkpoint-dir", help="optional local restart directory, verified with SHA-256 of all inputs"
     )
     p.add_argument("--out", required=True, help="new output directory for correlations.tsv and qc.json")
-    run(p.parse_args(argv))
+    rdr_inputs.add_sample_options(p)
+    run(rdr_inputs.resolve_columns(p.parse_args(argv)))

@@ -6,7 +6,7 @@ For a quantitative trait, ``snipar-rdr joint12 --ibd-working-se`` adds a fitted-
 .. code-block:: bash
 
    snipar-rdr joint12 --design design.sqlite --grm diploid.npz \
-       --phenotypes traits.tsv --trait height --covariates age sex \
+       --phenotypes traits.tsv --pheno height --covariates age sex \
        --ibd-working-se --out height
 
 With an origin-enabled design, add ``--origin-resolved`` to obtain the corresponding result for ``joint12_origin``. The estimates file reports ``working_se``, ``ibd_working_se`` and ``ibd_working_se_mcse``. The last quantity measures numerical uncertainty from evaluating the trace. The QC file records the fitted covariance components, probe count, seed and trace uncertainty.
@@ -51,7 +51,7 @@ computes a working SE under the fitted covariance for each reported portfolio.
 .. code-block:: bash
 
    snipar-rdr joint12 --design design.sqlite --grm diploid.npz \
-       --phenotypes traits.tsv --trait height --covariates age sex \
+       --phenotypes traits.tsv --pheno height --covariates age sex \
        --ibd-working-weights --jackknife-groups 12 --out height_ibd_weights
 
 Genome-wide IBD matrices can contain many nonzero entries. On these inputs,
@@ -125,7 +125,7 @@ to report the following methods in addition to the joint estimator. For example,
 concurrent pedigree deletions and a shared 512 MiB allowance for dense traces::
 
     snipar-rdr joint12 --design design.sqlite --grm observed-grm.npz \
-        --phenotypes traits.tsv --trait height --covariates age sex \
+        --phenotypes traits.tsv --pheno height --covariates age sex \
         --ibd-working-weights --he-reml-comparisons --jackknife-groups 12 \
         --jackknife-workers 2 --dense-ibd-budget-mib 512 --out height_he
 

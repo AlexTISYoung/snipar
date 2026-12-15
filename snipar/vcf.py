@@ -381,7 +381,7 @@ class _PhasedWriter:
 
 def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_ids=None,
                 variant_ids=None, min_maf=0, min_info_maf=0, min_quality=None, pass_only=False,
-                split_chromosomes=False, select_samples=None):
+                split_chromosomes=False, select_samples=None, snp_pass_or_dot=False):
     """Convert plain, gzip or BGZF VCF into per-autosome analysis files.
 
     ``bed`` retains diploid dosages. ``phased`` requires a globally consistent
@@ -401,6 +401,7 @@ def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_i
 
     ``select_samples`` can derive sample IDs from the first header. The VCF
     sources must share the original sample set when using this callback.
+    With snp_pass_or_dot use the GRDR SNP and FILTER rules, including for HMM flanks.
     """
     if output not in {'bed', 'auto', 'phased'}:
         raise ValueError('VCF output must be bed, auto or phased')
@@ -477,6 +478,11 @@ def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_i
                     chromosome = allowed_chroms.get(contig)
                     if chromosome is None or (expected_chrom is not None and chromosome != expected_chrom):
                         continue
+                    if snp_pass_or_dot:
+                        ref, alt = ref.upper(), alt.upper()
+                        if (status not in (b'.', b'PASS') or len(ref) != 1 or len(alt) != 1
+                                or ref not in b'ACGT' or alt not in b'ACGT'):
+                            continue
                     if not ref.isalpha() or not alt.isalpha() or ref == alt or pass_only and status != b'PASS':
                         continue
                     if sid == b'.' or not sid:

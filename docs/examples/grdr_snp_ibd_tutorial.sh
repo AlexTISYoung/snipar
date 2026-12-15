@@ -133,16 +133,15 @@ snipar-rdr snp-grm --vcf chip.vcf --pedigree pedigree.tsv \
 
 snipar-rdr snp-fit --matrices array_matrices --common-bins common \
   --design design.sqlite --grm diploid.npz \
-  --phenotypes phenotypes.tsv --trait y --covariates age \
-  --also-snp-only --fitted-component-se --fitted-total \
-  --component-covariance phenotype --jackknife-groups 0 --out joint_fit
+  --phenotypes phenotypes.tsv --pheno y --covariates age \
+  --also-snp-only --out joint_fit
 
 # 4. Run matrix-free randomized marker estimator (snp-rhe) directly on chip.vcf + IBD design
 snipar-rdr snp-rhe --vcf chip.vcf --pedigree pedigree.tsv \
   --origins origins_bp.tsv --common-bins common \
   --design design.sqlite --grm diploid.npz \
-  --phenotypes phenotypes.tsv --trait y --covariates age \
-  --also-snp-only --fitted-component-se --probes 128 --out rhe_fit
+  --phenotypes phenotypes.tsv --pheno y --covariates age \
+  --also-snp-only --out rhe_fit
 
 python - <<'PY'
 import csv

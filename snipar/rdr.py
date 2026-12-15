@@ -16,6 +16,8 @@ import tempfile
 
 import numpy as np
 
+from snipar import rdr_inputs
+
 from . import rdr_ibd as ibd
 from . import rdr_hbd, rdr_trios, rdr_origins, rdr_blocks
 
@@ -31,10 +33,9 @@ CROSS_SELECT = "SELECT i,j,channel,q,r,edge FROM cross_pairs ORDER BY rowid"
 
 def _reference(pedigree, genotyped):
     """All structurally eligible measured children may define the phenotype scale."""
-    typed = {r["id"] for r in ibd.records(genotyped, ["id"])}
+    typed = set(rdr_inputs.participant_ids(genotyped))
     homes = defaultdict(list)
-    cols = ["family_id", "child_id", "mother_id", "father_id", "block_id"]
-    for r in ibd.records(pedigree, cols):
+    for r in rdr_inputs.pedigree_rows(pedigree, typed=typed):
         homes[r["family_id"]].append(r)
     roster = []
     for home, children in homes.items():
@@ -72,7 +73,7 @@ def build_design(args):
     labels = getattr(args, "origin_labels", None)
     if resolve or labels:
         # Direct paternal-copy labels also supply child-parent calls for typed duos.
-        maps = rdr_origins.prepare(args.pedigree, mask, origins, labels)
+        maps = rdr_origins.prepare(args.pedigree, mask, origins, labels, typed=set(rdr_inputs.participant_ids(args.genotyped)))
         if resolve:
             origin_maps = maps
     families, nodes = ibd.family_input(args, mask, length, origins, qc, allow_empty=True)
@@ -86,7 +87,7 @@ def build_design(args):
         from collections import Counter
         sizes = Counter(row[2] for row in roster)
         covered = {row[0] for row in roster if sizes[row[2]]>1}
-        if any(row["id"] not in covered for row in ibd.records(args.genotyped, ["id"])):
+        if any(iid not in covered for iid in rdr_inputs.participant_ids(args.genotyped)):
             raise ValueError("Supply --hbd for genotyped people without a sibling in the native HBD analysis")
     ix = {row[0]: j for j, row in enumerate(roster)}
     block_names = sorted({row[1] for row in roster})
@@ -168,7 +169,7 @@ def build_design(args):
                 if sibling_states:
                     qc["segments_signature"] = segments_digest.hexdigest()
                     qc["genotyped_signature"] = ibd.roster_signature(
-                        row["id"] for row in ibd.records(args.genotyped, ["id"]))
+                        rdr_inputs.participant_ids(args.genotyped))
                 if cache_contrasts:
                     rdr_hbd.update_siblings(dest,args.segments,getattr(args,"hbd",None),mask,length,qc,scratch,sibling_states)
                 original_segments = {}
@@ -603,14 +604,14 @@ def fit_moments(collected, vp, beta, n_people, include_within=False, ibd2=False,
     return results,components,qc
 
 
-def phenotypes(design,path,trait,covariates):
+def phenotypes(design,path,trait,covariates, **options):
     if not trait or trait=="id" or len(set(["id",trait,*covariates]))!=2+len(covariates):
         raise ValueError("trait and covariate names must be distinct")
     ids={k:i for i,k in enumerate(design.ids)}
     y=np.full(len(ids),np.nan)
     x=np.full((len(ids),len(covariates)),np.nan)
     seen=set()
-    for row in ibd.records(path,["id",trait,*covariates]):
+    for row in rdr_inputs.outcome_records(path, trait, covariates, **options):
         k=row["id"]
         if k not in ids:
             continue
@@ -639,7 +640,7 @@ def fit_files(args):
         for row in ibd.records(args.weights,["component","coefficient"]):
             if row["component"] in coefficients: raise ValueError("duplicate fixed-weight component")
             coefficients[row["component"]]=ibd.num(row["coefficient"])
-    y,x=phenotypes(d,args.phenotypes,args.trait,args.covariates)
+    y,x=phenotypes(d,args.phenotypes,args.trait,args.covariates, **rdr_inputs.sample_options(args))
     results,components,qc=fit_arrays(d,y,x,include_within=args.include_within,ibd2=args.ibd2,
                                      denominator=args.denominator,min_first_stage_f=args.min_first_stage_f,weights=coefficients)
     qc.update(trait=args.trait,covariates=args.covariates,design=d.metadata)

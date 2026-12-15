@@ -107,7 +107,7 @@ For different between-family cutoffs, first use the [cutoff example](https://git
 
 For an array, define a common, quality-controlled marker set. For WGS use one phenotype-independent pooled reference for MAF and LD bins and keep all eligible ancestry backgrounds. Start with the [one-chromosome WGS procedure](https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/examples/rdr_aou/WGS.md). The marker fit requires its separate matched diploid matrix. Use the same eligible participants, phenotype variance and IBD design as the primary fit. With heterogeneous residual variance, omit within-sibship SNP distances unless a verified family-background model is being used. Always retain the within-family IBD comparison.
 
-Use `--ibd-anchor joint12-native --fitted-component-se --fitted-total --component-covariance phenotype` in the full marker fit. The fit estimates the covariance of the reported sums. The following example checks the full-genome marker and IBD fits before writing a local review file.
+Use the default `joint12-native` anchor and fitted genomic SEs in the full marker fit. The fit estimates the covariance of the reported sums. The following example checks the full-genome marker and IBD fits before writing a local review file.
 
 ```bash
 snipar-rdr report --scope genome --cohort STUDY --analysis EA-v1 --trait qualifications \

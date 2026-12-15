@@ -4,7 +4,7 @@ The first listed allele is coded 0 and the second 1. The input must already
 have the intended allele ordering, strand, genome build and copy orientation.
 """
 import argparse
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 import sys
 
@@ -15,22 +15,22 @@ from .read.variants import bgen_variant_ids
 from .utilities import open_bgen
 
 
-def _paths(specs):
+def _paths(specs, chromosomes=range(1, 23)):
     paths = []
     for spec in specs:
         pattern = str(spec)
         if not pattern.endswith(".bgen"):
             pattern += ".bgen"
         if "@" in pattern:
-            found = [Path(pattern.replace("@", str(c))) for c in range(1, 23)]
-            found = [p for p in found if p.is_file()]
+            found = [(Path(pattern.replace("@", str(c))), str(c)) for c in chromosomes]
+            found = [(p, c) for p, c in found if p.is_file()]
             if not found:
                 raise ValueError(f"No autosomal BGEN files match {pattern}")
-            print("BGEN inputs:", *found, file=sys.stderr)
+            print("BGEN inputs:", *(p for p, _ in found), file=sys.stderr)
             paths.extend(found)
         else:
-            paths.append(Path(pattern))
-    if not paths or len(set(p.resolve() for p in paths)) != len(paths):
+            paths.append((Path(pattern), str(chromosomes[0]) if len(chromosomes) == 1 else None))
+    if not paths or len(set(p.resolve() for p, _ in paths)) != len(paths):
         raise ValueError("Supply distinct phased BGEN files")
     return paths
 
@@ -67,12 +67,14 @@ def _read(reader, rows, variants):
     return dosage, copies
 
 
-def phased_bgen(specs, block_size, *, keep=None, chrom=None, targets=None):
+def phased_bgen(specs, block_size, *, keep=None, chrom=None, targets=None,
+                chromosomes=range(1, 23), duos=(), origin_map=None, threads=1):
     """Read GRDR blocks, matching sample IDs and bounding probability workspace."""
     from .rdr_snp_matrices import SNPBlock, CANONICAL
 
-    paths = _paths(specs)
-    with open_bgen(str(paths[0])) as reader:
+    paths = _paths(specs, chromosomes)
+    allowed = set(map(str, chromosomes))
+    with open_bgen(str(paths[0][0])) as reader:
         roster = _samples(reader)
     samples = roster if keep is None else list(keep)
     if not samples or len(samples) != len(set(samples)):
@@ -84,8 +86,10 @@ def phased_bgen(specs, block_size, *, keep=None, chrom=None, targets=None):
     width = max(1, min(block_size, 16 * 1024**2 // (16 * len(samples))))
 
     def stream():
-        for path in paths:
-            with open_bgen(str(path)) as reader:
+        seen = set()
+        for path, fallback in paths:
+            with ExitStack() as stack:
+                reader = stack.enter_context(open_bgen(str(path)))
                 ids = _samples(reader)
                 lookup = {s: i for i, s in enumerate(ids)}
                 if (keep is None and len(ids) != len(samples)) or any(i not in lookup for i in samples):
@@ -94,17 +98,43 @@ def phased_bgen(specs, block_size, *, keep=None, chrom=None, targets=None):
                     )
                 rows = np.asarray([lookup[i] for i in samples], np.intp)
                 primary, aliases = bgen_variant_ids(reader)
-                columns = (reader.chromosomes, reader.positions, reader.allele_ids, primary)
+                labels = np.asarray(reader.chromosomes, dtype=str)
+                if fallback is not None:
+                    labels = np.where(labels == "", fallback, labels)
+                columns = (labels, reader.positions, reader.allele_ids, primary)
+                transmissions = None
+                if duos:
+                    from .imputation.duo_transmit import prepare_duo_transmissions
+
+                    # HMM uses every biallelic flank, before the GRDR site filters.
+                    # Use raw sample and variant indices, even after reordering.
+                    children = [lookup[k] for k, _ in duos]
+                    parents = [lookup[p] for _, p in duos]
+                    markers = np.fromiter((_autosome(c) in allowed for c in columns[0]), bool)
+                    selected = np.flatnonzero(markers)
+                    present = {_autosome(c) for c in np.unique(np.asarray(columns[0])[selected])}
+                    if seen & present:
+                        raise ValueError("Automatic origins require a single phased source per chromosome")
+                    seen.update(present)
+                    transmissions = stack.enter_context(prepare_duo_transmissions(
+                        reader, children, parents, selected, mapfile=origin_map, threads=threads,
+                        chromosome_fallback=fallback,
+                    ))
                 batch = []
 
                 def form():
                     ix, vid, c, bp, ref, alt = zip(*batch)
                     d, h = _read(reader, rows, ix)
-                    return SNPBlock(vid, c, bp, d, h, ref=ref, alt=alt)
+                    transmitted = None
+                    if transmissions is not None:
+                        # Robust GWAS counts the first allele, GRDR the second.
+                        first = transmissions.read(ix).T
+                        transmitted = np.where(np.isfinite(first), 1 - first, -1).astype(np.int8)
+                    return SNPBlock(vid, c, bp, d, h, ref=ref, alt=alt, transmitted=transmitted)
 
                 for j, (c, bp, alleles, ident) in enumerate(zip(*columns, strict=True)):
                     c = _autosome(c)
-                    if c is None or (requested and c != requested):
+                    if c not in allowed or (requested and c != requested):
                         continue
                     bp = int(bp)
                     if targets is not None and bp not in targets:

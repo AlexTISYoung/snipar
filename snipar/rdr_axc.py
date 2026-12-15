@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import chi2
 
-from . import rdr, rdr_ibd
+from . import rdr, rdr_inputs, rdr_ibd
 from .rdr_power import stream
 
 PARAMETERS = ("baseline", "intercept_slope_covariance", "slope_variance", "sibling_excess")
@@ -627,7 +627,7 @@ def run(a, des=None, y=None, x=None):
     validate(a)
     if des is None:
         des = rdr.load_design(a.design, memory=False)
-        y, x = rdr.phenotypes(des, a.phenotypes, a.trait, a.covariates)
+        y, x = rdr.phenotypes(des, a.phenotypes, a.trait, a.covariates, **rdr_inputs.sample_options(a))
     from .rdr_power.cli import read_edges
 
     data, family = read_edges(a.design, des, stream=True)
@@ -668,12 +668,14 @@ def run(a, des=None, y=None, x=None):
 
 def main(argv=None):
     p = argparse.ArgumentParser(prog="snipar-rdr axc", description=__doc__)
-    for k in ("design", "phenotypes", "out"):
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
+    for k in ("design", "out"):
         p.add_argument("--" + k, required=True, type=Path)
-    p.add_argument("--trait", required=True)
+    p.add_argument("--pheno", "--phen", "--trait", dest="trait", required=True)
+    rdr_inputs.add_sample_options(p)
     p.add_argument("--covariates", nargs="*", default=[])
     arguments(p, standalone=True)
     try:
-        run(p.parse_args(argv))
+        run(rdr_inputs.resolve_columns(p.parse_args(argv)))
     except (OSError, KeyError, ValueError, TypeError, np.linalg.LinAlgError) as exc:
         p.error(str(exc))

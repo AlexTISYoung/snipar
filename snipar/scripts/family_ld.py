@@ -173,7 +173,7 @@ def reference_options(r):
         "--keep", help="One eligible proband IID per line; their genotyped relatives supply contrasts"
     )
     r.add_argument("--chr_range", type=parseNumRange, nargs="*", action=NumRangeAction)
-    r.add_argument("--map", help="DuoHMM recombination map as for gwas.py; optional @")
+    r.add_argument("--map", "--parent-origin-map", help="DuoHMM recombination map as for gwas.py; optional @")
     r.add_argument(
         "--scale-file",
         help="Shared CHR SNP A1 A2 SCALE table; optional POS. Defines causal panel/units.",
@@ -198,7 +198,7 @@ def reference_options(r):
     r.add_argument("--column-block", type=int, default=256)
     r.add_argument("--probe-block", type=int, default=32)
     r.add_argument("--threads", type=int, default=1)
-    r.add_argument("--min-maf", type=float, default=0.01)
+    r.add_argument("--min-maf", "--min_maf", type=float, default=0.01)
     r.add_argument(
         "--max-missing", type=float, default=0.1, help="Maximum fraction of missing family contrasts"
     )

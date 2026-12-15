@@ -23,13 +23,15 @@ import sqlite3
 import tempfile
 
 import numpy as np
+
+from snipar import rdr_inputs
 from .rdr_snp_build import Accumulator
 from .rdr_snp_qc import TransmissionQC
 from .rdr_snp_duo import align_frequency, heterozygosity_adjustment, oriented_frequency
 
 from snipar.rdr_ibd import Intervals, MISSING, mask_and_origins, records
 
-PED_FIELDS = ("family_id", "child_id", "mother_id", "father_id", "block_id")
+PED_FIELDS = rdr_inputs.PED_FIELDS
 CANONICAL = frozenset("ACGT")
 
 
@@ -41,7 +43,9 @@ class SNPBlock:
     coding. Optional transmission_hap has shape (markers, samples), with
     0/1 indexing the child's directly phased copy from its sole typed parent
     and -1 indicating an unsupported parental origin. The origin support
-    should be called externally from family information, before the trait fit.
+    is derived from family information before the trait fit. Alternatively
+    transmitted contains second-allele counts in one_parent_children order,
+    with -1 at unsupported markers.
     """
 
     variant_ids: object
@@ -53,10 +57,11 @@ class SNPBlock:
     cm: object = None
     ref: object = None
     alt: object = None
+    transmitted: object = None
 
 
 def _ped_rows(pedigree):
-    source = records(pedigree, PED_FIELDS) if isinstance(pedigree, (str, os.PathLike)) else pedigree
+    source = rdr_inputs.pedigree_rows(pedigree) if isinstance(pedigree, (str, os.PathLike)) else pedigree
     result = []
     homes = {}
     children = set()
@@ -345,6 +350,13 @@ def _mask_sites(chrom, coordinates, ranges):
 
 
 def _typed_copies(block, dosages, roster, origin, chrom, pos, coordinate_map):
+    if block.transmitted is not None:
+        if origin is not None or block.transmission_hap is not None:
+            raise ValueError("Cannot combine automatic and explicit origin calls")
+        values = np.asarray(block.transmitted)
+        if values.shape != (len(dosages), len(roster.one_parent_children)) or not np.isin(values, [-1, 0, 1]).all():
+            raise ValueError("Invalid inferred parental transmissions")
+        return values
     if block.haplotypes is None:
         if block.transmission_hap is not None:
             raise ValueError("copy indices require phased haplotypes")
@@ -535,6 +547,8 @@ def build_snp_grms(
     sparse_updates=False,
     pilot=None,
     reopen=None,
+    origin_info=None,
+    roster=None,
 ):
     """Write per-bin K and Q from an iterator of SNPBlock objects.
 
@@ -565,7 +579,10 @@ def build_snp_grms(
     if out.exists():
         raise FileExistsError(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    roster = FamilyRoster(sample_ids, pedigree, genotyped)
+    if roster is None:
+        roster = FamilyRoster(sample_ids, pedigree, genotyped)
+    elif not np.array_equal(roster.samples, sample_ids):
+        raise ValueError("Family roster and genotype sample order differ")
     n = len(roster.ids)
     mask_ranges = {}
     if mask is not None:
@@ -725,6 +742,7 @@ def build_snp_grms(
         if pilot is not None:
             manifest = dict(
                 format="snipar-randomized-fit-v1", result=pilot.save(stage, replay),
+                parental_origin=origin_info,
                 bins=[dict(name=name, markers=counts[name], supported_duo_family_loci=support[name],
                            possible_duo_family_loci=int(len(roster.one_parent_families)*counts[name]),
                            heterozygosity=dict(het_support[name])) for name in names],
@@ -775,6 +793,7 @@ def build_snp_grms(
             w.writerows(roster.exclusions)
         manifest = dict(
             format="snipar-snp-grm-v1",
+            parental_origin=origin_info,
             ids="ids.npy",
             families="families.npy",
             blocks="blocks.npy",
@@ -807,7 +826,7 @@ def build_snp_grms(
 
 
 def _open(path):
-    return gzip.open(path, "rt") if str(path).endswith((".gz", ".bgz")) else open(path)
+    return gzip.open(path, "rt") if str(path).endswith((".gz", ".bgz", ".bgzf")) else open(path)
 
 
 def _maf_breaks(breaks):
@@ -855,10 +874,11 @@ def maf_ld_groups(ids, maf, ld_score, breaks=(0.01, 0.10)):
     return output
 
 
-def _bfile(prefix, block_size):
+def _bfile(prefix, block_size, chromosomes=None):
     from bed_reader import open_bed
 
-    prefix = str(prefix)
+    prefix = str(prefix).removesuffix(".bed")
+    allowed = AUTOSOMES if chromosomes is None else set(map(str, chromosomes))
     with open(prefix + ".fam") as f:
         samples = [line.split()[1] for line in f]
 
@@ -884,7 +904,7 @@ def _bfile(prefix, block_size):
                 c = c.removeprefix("chr")
                 a1 = a1.upper()
                 a2 = a2.upper()
-                if c not in AUTOSOMES or a1 not in CANONICAL or a2 not in CANONICAL or a1 == a2:
+                if c not in allowed or a1 not in CANONICAL or a2 not in CANONICAL or a1 == a2:
                     continue
                 if vid in (".", ""):
                     vid = f"{c}:{pos}:{a2}:{a1}"
@@ -962,7 +982,8 @@ def _vcf_calls(payload, fmt, n):
     return ds, alleles
 
 
-def _vcfs(paths, block_size):
+def _vcfs(paths, block_size, chromosomes=range(1, 23)):
+    allowed = set(map(str, chromosomes))
     paths = list(map(Path, paths))
     samples = _vcf_samples(paths[0])
 
@@ -979,7 +1000,7 @@ def _vcfs(paths, block_size):
                 v, c, p, d, h, r, a = zip(*acc)
                 return SNPBlock(v, c, p, np.stack(d), np.stack(h), ref=r, alt=a)
 
-            opener = gzip.open if str(path).endswith((".gz", ".bgz")) else open
+            opener = gzip.open if str(path).endswith((".gz", ".bgz", ".bgzf")) else open
             with opener(path, "rb") as f:
                 for line in f:
                     if line.startswith(b"#"):
@@ -990,7 +1011,7 @@ def _vcfs(paths, block_size):
                     chrom = ff[0].decode().removeprefix("chr")
                     ref, alt = (v.decode().upper() for v in ff[3:5])
                     if (
-                        chrom not in AUTOSOMES
+                        chrom not in allowed
                         or ff[6] not in (b".", b"PASS")
                         or ref not in CANONICAL
                         or alt not in CANONICAL
@@ -1015,7 +1036,7 @@ def _vcfs(paths, block_size):
     return samples, stream()
 
 
-def _attach_phase(blocks, roster, phase_ids, phase_blocks):
+def _attach_phase(blocks, roster, phase_ids, phase_blocks, *, automatic=False):
     """Harmonize a distinct phased scaffold. A common locus-level concordance
     rule is applied to all one-parent families. Direct K uses the entire panel.
     """
@@ -1038,13 +1059,16 @@ def _attach_phase(blocks, roster, phase_ids, phase_blocks):
                 if prev is not None and key <= prev:
                     raise ValueError("phase scaffold needs unique, ordered coordinates")
                 prev = key
-                yield key, p.ref[j], p.alt[j], p.haplotypes[j], p.dosage[j]
+                transmission = None if p.transmitted is None else p.transmitted[j]
+                yield key, p.ref[j], p.alt[j], p.haplotypes[j], p.dosage[j], transmission
 
     refs = sites()
     ph = next(refs, None)
     previous = None
     for b in blocks:
         hp = np.full((*b.dosage.shape, 2), -1, np.int8)
+        if automatic:
+            b.transmitted = np.full((len(b.dosage), len(roster.one_parent_children)), -1, np.int8)
         for j, (chrom, bp) in enumerate(zip(b.chrom, b.pos)):
             key = (int(chrom), int(bp))
             if previous is not None and key <= previous:
@@ -1071,6 +1095,9 @@ def _attach_phase(blocks, roster, phase_ids, phase_blocks):
             if np.any(seen & (direct != scaffold)):
                 continue
             hp[j, needed] = copies
+            if automatic and ph[5] is not None:
+                t = ph[5]
+                b.transmitted[j] = t if pair == ph[1:3] else np.where(t >= 0, 1 - t, -1)
         b.haplotypes = hp
         yield b
 
@@ -1100,17 +1127,79 @@ def _read_map(path):
     return result
 
 
+def _bed_inputs(prefix, width, chromosomes):
+    paths = [prefix]
+    if "@" in prefix:
+        paths = [prefix.replace("@", str(c)) for c in chromosomes]
+        paths = [p for p in paths if Path(p.removesuffix(".bed") + ".bed").is_file()]
+        if not paths:
+            raise ValueError(f"No BED files match {prefix}")
+    samples, _ = _bfile(paths[0], width, chromosomes)
+
+    def stream():
+        for path in paths:
+            ids, blocks = _bfile(path, width, chromosomes)
+            if ids != samples:
+                raise ValueError("BED files must have the same sample order")
+            yield from blocks
+
+    return samples, stream()
+
+
+def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
+    from .rdr_bgen import phased_bgen
+    from .vcf import _vcf_files, convert_vcf
+
+    options = dict(chromosomes=chromosomes, duos=duos,
+                   origin_map=args.parent_origin_map, threads=args.threads)
+    if bgen:
+        return phased_bgen(bgen, width, **options)
+    paths = [path for pattern in vcf for _, path in _vcf_files(pattern, chromosomes)]
+    samples, raw = _vcfs(paths, width, chromosomes)
+    if not duos:
+        return samples, raw
+
+    def stream():
+        seen = set()
+        for path in paths:
+            # Reuse the GWAS phase-set checks. Never propagate a copy label
+            # across a phase break or treat slash-coded alleles as phased.
+            with tempfile.TemporaryDirectory(prefix="snipar-rdr-vcf-") as folder:
+                converted = convert_vcf(path, folder, chromosomes=chromosomes, output="auto",
+                                        min_quality={}, snp_pass_or_dot=True)
+                if seen.intersection(converted.chromosomes):
+                    raise ValueError("Automatic origins require a single phased source per chromosome")
+                seen.update(converted.chromosomes)
+                if converted.bgen:
+                    ids, blocks = phased_bgen([converted.bgen], width, **options)
+                else:
+                    unphased = set(info.get("unphased_chromosomes", []))
+                    info["unphased_chromosomes"] = sorted(unphased.union(converted.chromosomes))
+                    ids, blocks = _vcfs([path], width, chromosomes)
+                if set(ids) != set(samples):
+                    raise ValueError("VCF files have different sample sets")
+                lookup = {v: i for i, v in enumerate(ids)}
+                order = None if ids == samples else [lookup[v] for v in samples]
+                for block in blocks:
+                    if order is not None:
+                        block.dosage = block.dosage[:, order]
+                        block.haplotypes = block.haplotypes[:, order]
+                    yield block
+
+    return samples, stream()
+
+
 def main(argv=None, *, randomized=False):
     prog = "snipar-rdr snp-rhe" if randomized else "snipar-rdr snp-grm"
-    description = ("Experimental one-trait fit without SNP GRMs. Reports working sampling SEs and "
-                   "separate numerical SEs. For confirmatory fitted covariance use snp-grm and snp-fit."
+    description = ("One-trait fit without SNP GRMs. Reports fitted genomic sampling SEs in two "
+                   "marker scans by default, with separate numerical SEs."
                    if randomized else __doc__)
     parser = argparse.ArgumentParser(description=description, prog=prog)
     if randomized:
         from .rdr_snp_rhe_cli import add_arguments, Pilot
         add_arguments(parser)
     fmt = parser.add_mutually_exclusive_group(required=True)
-    fmt.add_argument("--bfile", help="PLINK BED/BIM/FAM prefix with directly measured hard calls")
+    fmt.add_argument("--bed", "--bfile", dest="bfile", help="PLINK BED/BIM/FAM prefix with directly measured hard calls")
     fmt.add_argument(
         "--bgen", nargs="+",
         help="Phased diploid BGEN files or prefixes (@ for autosomes). Both haplotype calls must exceed 0.99.",
@@ -1120,18 +1209,25 @@ def main(argv=None, *, randomized=False):
         nargs="+",
         help="Direct GT VCFs (.vcf or .vcf.gz); PASS/dot autosomal biallelic SNPs, unique IDs, same sample roster",
     )
+    from .numrange import NumRangeAction, parseNumRange
+    pedigree = parser.add_mutually_exclusive_group(required=True)
+    pedigree.add_argument("--pedigree", help=rdr_inputs.PED_HELP)
+    pedigree.add_argument("--king", help="KING FS/PO relationships. Supply --agesex.")
+    parser.add_argument("--agesex", help="IID age sex table for --king")
+    parser.add_argument("--chr_range", nargs="+", type=parseNumRange, action=NumRangeAction,
+                        help="Autosomes to include, e.g. 1-22 or 22")
+    parser.add_argument("--threads", type=int, default=1, help="Threads for parental origin inference")
+    parser.add_argument("--parent-origin-map", metavar="FILE",
+                        help="DuoHMM pposition/gposition map as for gwas.py. Use @ for chromosome.")
+    parser.add_argument("--no-auto-origins", action="store_true",
+                        help="Disable the phased-data duoHMM and reproduce the no-origin analysis.")
     parser.add_argument(
-        "--pedigree",
-        required=True,
-        help="Native five-column TSV with all genotyped siblings, measured or unmeasured",
-    )
-    parser.add_argument(
-        "--genotyped", help="Optional native one-column id TSV limiting family availability"
+        "--genotyped", help="Optional ID list limiting family availability, including parents and siblings"
     )
     phase_fmt = parser.add_mutually_exclusive_group()
     phase_fmt.add_argument(
         "--phase-bgen", nargs="+",
-        help="Separate phased BGEN scaffold in the order used to call parental origins. Requires --origins.",
+        help="Separate phased BGEN scaffold for automatic or supplied parental origins.",
     )
     phase_fmt.add_argument(
         "--phase-vcf",
@@ -1140,7 +1236,7 @@ def main(argv=None, *, randomized=False):
     )
     parser.add_argument(
         "--origins",
-        help="Observed child,parent origin TSV: child_id, parent_id, chrom, start_bp/end_bp or start_cm/end_cm, hap (0/1)",
+        help="Override automatic duoHMM with observed child,parent origin TSV: child_id, parent_id, chrom, start_bp/end_bp or start_cm/end_cm, hap (0/1)",
     )
     parser.add_argument(
         "--map",
@@ -1181,12 +1277,12 @@ def main(argv=None, *, randomized=False):
         help="Reference MAF boundaries for --maf-ld",
     )
     parser.add_argument(
-        "--min-maf",
+        "--min_maf", "--min-maf",
         type=float,
         default=0.05,
-        help="Direct-panel MAF inclusion threshold; lower explicitly for rare bins",
+        help="Direct-panel MAF inclusion threshold (default 0.05). Lower explicitly for rare bins",
     )
-    parser.add_argument("--min-call-rate", type=float, default=0.99)
+    parser.add_argument("--min-call-rate", "--min_call_rate", type=float, default=0.99)
     parser.add_argument("--block-size", type=int, default=256, help="Markers per input batch")
     if not randomized:
         parser.add_argument("--buffer-mib", type=int,
@@ -1199,35 +1295,61 @@ def main(argv=None, *, randomized=False):
         "--out", required=True, help=("New output directory for aggregate results" if randomized else
                                       "New output directory for full K/Q and pedigree metadata")
     )
-    args = parser.parse_args(argv)
+    args = rdr_inputs.resolve_columns(parser.parse_args(argv))
     if args.block_size < 1:
         parser.error("--block-size must be positive")
-    typed = [r["id"] for r in records(args.genotyped, ["id"])] if args.genotyped else None
+    typed = list(rdr_inputs.participant_ids(args.genotyped)) if args.genotyped else None
 
-    def phased_source(bgen, vcf):
-        if bgen:
-            from .rdr_bgen import phased_bgen
-            return phased_bgen(bgen, args.block_size)
-        return _vcfs(vcf, args.block_size)
+    chromosomes = args.chr_range or list(range(1, 23))
+    if not set(map(str, chromosomes)) <= AUTOSOMES or args.threads < 1:
+        parser.error("Use autosomes 1-22 and positive --threads")
+    if args.king or args.agesex:
+        from .genotype_cli import load_analysis_pedigree
 
-    def inputs():
-        if args.bfile:
-            sample, source = _bfile(args.bfile, args.block_size)
+        args.imp = None
+        native, _ = load_analysis_pedigree(args)
+        args.pedigree = list(rdr_inputs.native_families(native.tolist()))
+    separate = bool(args.phase_vcf or args.phase_bgen)
+    phased = separate or not args.bfile
+    if args.bfile and args.origins and not separate:
+        parser.error("origins on unphased BED require a separate --phase-vcf or --phase-bgen")
+    if args.no_auto_origins and (args.origins or separate):
+        parser.error("--no-auto-origins cannot be combined with --origins or a phase scaffold")
+    automatic = phased and not args.origins and not args.no_auto_origins
+    if automatic and args.map and not args.mask and not args.parent_origin_map:
+        # Also accept GWAS --map. Legacy PLINK maps keep their original role.
+        if "@" in args.map:
+            args.parent_origin_map, args.map = args.map, None
         else:
-            sample, source = phased_source(args.bgen, args.vcf)
-        if args.phase_vcf or args.phase_bgen:
-            if not args.origins:
-                parser.error(("--phase-bgen" if args.phase_bgen else "--phase-vcf") + " requires --origins")
-            phase_ids, phase = phased_source(args.phase_bgen, args.phase_vcf)
-            source = _attach_phase(source, FamilyRoster(sample, args.pedigree, typed), phase_ids, phase)
-        elif args.bfile and args.origins:
-            parser.error("origins on unphased BED require a separate --phase-vcf or --phase-bgen")
-        return sample, source
+            with _open(args.map) as handle:
+                if {"pposition", "gposition"} <= set(handle.readline().split()):
+                    args.parent_origin_map, args.map = args.map, None
+    if args.parent_origin_map and not automatic:
+        parser.error("--parent-origin-map requires automatic origins on phased input")
+    info = dict(method="supplied" if args.origins else "duoHMM" if automatic else "none",
+                separate_scaffold=separate, genetic_map=bool(args.parent_origin_map))
 
-    sample, blocks = inputs()
+    def inputs(roster=None):
+        if args.bfile:
+            sample, source = _bed_inputs(args.bfile, args.block_size, chromosomes)
+        else:
+            sample, source = _phased_inputs(args.bgen, args.vcf, args.block_size, chromosomes, (), args, info)
+        if roster is None:
+            roster = FamilyRoster(sample, args.pedigree, typed)
+        info["duos"] = len(roster.one_parent_children)
+        duos = roster.one_parent_child_parent_ids if automatic else ()
+        if separate:
+            phase_ids, phase = _phased_inputs(args.phase_bgen, args.phase_vcf, args.block_size,
+                                              chromosomes, duos, args, info)
+            source = _attach_phase(source, roster, phase_ids, phase, automatic=automatic)
+        elif duos:
+            sample, source = _phased_inputs(args.bgen, args.vcf, args.block_size, chromosomes, duos, args, info)
+        return sample, source, roster
+
+    sample, blocks, roster = inputs()
 
     def reopen():
-        new_sample, fresh = inputs()
+        new_sample, fresh, _ = inputs(roster)
         if not np.array_equal(sample, new_sample):
             raise ValueError("Sample order changed between marker scans")
         return fresh
@@ -1260,7 +1382,17 @@ def main(argv=None, *, randomized=False):
         sparse_updates=getattr(args, "sparse_updates", False),
         pilot=Pilot(args) if randomized else None,
         reopen=reopen,
+        origin_info=info,
+        roster=roster,
     )
+    if info.get("unphased_chromosomes"):
+        print("No consistent VCF phase for chromosome(s):", *info["unphased_chromosomes"])
+    if info["duos"]:
+        called = sum(b["supported_duo_family_loci"] for b in manifest["bins"])
+        possible = sum(b["possible_duo_family_loci"] for b in manifest["bins"])
+        print(f"Parental origin ({info['method']}): {called:,}/{possible:,} supported one-parent family loci.")
+        if not called and args.duo_het_below is None:
+            print("Warning: no typed-parent transmissions used. Singleton duos supply no marker deviation.")
     if "transmission_qc" in manifest:
         report = manifest["transmission_qc"]
         print(f"Masked-parent check on {report['two_parent_families']} families: "
@@ -1268,8 +1400,11 @@ def main(argv=None, *, randomized=False):
     if randomized:
         result = manifest["result"]
         maximum = result["max_numerical_over_sampling"]
-        print(f"Experimental randomized fit for {result['measured']} offspring. "
+        print(f"Randomized fit for {result['measured']} offspring. "
               f"Largest numerical SE is {maximum:.3g} working SEs.")
+        if result["sampling_se_file"] != result["file"]:
+            print("Estimates and fitted genomic SEs:", Path(args.out) / result["sampling_se_file"])
+        print("Estimates, working SEs and numerical SEs:", Path(args.out) / result["file"])
         if maximum > .1:
             print("Integration noise exceeds 0.1 working SE for at least one estimate. "
                   "Increase --probes and compare an independent seed, or use the exact fit.")

@@ -47,11 +47,13 @@ if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
     exit 2
   fi
   rhe_options=(--ibd-anchor "${WGS_IBD_ANCHOR:-joint12-native}")
-  if [[ "${RHE_FITTED_SE:-0}" == 1 ]]; then
-    rhe_options+=(--fitted-component-se --component-se-probes "${COMPONENT_SE_PROBES:-128}" \
-      --component-se-seed "${COMPONENT_SE_SEED:-87131}")
-  fi
-  "$rdr" snp-rhe "${inputs[@]}" --phenotypes "$phen" --trait "$trait" --covariates "$@" \
+  case "${RHE_FITTED_SE:-1}" in
+    1) rhe_options+=(--component-se-probes "${COMPONENT_SE_PROBES:-128}" \
+         --component-se-seed "${COMPONENT_SE_SEED:-87131}") ;;
+    0) rhe_options+=(--working-se) ;;
+    *) echo "RHE_FITTED_SE must be 0 or 1" >&2; exit 2 ;;
+  esac
+  "$rdr" snp-rhe "${inputs[@]}" --phenotypes "$phen" --pheno "$trait" --covariates "$@" \
     --design "$fit/design.sqlite" --grm "$fit/diploid.npz" --between-only --also-snp-only \
     --rare-bins maf1_ld_low maf1_ld_high maf2_ld_low maf2_ld_high \
     --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high \

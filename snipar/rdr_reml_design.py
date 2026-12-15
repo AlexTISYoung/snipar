@@ -7,6 +7,8 @@ import numpy as np
 from scipy import linalg, sparse
 from scipy.sparse.csgraph import connected_components
 
+from snipar import rdr_inputs
+
 from . import rdr_ibd as ibd
 
 
@@ -14,7 +16,7 @@ def families(pedigree, typed_ids):
     typed = set(typed_ids)
     seen, homes = set(), {}
     fields = ["family_id", "child_id", "mother_id", "father_id", "block_id"]
-    for row in ibd.records(pedigree, fields):
+    for row in rdr_inputs.pedigree_rows(pedigree):
         home, child, mother, father, block = (row[k] for k in fields)
         if child in seen or child in ibd.MISSING or home in ibd.MISSING or block in ibd.MISSING:
             raise ValueError(
@@ -52,9 +54,9 @@ def _parse_outcome_value(raw):
     return val
 
 
-def read_outcome(path, trait, covariates):
+def read_outcome(path, trait, covariates, **options):
     data = {}
-    for r in ibd.records(path, ["id", trait, *covariates]):
+    for r in rdr_inputs.outcome_records(path, trait, covariates, **options):
         who = r["id"]
         if who in data:
             raise ValueError(f"Duplicate outcome ID {who}")

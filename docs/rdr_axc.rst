@@ -38,7 +38,7 @@ random continuous exposure. After changing to the example directory run
 .. code-block:: bash
 
    snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
-       --trait trait_y --covariates age --moderators families.tsv \
+       --pheno trait_y --covariates age --moderators families.tsv \
        --moderator exposure --out exposed
 
 The same moderator options on ``joint12`` run the interaction analysis
@@ -106,7 +106,7 @@ using this shortcut. Robust offspring deviations are not parental scores.
 .. code-block:: bash
 
    snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
-       --trait trait_y --covariates age --parental-pgs family.pgs.txt \
+       --pheno trait_y --covariates age --parental-pgs family.pgs.txt \
        --moderator-center 0 --out pgs_interaction
 
 To supply conditional moments explicitly, use ``--moderators``. Here ``P``
@@ -125,7 +125,7 @@ zero. For a measured, pre-transmission score in every family omit
 .. code-block:: bash
 
    snipar-rdr axc --design design.sqlite --phenotypes phenotypes.tsv \
-       --trait trait_y --covariates age --moderators parental.tsv \
+       --pheno trait_y --covariates age --moderators parental.tsv \
        --moderator P --imputed P --moderator-center 0 --out parental
 
 Let :math:`O` include the family genotypes and sharing information used

@@ -121,6 +121,13 @@ def write(path, fields, rows):
         w.writerows(rows)
 
 
+@pytest.mark.parametrize("option", ["working_se", "fitted_component_se"])
+def test_explicit_se_conflicts_with_pedigree_deletions(option):
+    opt = SimpleNamespace(jackknife_groups=4, **{option: True})
+    with pytest.raises(ValueError, match="single fit"):
+        fit.fitted_se_enabled(opt)
+
+
 def test_snp_only_cli_and_ratio_jackknife(tmp_path):
     y, x, family, perm, ks, qs, _ = cohort()
     n = len(y)

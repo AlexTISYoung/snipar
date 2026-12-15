@@ -1,6 +1,7 @@
 """Phased BGEN input for both GRDR matrix builders and the hap-IBD scaffold."""
 from contextlib import ExitStack
 import io
+import json
 
 import numpy as np
 import pytest
@@ -142,16 +143,11 @@ def test_phased_bgen_marker_matrices_match_vcf_and_separate_scaffold(tmp_path):
         ref = np.load(tmp_path / "vcf" / "common" / m)
         for root in ("bgen", "phase"):
             np.testing.assert_array_equal(np.load(tmp_path / root / "common" / m), ref)
+    # No external origins needed. Three markers do not identify these
+    # transmissions at 99% confidence. The sibling mean remains available.
+    flags = ["--vcf", str(vcf), "--phase-bgen", str(bgen), "--pedigree", str(ped)]
+    main([*flags, "--out", str(tmp_path / "auto")])
+    manifest = json.loads((tmp_path / "auto/manifest.json").read_text())
+    assert manifest["bins"][0]["supported_duo_family_loci"] == 0
     with pytest.raises(SystemExit):
-        main(
-            [
-                "--vcf",
-                str(vcf),
-                "--phase-bgen",
-                str(bgen),
-                "--pedigree",
-                str(ped),
-                "--out",
-                str(tmp_path / "missing_origins"),
-            ]
-        )
+        main([*flags, "--no-auto-origins", "--out", str(tmp_path / "invalid")])

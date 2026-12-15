@@ -26,10 +26,10 @@ if [[ "${FITTED_SCORE_WEIGHTS:-0}" == 1 ]]; then
 fi
 if [[ -n "${SNP_TILE_MIB:-}" ]]; then options+=(--tile-mib "$SNP_TILE_MIB"); fi
 if [[ -n "${SNP_PROBE_MIB:-}" ]]; then options+=(--probe-buffer-mib "$SNP_PROBE_MIB"); fi
-"$rdr" snp-fit --matrices "$kernels" --phenotypes "$phen" --trait "$trait" --covariates "$@" \
+"$rdr" snp-fit --matrices "$kernels" --phenotypes "$phen" --pheno "$trait" --covariates "$@" \
   --design "$fit/design.sqlite" --grm "$fit/diploid.npz" --compressed-working-gram \
   --also-snp-only --jackknife-groups 0 \
-  --fitted-component-se --fitted-total --component-covariance "${COMPONENT_COVARIANCE:-phenotype}" \
+  --component-covariance "${COMPONENT_COVARIANCE:-phenotype}" \
   --rare-bins maf1_ld_low maf1_ld_high maf2_ld_low maf2_ld_high \
   --common-bins maf3_ld_low maf3_ld_high maf4_ld_low maf4_ld_high \
   --component-se-probes "${COMPONENT_SE_PROBES:-256}" --component-se-seed "${COMPONENT_SE_SEED:-87131}" \

@@ -34,14 +34,14 @@ snipar-rdr standardize "${raw[@]}" --screen "$out/screen" --pcs pc1 --out "$out/
 ph="$out/adjusted/phenotypes.tsv"
 
 # 3. Use the sample fraction and an illustrative external prevalence, in turn.
-ibd=(joint12 --design design.sqlite --phenotypes "$ph" --trait a --jackknife-groups 0)
+ibd=(joint12 --design design.sqlite --phenotypes "$ph" --pheno a --jackknife-groups 0)
 snipar-rdr "${ibd[@]}" --out "$out/sample"
 snipar-rdr "${ibd[@]}" --population-prevalence 0.12 --out "$out/supplied"
 
 # 4. Read prevalences by column name. These values only illustrate the options.
 printf 'trait\tprevalence\nb\t0.18\na\t0.12\n' > "$out/prevalences.tsv"
 markers=(--matrices array_matrices --phenotypes "$ph" --population-prevalences "$out/prevalences.tsv" --between-only)
-snipar-rdr snp-fit "${markers[@]}" --trait a --fitted-component-se --out "$out/array"
+snipar-rdr snp-fit "${markers[@]}" --pheno a --out "$out/array"
 snipar-rdr snp-rg "${markers[@]}" --pairs "$out/screen/pairs.tsv" --out "$out/pairs"
 
 # 5. Check both scales, the names in the prevalence file and the three trait pairs.

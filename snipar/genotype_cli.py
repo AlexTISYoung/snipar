@@ -37,7 +37,17 @@ def load_analysis_pedigree(args):
         if pedigree is None:
             raise ValueError('For observed genotypes supply --pedigree or both --king and --agesex')
         print(f'Reading pedigree from {pedigree}')
-        ped = np.loadtxt(pedigree, dtype=str, ndmin=2)
+        # The stored SNP-GRDR pedigree puts mother before father. Never
+        # read that header as a participant or reverse the parental roles.
+        from snipar.rdr_inputs import PED_FIELDS, pedigree_rows
+        from gzip import open as gzopen
+        with (gzopen if str(pedigree).endswith('.gz') else open)(pedigree, 'rt') as fh:
+            header = next((line.split() for line in fh if line.strip()), [])
+        if set(PED_FIELDS[:4]).issubset(header):
+            native = ('family_id', 'child_id', 'father_id', 'mother_id')
+            ped = np.asarray([[row[k] for k in native] for row in pedigree_rows(pedigree)], dtype=str).reshape(-1, 4)
+        else:
+            ped = np.loadtxt(pedigree, dtype=str, ndmin=2)
         if ped.shape[1] < 4:
             raise ValueError('Not enough columns in pedigree file')
         if ped.shape[1] > 4:

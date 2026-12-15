@@ -18,8 +18,10 @@ from snipar.utilities import open_bgen
 
 
 def chromosome_names(names):
-    return np.array([name.lower().removeprefix('chr').removesuffix('.0')
-                     for name in np.asarray(names, dtype=str)])
+    def label(name):
+        value = name.lower().removeprefix('chr').removesuffix('.0')
+        return str(int(value)) if value.isdecimal() else value
+    return np.array([label(name) for name in np.asarray(names, dtype=str)])
 
 
 def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=1, batch_size=None,

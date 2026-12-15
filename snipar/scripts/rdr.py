@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from snipar import rdr
+from snipar import rdr, rdr_inputs
 
 
 def main(argv=None):
@@ -84,9 +84,11 @@ def main(argv=None):
         h.add_argument("--"+k,required=True)
     h.add_argument("--tmpdir")
     f=commands.add_parser("fit",help="[legacy diagnostic] fit the 7-score sibling and across-family segregation estimator (use joint12 for primary GRDR)")
-    for k in ("design","phenotypes","out"):
+    f.add_argument("--phenotypes", "--phenofile", required=True)
+    for k in ("design","out"):
         f.add_argument("--"+k,required=True)
-    f.add_argument("--trait",default="y")
+    f.add_argument("--pheno", "--phen", "--trait", dest="trait", default="y")
+    rdr_inputs.add_sample_options(f)
     f.add_argument("--covariates",nargs="*",default=[])
     which=f.add_mutually_exclusive_group()
     which.add_argument("--cross-only",dest="include_within",action="store_false",help="report only the six across-family scores")
@@ -120,7 +122,7 @@ def main(argv=None):
     commands.add_parser("reml-grm",help="construct observed diploid IBD and autozygosity for family REML")
     commands.add_parser("reml-prepare",help="cache a joint REML design on a common phenotype mask")
     commands.add_parser("mask-parents",help="audit segregation scores in parent-masked trios")
-    a=p.parse_args(argv)
+    a=rdr_inputs.resolve_columns(p.parse_args(argv))
     if a.command=="pack":
         from snipar.rdr_blocks import pack
         meta = pack(a.design, a.out)

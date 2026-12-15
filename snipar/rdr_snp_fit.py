@@ -15,7 +15,7 @@ import numpy as np
 from scipy import sparse
 from scipy.stats import t
 
-from . import rdr, rdr_ibd
+from . import rdr, rdr_inputs, rdr_ibd
 from .rdr_power.cli import jackknife_groups
 
 RHO = 0.20
@@ -502,7 +502,7 @@ def validated_exclusions(root, manifest, ids, families, blocks, pedigree=None):
     if pedigree is not None:
         # Parentage controls how Q was constructed; an edited pedigree requires rebuilding Q.
         def pedigree_rows(path):
-            return sorted(tuple(r[k] for k in cols) for r in rdr_ibd.records(path, cols))
+            return sorted(tuple(r[k] for k in cols) for r in rdr_inputs.pedigree_rows(path))
         if pedigree_rows(pedigree) != pedigree_rows(ped):
             raise ValueError("--pedigree differs from the one used to construct the SNP matrices")
     exclusions = [(r["family1"], r["family2"]) for r in
@@ -515,6 +515,34 @@ def validated_exclusions(root, manifest, ids, families, blocks, pedigree=None):
     return exclusions
 
 
+def add_se_options(parser, *, randomized=False):
+    """Shared SE choices for the streaming and stored-matrix commands."""
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--fitted-component-se", action="store_true", default=None,
+        help="Fitted genomic sampling SEs for SNP sums and the joint total (default)"
+             + (". Reads the markers twice" if randomized else ""),
+    )
+    mode.add_argument(
+        "--working-se", action="store_true",
+        help=f"Use only the working SEs with fixed sibling correlation {RHO:g}"
+             + (". Reads the markers once" if randomized else ""),
+    )
+
+
+def fitted_se_enabled(args):
+    # An explicitly requested pedigree jackknife replaces the default.
+    # Distinguish it from contradictory requests for two different SEs.
+    fitted = getattr(args, "fitted_component_se", None)
+    working = getattr(args, "working_se", False)
+    if getattr(args, "jackknife_groups", 0):
+        if fitted or working:
+            raise ValueError("--fitted-component-se and --working-se each use a single fit. "
+                             "Omit the SE flag for a pedigree jackknife")
+        return False
+    return not working if fitted is None else fitted
+
+
 def run(args):
     root = Path(args.matrices)
     manifest, ids, families, blocks, bins = load_bundle(root)
@@ -524,7 +552,7 @@ def run(args):
     if len(set(common)) != len(common) or not set(common) <= {b[0] for b in bins}:
         raise ValueError("--common-bins must contain distinct names in the matrix manifest")
     exclusions = validated_exclusions(root, manifest, ids, families, blocks, args.pedigree)
-    yy, xx = rdr.phenotypes(SimpleNamespace(ids=ids), args.phenotypes, args.trait, args.covariates)
+    yy, xx = rdr.phenotypes(SimpleNamespace(ids=ids), args.phenotypes, args.trait, args.covariates, **rdr_inputs.sample_options(args))
     measured = np.flatnonzero(np.isfinite(yy) & np.isfinite(xx).all(axis=1))
     if len(measured) == 0:
         raise ValueError("No eligible complete phenotype/covariate records")
@@ -542,11 +570,11 @@ def run(args):
     tile_mib = getattr(args, "tile_mib", None)
     if tile_mib is None and block_budget:
         tile_mib = 0
-    fitted = getattr(args, "fitted_component_se", False)
+    fitted = fitted_se_enabled(args)
     covariance_fit = getattr(args, "component_covariance", None)
     if covariance_fit is None:
         covariance_fit = "phenotype" if fitted and not block_budget else "scores"
-    fitted_total = getattr(args, "fitted_total", False)
+    fitted_total = getattr(args, "fitted_total", False) or (fitted and args.design is not None)
     reweight = getattr(args, "fitted_score_weights", False)
     from .rdr_compute import score_workspace
     largest = int(np.unique(families[measured], return_counts=True)[1].max())
@@ -571,22 +599,22 @@ def run(args):
         raise ValueError("--fitted-total needs both --design and --grm")
     requested = args.jackknife_groups
     if reweight and (not fitted or covariance_fit != "phenotype"):
-        raise ValueError("--fitted-score-weights requires --fitted-component-se --component-covariance phenotype")
+        raise ValueError("--fitted-score-weights requires fitted SEs with --component-covariance phenotype")
     if probe_buffer <= 0 or (probe_buffer != 2048 and (not fitted or block_budget)):
         raise ValueError("A custom --probe-buffer-mib requires the tiled fitted SE analysis and a positive budget")
     rare = list(getattr(args, "rare_bins", None) or [])
     if requested is None:
         requested = 0
     if fitted:
-        if requested:
-            raise ValueError("--fitted-component-se uses a single fit; set --jackknife-groups 0")
         if (len(rare) != len(set(rare)) or set(rare) & set(common)
                 or not set(rare) <= {b[0] for b in bins}):
             raise ValueError("Provide distinct, disjoint --rare-bins and --common-bins from the manifest")
-        if args.component_se_probes < 16 or args.component_se_seed < 0:
+        se_probes = getattr(args, "component_se_probes", 256)
+        se_seed = getattr(args, "component_se_seed", 87131)
+        if se_probes < 16 or se_seed < 0:
             raise ValueError("Specify at least 16 component SE probes and a nonnegative seed")
     elif rare or fitted_total or covariance_fit != "scores":
-        raise ValueError("Selecting fitted SE options requires --fitted-component-se")
+        raise ValueError("Fitted SE options are incompatible with --working-se or pedigree deletions")
     if requested != 0 and (requested < 3 or requested > len(set(blocks[measured]))):
         raise ValueError("--jackknife-groups must be zero or between 3 and the number of measured pedigree blocks")
     groups = jackknife_groups(blocks[measured], requested) if requested else np.array([], dtype=int)
@@ -633,7 +661,7 @@ def run(args):
                         options["reweight"] = True
                     if probe_buffer != 2048:
                         options["probe_buffer_mib"] = probe_buffer
-                    options["fitted_se"] = (rare, args.component_se_probes, args.component_se_seed)
+                    options["fitted_se"] = (rare, se_probes, se_seed)
                 if native is not None and anchor_name != "joint12":
                     options["ibd_anchor_h2"] = native["h2"]
                 h, qc = estimate(yy[take], xx[take], families[take], bins, take, exclusions,
@@ -660,8 +688,10 @@ def run(args):
     if liability is not None:
         from .rdr_liability_markers import transform_rows
         liability_cov = transform_rows(qc_rows[0],estimates,fit_rows[0],cov,common,rare)
+    estimates_method = "pedigree_jackknife" if requested else "gaussian_working"
     diagnostics = dict(trait=args.trait, covariates=args.covariates, common_bins=common,
-                       se_method="pedigree_jackknife" if requested else "gaussian_working",
+                       se_method="fitted_genomic" if fitted else estimates_method,
+                       estimates_se_method=estimates_method,
                        between_only=args.between_only, working_sibship_correlation=RHO,
                        distance_covariates=distance_names, variance_covariates=variance_names,
                        fitted_component_se=fitted,
@@ -698,22 +728,22 @@ def add_arguments(parser):
     liability_arguments(parser)
     parser.add_argument("--matrices", type=Path, required=True, help="Directory from snipar-rdr snp-grm")
     parser.add_argument("--pedigree", type=Path, help="Optional verification against the matrix pedigree")
-    parser.add_argument("--phenotypes", type=Path, required=True, help="Tab-separated ID, trait and covariates")
-    parser.add_argument("--trait", required=True)
+    parser.add_argument("--phenotypes", "--phenofile", type=Path, required=True, help="IID or FID IID with phenotype columns, or GRDR id TSV")
+    parser.add_argument("--pheno", "--phen", "--trait", dest="trait", required=True)
+    rdr_inputs.add_sample_options(parser)
     parser.add_argument("--covariates", nargs="*", default=[])
     parser.add_argument("--common-bins", nargs="+", help="Named bins to sum for common-SNP heritability")
     parser.add_argument("--design", type=Path, help="Native snipar-rdr design for joint SNP + IBD")
     parser.add_argument("--grm", type=Path, help="Native reml-grm IBD archive matching --design")
     parser.add_argument("--jackknife-groups", type=int, help="Optional pedigree deletion groups. Default 0 (one fit)")
-    parser.add_argument("--fitted-component-se", action="store_true",
-                        help="Single-fit Gaussian intervals for SNP bin sums (all SNPs if no bins specified)")
+    add_se_options(parser)
     parser.add_argument("--also-snp-only", action="store_true",
                         help="Recover paired SNP-only estimates on the joint roster without refitting matrices")
     parser.add_argument("--fitted-total", action="store_true",
-                        help="Also calculate fitted-covariance uncertainty for the joint SNP + IBD total")
+                        help="Include fitted SEs for the SNP + IBD total (default for joint fits)")
     parser.add_argument("--fitted-score-weights", action="store_true",
                         help="Add a fitted-covariance weighting sensitivity analysis. "
-                             "Requires --fitted-component-se --component-covariance phenotype")
+                             "Requires fitted SEs with --component-covariance phenotype")
     parser.add_argument("--probe-buffer-mib", type=int,
                         help="Trace batch workspace in MiB (automatic up to 2048, separate from --tile-mib)")
     parser.add_argument("--component-covariance", choices=("scores", "phenotype"),
@@ -747,10 +777,16 @@ def add_arguments(parser):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="snipar-rdr snp-fit", description=__doc__)
     add_arguments(parser)
-    args = parser.parse_args(argv)
+    args = rdr_inputs.resolve_columns(parser.parse_args(argv))
     try:
         _, diagnostics = run(args)
-        print(f"Analyzed {diagnostics['complete_n']} participants. Estimates in {args.out}.estimates.tsv")
+        print(f"Analyzed {diagnostics['complete_n']} participants.")
+        if diagnostics["fitted_component_se"]:
+            print(f"Estimates and fitted genomic SEs in {args.out}.fitted_components.tsv")
+            print(f"All coefficients and working SEs in {args.out}.estimates.tsv")
+        else:
+            method = "pedigree jackknife" if diagnostics["jackknife_groups"] else "working"
+            print(f"Estimates and {method} SEs in {args.out}.estimates.tsv")
         info = diagnostics["fits"][0].get("liability")
         if info:
             if "inverse_response" in info:
@@ -758,11 +794,6 @@ def main(argv=None):
                       f"({info['prevalence_source']}). Assumes {info['assumption']}.")
             else:
                 print("Liability conversion unavailable. Check the response in QC.")
-        if diagnostics["fitted_component_se"]:
-            print(f"Fitted genomic SEs in {args.out}.fitted_components.tsv")
-        elif diagnostics["se_method"] == "gaussian_working":
-            flags = "--fitted-component-se" + (" --fitted-total" if args.design else "")
-            print(f"SEs use a working sibling correlation of {RHO}. For genomic SEs use {flags}.")
     except (ArithmeticError, ValueError, OSError, csv.Error) as exc:
         parser.exit(2, str(exc)+"\n")
 

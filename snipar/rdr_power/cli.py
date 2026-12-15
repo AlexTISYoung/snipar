@@ -11,7 +11,7 @@ from scipy import sparse
 from scipy.linalg import LinAlgError
 from scipy.stats import norm, t as tdist
 
-from snipar import rdr_blocks, resources
+from snipar import rdr_blocks, rdr_inputs, resources
 from snipar.rdr import load_design, phenotypes
 from .bank import BASIC, bank, gls_mean_kernel, origin_bank, pooled_origin_combinations
 from .deletions import ordered_refits, protect_inputs, worker_count
@@ -620,7 +620,9 @@ def main(argv=None, joint12=False):
     from snipar import rdr_liability
     p=argparse.ArgumentParser(description=__doc__)
     rdr_liability.add_arguments(p)
-    for key in ('design','phenotypes','out'):p.add_argument('--'+key,required=True,type=Path)
+    for key in ("design", "out"):
+        p.add_argument("--"+key, required=True, type=Path)
+    p.add_argument("--phenotypes", "--phenofile", required=True, type=Path)
     if joint12:
         p.add_argument('--grm', type=Path, help='External diploid IBD. Pooled joint12 reads observed IBD directly from a current design built with --hbd.')
         p.add_argument('--grm-ids', type=Path, help='Aligned ID .npy for an external SciPy sparse NPZ')
@@ -686,7 +688,9 @@ def main(argv=None, joint12=False):
         p.add_argument('--duo-trio-denominator', choices=('qr', 'q2'), default='qr',
                        help='Duo–trio score only: sum Q*R (qr, default) or sum Q squared (q2). '
                             'For q2, check transmission IBD scale and parent-of-origin calibration.')
-    p.add_argument('--trait',default='y');p.add_argument('--covariates',nargs='*',default=[])
+    rdr_inputs.add_sample_options(p)
+    p.add_argument("--pheno", "--phen", "--trait", dest="trait", default='y')
+    p.add_argument("--covariates", nargs='*', default=[])
     p.add_argument('--sib-working',nargs=3,type=float,default=[.4,.1,.5],metavar=('A','HOME','E'))
     p.add_argument('--rdr-working',nargs=4,type=float,default=[.4,0,0,.6],metavar=('R','B','C','I'))
     p.add_argument('--trio-grms',type=Path,help='Observed complete-trio kernels for a previous design cache')
@@ -704,7 +708,7 @@ def main(argv=None, joint12=False):
     if joint12:
         from .. import rdr_axc
         rdr_axc.arguments(p.add_argument_group("Exploratory moderation of genetic effects"))
-    args=p.parse_args(argv)
+    args=rdr_inputs.resolve_columns(p.parse_args(argv))
     if joint12:
         try:
             rdr_axc.validate(args)
@@ -788,7 +792,7 @@ def main(argv=None, joint12=False):
         validate_sibling_source(args.grm, args.grm_ids, des.metadata)
         kin, kin_ids = load(args.grm, args.grm_ids)
         grm = (kin, {key: i for i, key in enumerate(kin_ids)})
-    yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates)
+    yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates, **rdr_inputs.sample_options(args))
     valid=np.isfinite(yy)&np.isfinite(xx).all(axis=1)
     stream = joint12 and not (args.materialize_scores or args.origin_resolved or
                               args.ibd_working_se or args.ibd_working_weights)
