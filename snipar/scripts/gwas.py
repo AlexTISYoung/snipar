@@ -20,6 +20,7 @@ Results:
         
 """
 import argparse
+from snipar.tables import participant_ids
 from snipar.numrange import parseNumRange, NumRangeAction
 from snipar.map import GeneticMap, add_map_argument
 from snipar.docgen import get_parser_doc
@@ -67,7 +68,7 @@ parser.add_argument('--phen_index',type=int,help='If the phenotype file contains
 parser.add_argument('--missing_char',type=str,help='Missing value string in phenotype file (default NA)', default='NA')
 parser.add_argument('--min_maf',type=float,help='Ignore SNPs with minor allele frequency below min_maf (default 0.01)', default=0.01)
 parser.add_argument('--max_missing',type=float,help='Ignore SNPs with greater percent missing calls than max_missing (default 5)', default=5)
-parser.add_argument('--vc_out', type=str, help='Path to a text file for the variance components.')
+parser.add_argument('--vc_out', type=str, help='Output text file with one variance component per line.')
 parser.add_argument('--vc_list', type=float, nargs='+', default=None, help='Pass in variance components as a list of floats.')
 parser.add_argument('--no_sib_var', action='store_true', default=False, help='Do not fit sibling variance component. Not recommended for family-GWAS.')
 parser.add_argument('--keep', default=None, type=str, help='Filename of IDs to be kept for analysis (No header).')
@@ -85,7 +86,7 @@ def _read_analysis_phenotype(args):
 
     y = read_phenotype(args.phenofile, column=args.phen, column_index=args.phen_index, na_values=args.missing_char)
     if args.keep is not None:
-        keep = np.loadtxt(args.keep, dtype=str, usecols=0, ndmin=1)
+        keep = list(participant_ids(args.keep))
         y.filter_ids(y.ids[np.isin(y.ids, keep)])
     return y
 
@@ -100,20 +101,15 @@ def _reject_transmission_options(args, *, allow_map=False):
 def _hybrid_files(args):
     """Resolve every observed chromosome, including ones with an empty selective parental file."""
     from pathlib import Path
-    import numpy as np
-    from snipar.utilities import open_bgen, parse_obsfiles
+    from snipar.utilities import parse_obsfiles
 
     files, chroms = parse_obsfiles(args.bgen, 'bgen', chromosomes=args.chr_range)
     if chroms[0] == 0 and any('@' in str(value) for value in (args.imp, args.out, args.map)):
         if args.chr_range is not None and len(args.chr_range) == 1:
             chroms[0] = args.chr_range[0]
         else:
-            with open_bgen(files[0]) as data:
-                labels = np.unique(data.chromosomes)
-            label = str(labels[0]).lower().removeprefix('chr') if len(labels) == 1 else ''
-            if not label.isdigit():
-                raise ValueError('Specify one --chr_range for a single BGEN with missing or ambiguous chromosome labels')
-            chroms[0] = int(label)
+            from snipar.read.bgen import infer_chromosome
+            chroms[0] = infer_chromosome(files[0])
     parents = [None] * len(files)
     if args.imp is not None:
         if len(files) > 1 and '@' not in args.imp:
@@ -260,14 +256,8 @@ def _main(args, cpus, threads, ped, y, *, auto_observed=False):
         # VCF preparation has already checked phase on the retained genotypes.
         phased = True
         if getattr(args, 'vcf', None) is None:
-            from snipar.read.bgen import all_variants_phased
-            from snipar.utilities import open_bgen
-
-            for path in bgenfiles:
-                with open_bgen(path) as reader:
-                    if not all_variants_phased(reader):
-                        phased = False
-                        break
+            from snipar.read.bgen import all_bgen_phased
+            phased = all_bgen_phased(bgenfiles)
         if observed_robust and not phased:
             mode = '--hybrid' if hybrid else 'Observed-only --robust'
             raise ValueError(f'{mode} requires phased BGEN or VCF on every chromosome.')

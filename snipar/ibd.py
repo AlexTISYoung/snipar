@@ -7,6 +7,7 @@ from shutil import disk_usage
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
 from numba import get_num_threads, njit, prange
+from snipar.ibd_output import SEGMENT_HEADER
 from snipar.map import GeneticMap
 from snipar.ld import compute_ld_scores_packed, pack_ld_hardcalls
 import numpy as np
@@ -509,12 +510,9 @@ def smooth_ibd(ibd,map,snps,pos,min_length):
         allsegs.append(segments)
     return ibd, allsegs
 
-_SEGMENT_HEADER = "ID1\tID2\tIBDType\tChr\tstart_coordinate\tstop_coordinate\tstartSNP\tstopSNP\tlength\n"
-
-
 def write_segs(sibpairs, allsegs, chr, outfile):
     with gzip.open(outfile, "wt", compresslevel=3) as handle:
-        handle.write(_SEGMENT_HEADER)
+        handle.write(SEGMENT_HEADER)
         for i, ((id1, id2), segments) in enumerate(zip(sibpairs, allsegs)):
             lines = [s.to_text(id1, id2, chr, end=True) for s in segments]
             if lines:
@@ -529,7 +527,7 @@ def write_segs_from_matrix(ibd, sibpairs, snps, pos, map, chrom, outfile, *, ret
         write_segs(sibpairs, allsegs, chrom, outfile)
         return allsegs
     with gzip.open(outfile, "wt", compresslevel=3) as handle:
-        handle.write(_SEGMENT_HEADER)
+        handle.write(SEGMENT_HEADER)
         blocks = _segment_text_blocks(ibd, sibpairs, snps, pos, map, chrom)
         first = next(blocks, None)
         if first is None:
@@ -598,8 +596,9 @@ def _ibd_map(source, chrom, positions, mapfile, *, ordered_bim=True, genome_buil
     if mapfile is None and source.bed:
         # Keep the map in float64. The BED reader exposes a float32 cM
         # field, which can move a pair across the exact LD window boundary.
-        genetic_map = np.loadtxt(Path(source.reader.location).with_suffix('.bim'),
-                                 dtype=np.float64, usecols=2, ndmin=1)
+        from snipar.read.bed import read_bim
+        bim = read_bim(Path(source.reader.location).with_suffix('.bim'), usecols=[2])
+        genetic_map = bim[2].to_numpy(dtype=np.float64)
         if np.any(genetic_map != 0) and (len(genetic_map) == 1 or np.any(genetic_map != genetic_map[0])):
             if not np.isfinite(genetic_map).all() or np.min(genetic_map) < 0 or np.max(genetic_map) > 5000:
                 raise ValueError('BIM genetic map must be finite and within [0, 5000] cM')
@@ -701,7 +700,7 @@ def _write_ibd_batches(pairs, row_pairs, genotypes, layout, markers, transitions
     with ExitStack() as stack:
         output = stack.enter_context(gzip.open(outfile_name(outprefix, '.ibd.segments.gz', chrom),
                                                'wt', compresslevel=3))
-        output.write(_SEGMENT_HEADER)
+        output.write(SEGMENT_HEADER)
         matrix = None
         if ibdmatrix:
             matrix = stack.enter_context(gzip.open(outfile_name(outprefix, '.ibdmatrix.gz', chrom),
@@ -1086,7 +1085,6 @@ def infer_ibd_chr(sibpairs, error_prob, error_probs, outprefix, bedfile=None, bg
             phased_inference.report()
         if ld_out:
             filename = outfile_name(outprefix, '.l2.ldscore.gz', chrom)
-            with gzip.open(filename, 'wt', compresslevel=3) as output:
-                output.write('CHR SNP BP L2\n')
-                output.writelines(f'{chrom} {sid} {bp} {score}\n' for sid, bp, score in zip(snps, pos, ld))
+            from snipar.sumstats import write_ldscores
+            write_ldscores(filename, chrom, snps, pos, ld)
         return IBDChromosomeFiles(chrom, outfile_name(outprefix, '.ibd', chrom), origin_path)

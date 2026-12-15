@@ -1,5 +1,4 @@
 import numpy as np
-from pysnptools.snpreader import Bed
 from snipar.utilities import make_id_dict, open_bgen
 from snipar.pedigree import find_individuals_with_sibs
 from snipar.gtarray import gtarray
@@ -205,6 +204,7 @@ def remove_sibs(ped, gts_f, ids, verbose=True):
     Remove ids that have at least one sib but no observed parent.
     """
     if gts_f[(len(gts_f) - 4):len(gts_f)] == '.bed':
+        from snipar.read.bed import Bed
         gts_f_ = Bed(gts_f, count_A1=True)
         gts_ids = gts_f_.iid[:, 1]
     elif gts_f[(len(gts_f) - 5):len(gts_f)] == '.bgen':

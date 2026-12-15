@@ -77,6 +77,8 @@ The simulation exercise uses families with three or four siblings and known pare
 
 ## Supported genotype formats
 
+See [Shared files across commands](docs/file_formats.rst) for the inputs, outputs and readers used by each command. The same VCF reader handles plain, gzip and BGZF files for direct analysis and conversion, including records with extra FORMAT fields.
+
 | Format | Option | Input |
 | --- | --- | --- |
 | PLINK BED | `--bed` | BED prefix with matching `.bim` and `.fam` files |

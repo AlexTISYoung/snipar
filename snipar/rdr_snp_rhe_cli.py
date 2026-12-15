@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import numpy as np
 
 from . import rdr, rdr_inputs
-from .rdr_snp_fit import (
-    add_se_options, fitted_se_enabled, load_bundle, validated_exclusions, write_table, write_fitted,
-)
+from .rdr_snp_bundle import load_bundle, validated_exclusions
+from .rdr_snp_fit import add_se_options, fitted_se_enabled, write_fitted
+from .tables import write_table
 from .rdr_snp_rhe import RandomizedFit
 
 

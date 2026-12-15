@@ -1,8 +1,11 @@
 from pysnptools.snpreader import Pheno
 import numpy as np
 import pandas as pd
+from snipar.tables import phenotype_frame, phenotype_rows, table_rows
 from snipar.gtarray import gtarray
 from snipar.utilities import make_id_dict
+
+
 def read_phenotype(file_path, column=None, column_index=None, na_values='NA'):
     """
     Read data from a text file with header structure where either:
@@ -22,15 +25,8 @@ def read_phenotype(file_path, column=None, column_index=None, na_values='NA'):
     
     Note: If neither column nor column_index is provided, defaults to first column after IID/FID
     """
-    with open(file_path, 'r') as file:
-        header = next((line.split() for line in file if line.strip()), [])
-    id_column = 'id' if header[:1] == ['id'] else 'IID'
-    if header[:2] == ['FID', 'IID']:
-        columns = header[2:]
-    elif header[:1] == [id_column]:
-        columns = header[1:]
-    else:
-        raise ValueError("Phenotype header must start with IID or FID IID, or GRDR id")
+    rows = phenotype_rows(file_path)
+    id_column, *columns = next(rows)
     if column is None:
         column_index = 1 if column_index is None else column_index
         if not 1 <= column_index <= len(columns):
@@ -38,11 +34,12 @@ def read_phenotype(file_path, column=None, column_index=None, na_values='NA'):
         column = columns[column_index - 1]
     if column in ('FID', 'IID', id_column) or column not in columns:
         raise ValueError(f"Unknown phenotype column: {column}")
-    if columns.count(column) != 1:
-        raise ValueError(f"Duplicate phenotype column: {column}")
     print('Reading phenotype from column:', column)
-    df = pd.read_csv(file_path, sep=r"\s+", usecols=[id_column, column], dtype={id_column: str},
-                     keep_default_na=False, na_values={column: na_values})
+    index = 1 + columns.index(column)
+    # Project the requested column without materializing the other traits.
+    df = pd.DataFrame.from_records(((row[0], row[index]) for row in rows), columns=[id_column, column])
+    missing = [na_values] if isinstance(na_values, str) else na_values
+    df.loc[df[column].isin(missing), column] = np.nan
     values = pd.to_numeric(df[column], errors='coerce').to_numpy(dtype=float)
     keep = (df[id_column] != '').to_numpy() & np.isfinite(values)
     ids = df.loc[keep, id_column].to_numpy(dtype=str)
@@ -70,9 +67,15 @@ def match_phenotype(G,y,pheno_ids):
     return y[[pheno_id_dict[x] for x in G.ids]]
 
 def read_covariates(covar, pheno_ids=None, missing_char = 'NA'):
-    covar = Pheno(covar, missing=missing_char).read()
-    X = np.array(covar.val)
-    X = gtarray(X, ids=np.array(covar.iid)[:,1], sid=covar.sid)
+    first = next(table_rows(covar))
+    if first[:2] in (["FID", "IID"], ["#FID", "IID"]) or first[0] == "IID" or "id" in first:
+        frame = phenotype_frame(covar)
+        values = frame.mask(frame == missing_char).to_numpy(dtype=float)
+        X = gtarray(values, ids=frame.index.to_numpy(dtype=str), sid=frame.columns.to_numpy(dtype=str))
+    else:
+        # Headerless PLINK covariates use the legacy FID/IID convention.
+        data = Pheno(covar, missing=missing_char).read()
+        X = gtarray(np.array(data.val), ids=np.array(data.iid)[:, 1], sid=data.sid)
     if pheno_ids is not None:
         in_covar = np.array([x in X.id_dict for x in pheno_ids])
         if np.sum((~in_covar))>0:

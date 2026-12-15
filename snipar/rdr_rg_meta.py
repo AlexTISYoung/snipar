@@ -5,7 +5,7 @@ out-of-range cohort correlations never determine inclusion. This program
 cannot infer participant overlap or harmonize trait units or marker targets.
 """
 import argparse
-import csv
+from snipar.tables import records as _rows
 import json
 from pathlib import Path
 import tempfile
@@ -78,17 +78,6 @@ def combine(points, covariances, sizes, *, weighting="gls"):
     results = inference(combined, np.pad(var, ((0, 2), (0, 2))))
     results.update(Q=q, Q_df=df, Q_p=float(chi2.sf(q, df)) if df else None)
     return results, weights
-
-
-def _rows(path):
-    with path.open("rt", newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f, delimiter="\t")
-        if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)):
-            raise ValueError(f"Missing or repeated column name in {path.name}")
-        for row in reader:
-            if None in row or None in row.values():
-                raise ValueError(f"Invalid field count in {path.name}")
-            yield row
 
 
 def _check_name(s):

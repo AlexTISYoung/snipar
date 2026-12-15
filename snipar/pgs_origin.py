@@ -1,8 +1,6 @@
 """Score paternal and maternal offspring haplotypes in a common allele frame."""
 
-import gzip
 from pathlib import Path
-from struct import unpack
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,7 +8,8 @@ from numba import njit
 
 from snipar.ibd_prephase import read_phased_calls
 from snipar.imputation.duo_transmit import chromosome_names, iter_origin_blocks
-from snipar.imputation.origin_export import _HEADER_DATA
+from snipar import vcf
+from snipar.read import bgen
 from snipar.read.family import IdIndex
 from snipar.read.variants import bgen_variant_ids
 from snipar.resources import plan_batches
@@ -19,25 +18,10 @@ from snipar.resources import plan_batches
 def validate_paternal_maternal_input(path):
     """Require the paternal|maternal order declaration written by family.py."""
     path = Path(path)
-    if path.name.endswith(('.vcf', '.vcf.gz')):
-        opener = gzip.open if path.suffix == '.gz' else open
-        key = b'##SNIPar_haplotype_order='
-        with opener(path, 'rb') as file:
-            declared = set()
-            for line in file:
-                if not line.startswith(b'##'):
-                    break
-                if line.startswith(key):
-                    declared.add(line[len(key):].strip())
-        if declared == {b'paternal|maternal'}:
-            return
-    elif path.suffix == '.bgen':
-        with path.open('rb') as file:
-            header = file.read(20)
-            if (len(header) == 20 and header[16:20] == b'bgen'
-                    and unpack('<I', header[4:8])[0] == 20 + len(_HEADER_DATA)
-                    and file.read(len(_HEADER_DATA)) == _HEADER_DATA):
-                return
+    if path.name.endswith(('.vcf', '.vcf.gz', '.vcf.bgz', '.vcf.bgzf')) and vcf.paternal_first(path):
+        return
+    if path.suffix == '.bgen' and bgen.paternal_first(path):
+        return
     raise ValueError(f'{path} must declare paternal|maternal haplotypes as exported by family.py')
 
 

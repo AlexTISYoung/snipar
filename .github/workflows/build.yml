@@ -83,7 +83,11 @@ jobs:
         python -m snipar.scripts.correlate --help &&
         python -m snipar.scripts.pgs --help &&
         python -m snipar.scripts.gts_matrix --help &&
-        python -m snipar.scripts.make_rdr_grms --help &&
+        python -m snipar.scripts.family --help &&
+        python -m snipar.scripts.family_ld --help &&
+        python -m snipar.scripts.vcf_to_genotypes --help &&
+        python -m snipar.scripts.rdr --help &&
+        python -m snipar.map_panel --help &&
         python -m snipar.example.snipar_example_data --help
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

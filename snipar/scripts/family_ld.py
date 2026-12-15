@@ -6,11 +6,10 @@ import json
 import tempfile
 from pathlib import Path
 
-import h5py
 import numpy as np
-import pandas as pd
 
-from snipar.family_ld import VARIANT, fit_moments, read_sumstats
+from snipar.family_ld import fit_moments
+from snipar.sumstats import read_direct as read_sumstats, variance_from_summaries
 from snipar.map import add_map_argument
 from snipar.genotype_cli import add_analysis_pedigree_options, add_vcf_options
 from snipar.numrange import parseNumRange, NumRangeAction
@@ -32,32 +31,6 @@ def files(patterns):
     return paths
 
 
-def variance_from_summaries(paths):
-    """Use snipar's own model phenotype scale; text effective N and effects are rounded."""
-    variances = []
-    for path in paths:
-        if h5py.is_hdf5(path):
-            with h5py.File(path, "r") as f:
-                sigmas = [float(f[key][()]) for key in f if key.startswith("sigma_")]
-            if not sigmas:
-                return None
-            variances.append(sum(sigmas))
-        else:
-            header = pd.read_csv(path, sep=r"\s+", nrows=0).columns
-            if not {"freq", "direct_SE", "direct_N"}.issubset(header):
-                return None
-            d = pd.read_csv(path, sep=r"\s+", usecols=["freq", "direct_SE", "direct_N"])
-            a = 2 * d.freq * (1 - d.freq) * d.direct_SE**2 * d.direct_N
-            ok = np.isfinite(a) & (a > 0)
-            if not ok.any():
-                return None
-            variances.append(float(a[ok].median()))
-    med = float(np.median(variances))
-    if not np.isfinite(med) or med <= 0 or any(abs(v / med - 1) > 0.02 for v in variances):
-        return None
-    return med
-
-
 def fit_cli(args):
     has_genotypes = any(getattr(args, k, None) is not None for k in ("bed", "bgen", "vcf"))
     if bool(args.cache) == has_genotypes:
@@ -76,22 +49,9 @@ def fit_cli(args):
 
 
 def _fit_files(args, paths):
-    refs, seen, modes = [], set(), set()
-    for file in paths:
-        with np.load(file, allow_pickle=False) as d:
-            columns = [*VARIANT, "ld", "segvar", "scale"]
-            if args.probe_iv:
-                columns.extend(("ld_even", "ld_odd"))
-            ref = pd.DataFrame({k: d[k] for k in columns})
-            modes.add(str(d["reference_mode"]))
-        chrom = ref.chrom.unique()
-        if len(chrom) != 1 or chrom[0] in seen:
-            raise ValueError("Supply each chromosome cache exactly once")
-        seen.add(chrom[0])
-        refs.append(ref)
-    if len(modes) != 1:
-        raise ValueError("The supplied reference caches use different reference modes")
-    ref = pd.concat(refs, ignore_index=True)
+    from snipar.family_ld_reference import read_reference
+
+    ref, modes = read_reference(paths, probe_iv=args.probe_iv)
     M = len(ref)
     factor = np.mean(ref.segvar / ref.scale**2)
     ref["chrom_order"] = ref.chrom.astype(int)

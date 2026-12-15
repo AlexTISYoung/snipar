@@ -12,7 +12,7 @@ from contextlib import contextmanager, ExitStack
 from functools import cached_property
 from threading import current_thread, main_thread
 
-from bed_reader import open_bed
+from snipar.read.bed import open_bed
 from numba import config, get_num_threads, set_num_threads, threading_layer
 
 from snipar.gtarray import gtarray
@@ -49,10 +49,20 @@ def _read_hdf_strings(dataset, start=0):
     return result
 
 
+def read_imputation_pedigree(source):
+    """Retain the first child in older, headerless simulation files."""
+    data = source["pedigree"]
+    if data.ndim != 2 or data.shape[1] < 4:
+        raise ValueError("Invalid imputation pedigree dimensions")
+    first = data.asstr(encoding="utf-8")[0, :2] if data.shape[0] else ()
+    from snipar.tables import PEDIGREE_COLUMNS
+    return _read_hdf_strings(data, start=int(tuple(first) == PEDIGREE_COLUMNS[:2]))
+
+
 def build_ped_from_par_gts(par_gts_f, *, include_controls=False):
     """Read the pedigree and family-row identifiers stored with imputed genotypes."""
     with h5py.File(par_gts_f, 'r') as source:
-        ped = _read_hdf_strings(source['pedigree'], start=1)
+        ped = read_imputation_pedigree(source)
         families = _read_hdf_strings(source['families'])
     if not include_controls:
         noncontrols = ~np.char.startswith(ped[:, 0], '_')
@@ -173,7 +183,7 @@ class _PreparedFamilyReader:
                 reason = 'Control genotypes require an imputation file with control families' if compute_controls else (
                     'Must provide a pedigree or an imputed parental genotypes file')
                 raise ValueError(reason)
-            ped = _read_hdf_strings(source['pedigree'], start=1)
+            ped = read_imputation_pedigree(source)
         if not self._uses_imputation:
             imp_fams = None
         elif imp_fams is None:
@@ -397,13 +407,12 @@ class _PreparedFamilyReader:
 def _exclude_duplicate_twins(ids, ibdrel_path):
     if ibdrel_path is None:
         return ids
-    with open(ibdrel_path) as source:
-        if 'InfType' not in source.readline().split():
-            return ids
+    from snipar.tables import read_relationships, table_rows
+    if 'InfType' not in next(table_rows(ibdrel_path)):
+        return ids
     remove = set()
     n_pairs = 0
-    with pd.read_csv(ibdrel_path, sep=r'\s+', usecols=['ID1', 'InfType'], dtype=str,
-                     keep_default_na=False, chunksize=200_000) as chunks:
+    with read_relationships(ibdrel_path, ['ID1', 'InfType'], chunksize=200_000) as chunks:
         for chunk in chunks:
             pairs = chunk.loc[chunk['InfType'] == 'Dup/MZ', 'ID1']
             n_pairs += len(pairs)

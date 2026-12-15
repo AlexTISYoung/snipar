@@ -40,6 +40,7 @@ Results:
         
 """
 import logging
+from snipar.tables import read_pedigree, PEDIGREE_COLUMNS, read_pcs
 from snipar.imputation.preprocess_data import (
     ImputationGenotypes, frequency_model_aic, prepare_data, prepare_gts, prepare_imputation_pedigree,
 )
@@ -61,72 +62,13 @@ from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from snipar.utilities import get_parser_doc
 from snipar.map import GeneticMap, add_map_argument
-from snipar.imputation.allele_storage import DOSAGES, create_allele_matrix, write_allele_block
-from snipar.imputation.storage import (FAMILY_MARKER_FIELDS, add_storage_options, compression_options,
-                                       create_matrix, metadata_options, write_matrix_block, write_metadata)
+from snipar.imputation.storage import (add_storage_options, compression_options, write_imputation_block,
+                                       write_robust_transmissions)
 from snipar.imputation.variant_index import write_variant_index
 from snipar.numrange import parseNumRange, NumRangeAction
 from snipar.resources import (
     MIB, available_cpus, get_memory_budget, limit_native_threads, plan_batches, worker_environment,
 )
-
-_MARKER_ROWS = {"bim_values"}
-_MARKER_COLUMNS = FAMILY_MARKER_FIELDS | {"maf_coefs"}
-_MARKER_VECTORS = {
-    "pos", "non_duplicates", "ratio_ibd0", "mendelian_error_ratio",
-    "estimated_genotyping_error", "parent_ratio_backup", "sib_ratio_backup",
-    "posterior_num_sibships", "hbd_num_sibships",
-    "standard_f", "maf_TSS", "maf_RSS1", "maf_RSS2", "maf_R2_1", "maf_R2_2",
-    "maf_larger1", "maf_less0",
-}
-
-
-def _write_block(file, values, target, total, bim_dtype, filters, order=None, threads=1,
-                 encoding="float", block_width=None):
-    """Write retained SNPs in bounded row tiles to the final HDF5 layout."""
-    if encoding == "allele-count" and "standard_f" not in file:
-        file.create_dataset("standard_f", shape=(total,), dtype=values["standard_f"].dtype,
-                            **metadata_options("standard_f", (total,), values["standard_f"].dtype, filters))
-    for key, source in values.items():
-        if key in _MARKER_COLUMNS:
-            axis = 1
-        elif key in _MARKER_ROWS or key in _MARKER_VECTORS:
-            axis = 0
-        else:
-            if key not in file:
-                write_metadata(file, key, source, filters)
-            continue
-        source = np.asarray(source)
-        if key not in file:
-            shape = list(source.shape)
-            shape[axis] = total
-            if key in FAMILY_MARKER_FIELDS:
-                width = block_width or source.shape[1]
-                if encoding == "allele-count" and key in DOSAGES:
-                    reference = "imputed_par_gts" if key == "robust_imputed_par_gts" else None
-                    create_allele_matrix(file, key, shape, np.float16, width, filters, file["standard_f"],
-                                        reference=reference)
-                else:
-                    create_matrix(file, key, shape, np.float16, width, filters)
-            else:
-                dtype = bim_dtype if key == "bim_values" else source.dtype
-                file.create_dataset(key, shape, dtype=dtype, **metadata_options(key, shape, dtype, filters))
-            if key in ("num_observed_parental_alleles", "num_expected_observed_parental_alleles"):
-                file[key].attrs["quantity"] = "observed_physical_parental_homologs"
-        dest = file[key]
-        if axis == 0:
-            dest[target] = source if order is None else source[order]
-        elif encoding == "allele-count" and key in DOSAGES:
-            reference = values.get("imputed_par_gts") if key == "robust_imputed_par_gts" else None
-            write_allele_block(dest, target, source, values["standard_f"], order, reference)
-        elif key in FAMILY_MARKER_FIELDS:
-            write_matrix_block(dest, target, source, order, threads)
-        else:
-            batch = max(1, 8 * MIB // max(1, source.shape[1] * source.itemsize))
-            for row in range(0, len(source), batch):
-                tile = source[row:row + batch]
-                dest[row:row + len(tile), target] = tile if order is None else tile[:, order]
-
 
 def _plan_imputation(reader, marker_count, family_count, max_sibs, threads, chunks, budget, n_duos=0,
                      posterior_pairs=None, *, local_duos=None):
@@ -196,49 +138,6 @@ def _imputation_alleles(bim, markers):
     if "allele_ids" in bim:
         return [value.split(",") for value in bim["allele_ids"].to_numpy()[markers]]
     return bim[["allele1", "allele2"]].to_numpy()[markers]
-
-
-def _write_robust_transmissions(file, genotypes, pairs, identifiers, markers, *, mapfile,
-                                chromosome, threads, width, filters, budget):
-    """Persist focal-marker-excluded calls in the output BIM's order and allele coding."""
-    from snipar.imputation.duo_transmit import prepare_duo_transmissions
-
-    source_rows = np.full(genotypes.n_samples, -1, dtype=np.intp)
-    source_rows[genotypes.bgen_output_rows] = genotypes.bgen_indices
-    source_pairs = source_rows[pairs]
-    keep = np.flatnonzero((source_pairs >= 0).all(axis=1))
-    if not len(keep):
-        return
-    parents, children = source_pairs[keep].T
-    group = file.create_group('robust_transmissions')
-    for column, key in enumerate(('parent_ids', 'ids')):
-        write_metadata(group, key, np.asarray([identifiers[i][column] for i in keep], dtype='S'), filters)
-    raw = genotypes.bgen_markers[markers]
-    flip = genotypes.flipped[markers].astype(bool)
-    tile = min(2048, max(4, width - width % 4))
-    packed = create_matrix(group, 'packed', (len(keep), (len(raw) + 3) // 4),
-                           np.uint8, tile // 4, filters)
-    row_block = min(len(keep), max(1, (1 << 20) // tile))
-    with prepare_duo_transmissions(genotypes.bgen, children, parents, raw, mapfile=mapfile,
-                                   threads=threads, batch_size=width, chromosome_fallback=chromosome,
-                                   memory_limit=budget) as calls:
-        for j in range(0, len(raw), tile):
-            columns = slice(j, min(j + tile, len(raw)))
-            for i in range(0, len(keep), row_block):
-                rows = np.arange(i, min(i + row_block, len(keep)))
-                values = calls.read(raw[columns], rows)
-                code = np.where(np.isfinite(values), np.where(flip[columns], 1 - values, values), 2
-                                ).astype(np.uint8)
-                # Codes 0/1 are alleles, 2 is missing. Four variants per byte,
-                # ordered from the least significant two bits upwards.
-                output = np.full((len(rows), (code.shape[1] + 3) // 4), 0xaa, dtype=np.uint8)
-                for offset in range(4):
-                    part = code[:, offset::4]
-                    target = output[:, :part.shape[1]]
-                    shift = 2 * offset
-                    target &= np.uint8(255 ^ (3 << shift))
-                    target |= part << shift
-                packed[i:i + len(rows), j // 4:j // 4 + output.shape[1]] = output
 
 
 def _parent_origin_recombination(bim, markers, positions, genetic_map, chromosome):
@@ -615,14 +514,14 @@ def run_imputation(data):
                         targets = marker_order[first:stop]
                         order = np.argsort(targets)
                         target = targets[order]
-                    _write_block(file, metadata, target, len(markers), bim_dtype, filters, order, threads,
+                    write_imputation_block(file, metadata, target, len(markers), bim_dtype, filters, order, threads,
                                  data.get("imputation_encoding", "float"), width)
                     # Do not carry the completed genotype planes into the next read.
                     del metadata
                 if n_duos:
                     # Saved imputation origins include focal genotype evidence.
                     # Re-evaluate the origin with each target masked for robust GWAS.
-                    _write_robust_transmissions(file, genotypes, pairs, duo_ids, np.sort(markers),
+                    write_robust_transmissions(file, genotypes, pairs, duo_ids, np.sort(markers),
                                                 mapfile=genetic_map,
                                                 chromosome=chromosomes[0], threads=threads,
                                                 width=width, filters=filters, budget=budget)
@@ -633,7 +532,7 @@ def run_imputation(data):
 def _load_pedigree(args):
     if args.pedigree:
         logging.info("Reading pedigree")
-        pedigree = pd.read_csv(args.pedigree, sep=r"\s+", dtype=str, keep_default_na=False)
+        pedigree = pd.DataFrame(read_pedigree(args.pedigree), columns=PEDIGREE_COLUMNS)
     else:
         logging.info("Creating pedigree")
         pedigree = create_pedigree(args.king, args.agesex)
@@ -693,10 +592,7 @@ def run_prepared(args, *, pedigree=None, chromosomes=None, ibd_prefixes=None, or
     pc_ids = None
     if args.pcs:
         logging.info("loading pcs ...")
-        #ordering should be the same
-        pcs = pd.read_csv(args.pcs, sep=r"\s+", dtype=str, keep_default_na=False)
-        pc_ids = pcs.iloc[:, 1].to_numpy(dtype="S")
-        pcs = pcs.iloc[:, 2:].to_numpy(dtype=float)
+        pc_ids, pcs = read_pcs(args.pcs)
         if not args.pc_num is None:
             if args.pc_num > pcs.shape[1]:
                 raise Exception(f"pc_num={args.pc_num} more than {pcs.shape} PCs available in pcs")

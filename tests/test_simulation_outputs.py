@@ -11,6 +11,7 @@ from pysnptools.snpreader import Bed
 
 import snipar.simulate as simulation
 from snipar.genotype_cli import genotype_inputs
+from snipar.read import read_imputation_pedigree
 from snipar.read.family import read_imputed_matrix
 from snipar.scripts import simulate
 
@@ -75,6 +76,8 @@ def test_two_chromosome_selection_outputs(tmp_path, monkeypatch, encoding):
         np.testing.assert_array_equal(bed.sid, snps)
         dosages.append(bed.val)
         with h5py.File(tmp_path / ('phased_impute_chr_%d.hdf5' % chrom)) as h5:
+            assert list(h5['pedigree'].asstr()[0, :4]) == ["FID", "IID", "FATHER_ID", "MOTHER_ID"]
+            np.testing.assert_array_equal(read_imputation_pedigree(h5)[:, :2], bed.iid)
             stored = h5['imputed_par_gts']
             if encoding == 'float':
                 assert stored.dtype == np.dtype('float64') and stored.compression == 'gzip'

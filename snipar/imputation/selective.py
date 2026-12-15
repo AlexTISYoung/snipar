@@ -9,9 +9,9 @@ import numpy as np
 import pandas as pd
 
 from snipar.imputation.preprocess_data import PreparedPedigree, prepare_imputation_pedigree
+from snipar.imputation.storage import IMPUTATION_PEDIGREE
 from snipar.pedigree import get_sibpairs_from_ped, large_sibship_mask
-
-COLUMNS = ('FID', 'IID', 'FATHER_ID', 'MOTHER_ID')
+from snipar.tables import PEDIGREE_COLUMNS as COLUMNS
 
 
 class SibshipSelection(NamedTuple):
@@ -58,6 +58,6 @@ def empty_imputation(prefix, minimum):
         with h5py.File(path, 'w') as file:
             file.attrs['min_sibship_size'] = minimum
             file['families'] = np.empty(0, dtype='S1')
-            file['pedigree'] = np.asarray([[*COLUMNS, 'has_father', 'has_mother']], dtype='S')
+            file['pedigree'] = np.asarray([IMPUTATION_PEDIGREE], dtype='S')
         path.replace(target)
     print(f'No missing-parent sibships with at least {minimum} genotyped children. Wrote {target}.')

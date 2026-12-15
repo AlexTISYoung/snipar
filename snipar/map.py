@@ -2,8 +2,6 @@ from numba import njit
 from gzip import open as gzip_open
 from itertools import chain
 import numpy as np
-from os import path
-import snipar
 
 
 def add_map_argument(parser):
@@ -72,8 +70,8 @@ def pos_to_cM(pos, boundaries, cM_pos):
     return output
 
 def decode_map_from_pos(chrom, pos, *, extrapolate=False):
-    decode_map_path = path.join(path.dirname(snipar.__file__), f'util_data/decode_map/chr_{chrom}.gz')
-    map = np.loadtxt(decode_map_path, dtype=float, skiprows=1)
+    from snipar.map_panel import intervals
+    map = intervals(chrom)
     boundaries = np.hstack((np.array(map[0, 0], dtype=np.int_),np.array(map[:, 1], dtype=np.int_)))
     output = pos_to_cM(pos, boundaries, map[:, 2])
     if extrapolate:
@@ -191,7 +189,8 @@ def _linear_endpoints(positions, output, bp, cm, *, right=None):
 def map_from_bed(bedfile, chrom):
     bimfile = bedfile.removesuffix(".bed")+'.bim'
     print('Attempting to read map from ' + bimfile)
-    bim = np.loadtxt(bimfile, usecols=(1, 2, 3), dtype=str, ndmin=2)
+    from snipar.read.bed import read_bim
+    bim = read_bim(bimfile, usecols=[1, 2, 3]).to_numpy(dtype=str)
     bim_map = np.array(bim[:,1],dtype=float)
     bim_pos = np.array(bim[:,2],dtype=int)
     # Check for NAs

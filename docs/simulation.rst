@@ -4,6 +4,11 @@
 Simulation Exercise
 ===================
 
+Simulated pedigrees, phenotype files, BED trios and parental imputation
+files follow the :doc:`shared file formats <file_formats>`. The HDF5
+pedigree contains a header row. The shared reader also retains the first
+child in older simulation files that omitted the header.
+
 Exercise on simulating data using the simulate.py script and performing family-based polygenic score analysis. This assumes you are working in a bash environment on a unix based machine, but similar steps should work in different environments.
 Activate the environment containing *snipar* before starting. The genotype merging and
 sample removal steps also require `PLINK 1.9 <https://www.cog-genomics.org/plink/1.9/>`_

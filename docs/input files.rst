@@ -42,6 +42,10 @@ Supply one observed genotype source to :ref:`family.py <family.py>`.
      - Diploid biallelic autosomal calls from plain, gzip, or BGZF files.
        SNIPar determines usable phase from retained genotypes and phase sets.
 
+The :doc:`shared VCF reader <file_formats>` accepts extra FORMAT fields,
+including ``GT:DP``. It reads hard calls from GT. The extra fields do
+not trigger sample-level depth or genotype quality filtering.
+
 For VCF, an unphased heterozygote or incompatible phase sets within an
 individual and chromosome send automatic sibling inference to the dosage
 model. Missing and partially missing calls remain missing. For BGEN,
@@ -118,10 +122,11 @@ Pedigree
 ---------
 .. _pedigree:
 
-This is a white-space delimited text file with header "FID", "IID", "FATHER_ID", "MOTHER_ID", 
-corresponding to columns for family-ID (FID), individual ID (IID), father's ID, and mother's ID. 
-A '0' in 'father's ID' or 'mother's ID' implies the parent is unknown. 
-If the missing value is indicated by something other than '0', be sure to specify it with --pedigree_nan option.
+Use whitespace-separated columns ``FID IID FATHER_ID MOTHER_ID`` for
+the family ID, individual ID, father and mother. A headerless file uses
+the same order. The shared reader also recognizes :doc:`named GRDR
+pedigrees <file_formats>`. Use ``0`` for an unknown parent. Where
+available, ``--pedigree_nan`` sets an alternative missing value.
 
 Keep the same father and mother IDs on each full sibling's row when the
 parents' identities are known. A parent can have an ID without being
@@ -198,14 +203,13 @@ phenotype file
 --------------
 .. _phenotype:
 
-The phenotype file is a white-space delimited text file with a header. It has columns (in order) for
-family-ID, individual-ID, and phenotype values for the different phenotypes. 
-To specify the k'th phenotype for analysis (relevant for :ref:`gwas.py <gwas.py>` and :ref:`pgs.py <pgs.py>`),
-add '--phen_index k' to your command; by default, the first phenotype will be used.  
-With :ref:`pgs.py <pgs.py>`, you can also select a phenotype by its case-sensitive
-column name, for example ``--phen height``. A name supplied with ``--phen`` takes
-precedence over ``--phen_index``. Missing values are represented by ``NA`` by
-default; use ``--missing_char`` to specify a different value.
+Start with ``FID IID`` followed by named phenotype columns. The Python
+readers also accept ``IID`` alone before the traits or the GRDR column
+``id``. IDs are strings. For :ref:`gwas.py <gwas.py>` and
+:ref:`pgs.py <pgs.py>`, select a column by name with ``--pheno height``
+or by its one-based index after the IDs with ``--phen_index 1``.
+The default is the first phenotype. Use ``NA`` for missing values or
+set ``--missing_char`` where supported.
 
 covariate file
 --------------

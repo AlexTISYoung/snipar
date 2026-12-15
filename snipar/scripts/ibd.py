@@ -24,6 +24,7 @@ Results:
 """
 import argparse
 from numba import set_num_threads
+from snipar.tables import read_pedigree
 from snipar.resources import available_cpus
 from numba import config as numba_config
 import snipar.ibd
@@ -114,15 +115,9 @@ def _load_relationships(args, *, allow_no_siblings=False, load_parental_origin=F
     ped = None
     if args.pedigree is not None:
         print('Reading pedigree from '+str(args.pedigree))
-        ped = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
-        if ped.size and tuple(ped[0, :4]) == ("FID", "IID", "FATHER_ID", "MOTHER_ID"):
-            ped = ped[1:]
+        ped = read_pedigree(args.pedigree)
         if not ped.size:
             raise ValueError("No sibling pairs found")
-        if ped.shape[1] < 4:
-            raise(ValueError('Not enough columns in pedigree file'))
-        elif ped.shape[1] > 4:
-            print('Warning: pedigree file has more than 4 columns. The first four columns only will be used')
         # Remove rows with missing parents
         sibpairs, _ = get_sibpairs_from_ped(ped)
     elif args.king is not None:

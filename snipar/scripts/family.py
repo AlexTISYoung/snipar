@@ -18,6 +18,7 @@ import re
 import numpy as np
 import pandas as pd
 
+from snipar.tables import read_pedigree
 from snipar.genotype_cli import add_quality_options, add_vcf_filters, genotype_inputs
 from snipar.imputation.preprocess_data import prepare_imputation_pedigree
 from snipar.imputation.selective import empty_imputation, ibd_relationships, select_sibships
@@ -36,12 +37,7 @@ _EXPORT_SUFFIXES = ('.vcf.gz', '.vcf', '.bgen')
 
 def _relationships(args):
     if args.pedigree:
-        values = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
-        if not values.size or values.shape[1] < 4:
-            raise ValueError('A pedigree requires FID, IID, FATHER_ID, and MOTHER_ID columns')
-        values = values[:, :4]
-        if tuple(values[0]) == _PEDIGREE_COLUMNS:
-            values = values[1:]
+        values = read_pedigree(args.pedigree)
     elif args.agesex:
         values = create_pedigree(args.king, args.agesex).loc[:, list(_PEDIGREE_COLUMNS)].to_numpy(dtype=str)
     else:

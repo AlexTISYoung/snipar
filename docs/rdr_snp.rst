@@ -40,10 +40,17 @@ The SNP builders also accept ``--king relationships.kin0 --agesex agesex.txt``
 in place of ``--pedigree``. Use the same family source in both analyses.
 ``--bfile`` and ``--min-maf`` remain aliases. For per-chromosome inputs
 use ``@`` in the BED, VCF or BGEN prefix and optionally ``--chr_range 1-22``.
-BED files must use the same sample order.
+BED files must use the same sample order. A native pedigree can include
+a named ``block_id`` after ``FID IID FATHER_ID MOTHER_ID`` to retain an
+explicit assignment. Otherwise GRDR derives blocks from the pedigree.
 
 A PLINK prefix refers to a BED, BIM and FAM. The alternative ``--vcf`` takes one
-or more VCF or gzipped VCF files with diploid GT and the same sample IDs. Align
+or more plain, gzip or BGZF VCF files with diploid GT and the same sample IDs.
+The :doc:`shared reader <file_formats>` handles single dots, partial calls,
+extra FORMAT fields and changes in sample order between chromosomes.
+Use the original file with ``GT:DP`` or ``GT:AD:DP:GQ:PL:PS``.
+Direct streaming reads the GT calls without filtering by depth or GQ.
+The automatic origin workflow below also checks phase consistency. Align
 all inputs to the same reference build. For a panel restricted to the IBD callable map,
 pass ``--mask callable.tsv`` and use the same map as the IBD analysis.
 The mask has tab-separated

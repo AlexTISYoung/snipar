@@ -1,6 +1,7 @@
 import numpy as np
 import argparse
-from pysnptools.snpreader import Bed
+from snipar.tables import read_pedigree
+from snipar.read.bed import Bed, read_bim
 
 parser = argparse.ArgumentParser()
 parser.add_argument('gts', type=str, help='Path to bed file with sibling genotypes')
@@ -20,11 +21,9 @@ ids = {iid: index for index, iid in enumerate(bed.iid[:, 1])}
 genotypes = bed.read().val
 if not np.isfinite(genotypes).all():
     raise ValueError("Trait simulation requires complete genotypes")
-bim = np.loadtxt(args.gts.removesuffix(".bed") + ".bim", dtype=str, ndmin=2)
+bim = read_bim(args.gts.removesuffix(".bed") + ".bim").to_numpy(dtype=str)
 
-ped = np.loadtxt(args.ped, dtype=str, ndmin=2)
-if tuple(ped[0, :4]) == ("FID", "IID", "FATHER_ID", "MOTHER_ID"):
-    ped = ped[1:]
+ped = read_pedigree(args.ped)
 families = {}
 for fid, iid, father, mother, *_ in ped:
     if iid in ids and father in ids and mother in ids:

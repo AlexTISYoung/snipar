@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from pysnptools.snpreader import Bed
+from snipar.read.bed import Bed, read_bim
 
 
 def main(argv=None):
@@ -32,8 +32,8 @@ def main(argv=None):
     scale = np.sqrt(args.h2) / sd if args.h2 else 0
     effects *= scale
     phenotype = genetic * scale + rng.normal(scale=np.sqrt(1 - args.h2), size=len(genetic))
-    bim = np.loadtxt(Path(args.bed).with_suffix('.bim') if args.bed.endswith('.bed')
-                     else f'{args.bed}.bim', dtype=str, ndmin=2)
+    bim = read_bim(Path(args.bed).with_suffix('.bim') if args.bed.endswith('.bed')
+                   else f'{args.bed}.bim').to_numpy(dtype=str)
     prefix = args.outdir / f'h2_{args.h2}'
     np.savetxt(f'{prefix}.fam', np.column_stack((bed.iid, phenotype)), fmt='%s')
     np.savetxt(f'{prefix}_causal.txt', np.column_stack((bim[causal], effects, np.zeros_like(effects))), fmt='%s')

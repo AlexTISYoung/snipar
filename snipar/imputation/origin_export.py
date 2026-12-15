@@ -14,11 +14,11 @@ from snipar.imputation.origin_io import _chromosome_label
 from snipar.read.family import IdIndex
 from snipar.resources import plan_batches
 from snipar.utilities import convert_str_array, encode_str_array
-from snipar.vcf import _PhasedWriter
+from snipar.read.bgen import PhasedWriter, PARENTAL_ORDER
+from snipar.vcf import PhasedVCFWriter
 
 
 _DUO_TILE = 256
-_HEADER_DATA = b'SNIPar haplotype order: paternal|maternal'
 
 
 class _OriginBatch(NamedTuple):
@@ -99,36 +99,6 @@ def _order_alleles(calls, labels, paternal, maternal):
             paternal[i], maternal[i] = 1 - second, 1 - first
 
 
-@njit(cache=True)
-def _pack_vcf(paternal, maternal, buffer):
-    for sample in range(len(paternal)):
-        j = 4 * sample
-        buffer[j + 1] = paternal[sample] + 48 if paternal[sample] >= 0 else 46
-        buffer[j + 3] = maternal[sample] + 48 if maternal[sample] >= 0 else 46
-
-
-class _VcfWriter:
-    def __init__(self, stack, path, samples, chromosome):
-        if path.suffix == '.gz':
-            self.file = stack.enter_context(gzip.open(path, 'xb', compresslevel=3))
-        else:
-            self.file = stack.enter_context(path.open('xb'))
-        self.file.write(b'##fileformat=VCFv4.2\n##source=SNIPar\n'
-                        b'##SNIPar_haplotype_order=paternal|maternal\n'
-                        b'##contig=<ID=' + chromosome + b'>\n'
-                        b'##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype ordered paternal|maternal">\n'
-                        b'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t')
-        self.file.write(b'\t'.join(samples) + b'\n')
-        self.buffer = np.empty(4 * len(samples), dtype=np.uint8)
-        self.buffer[::4], self.buffer[2::4] = 9, 124
-
-    def write(self, chromosome, pos, marker, ref, alt, paternal, maternal):
-        _pack_vcf(paternal, maternal, self.buffer)
-        self.file.write(b'\t'.join((chromosome, str(pos).encode(), marker, ref, alt, b'.', b'.', b'.', b'GT')))
-        self.file.write(self.buffer)
-        self.file.write(b'\n')
-
-
 def _write_haplotypes(writer, chromosome, samples, batches, positions, ids, alleles):
     n_samples, n_markers = len(samples), len(positions)
     bytes_per_marker = 2 * (n_samples + min(_DUO_TILE, max(len(batch.children) for batch in batches)))
@@ -195,8 +165,11 @@ def export_parental_haplotypes(path, chromosome, pedigree, origin_paths):
     with TemporaryDirectory(prefix='.snipar-haplotypes-', dir=path.parent) as directory:
         staged = Path(directory) / path.name
         with ExitStack() as stack:
-            writer = (_PhasedWriter(stack, staged, samples, header_data=_HEADER_DATA) if bgen else
-                      _VcfWriter(stack, staged, samples, chrom))
+            if bgen:
+                writer = PhasedWriter(stack, staged, samples, header_data=PARENTAL_ORDER)
+            else:
+                stream = gzip.open(staged, 'xb', compresslevel=3) if staged.suffix == '.gz' else staged.open('xb')
+                writer = PhasedVCFWriter(stack.enter_context(stream), samples, chrom, paternal_first=True)
             _write_haplotypes(writer, chrom, samples, batches, *grid)
             if bgen:
                 writer.finish()

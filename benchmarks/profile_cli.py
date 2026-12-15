@@ -119,7 +119,6 @@ def main(argv=None):
             ('simulate', directory, ['500', '.5', 'simulation/', '--nfam', '1000', '--n_am', '3', '--r_par', '.5',
                                      '--save_par_gts']),
             ('gts_matrix', example, ['--bed', 'chr_@', '--imp', 'chr_@', '--out', 'genotype_matrix']),
-            ('make_rdr_grms', directory, ['trios.bed', 'rdr', '--ped', 'trios.ped']),
         ]
         for name, cwd, argv in commands:
             results[name] = measure(name, ['-m', f'snipar.scripts.{name}', *argv], cwd,

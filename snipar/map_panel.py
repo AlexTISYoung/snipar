@@ -8,15 +8,20 @@ import numpy as np
 CHROMS = tuple(range(1, 23))
 
 
-def reference(chrom):
-    """Return the bundled sex-averaged deCODE anchors for an autosome."""
+def intervals(chrom):
+    """Load the bundled sex-averaged deCODE intervals for one autosome."""
     c = str(chrom).removeprefix("chr").lstrip("0")
     if not c.isdigit() or int(c) not in CHROMS:
         raise ValueError(
             "The bundled GRCh38 map covers chromosomes 1–22. Supply --map for this chromosome."
         )
     path = Path(__file__).parent / "util_data" / "decode_map" / f"chr_{c}.gz"
-    rows = np.loadtxt(path, skiprows=1)
+    return np.loadtxt(path, skiprows=1)
+
+
+def reference(chrom):
+    """Return the bundled sex-averaged deCODE anchors for an autosome."""
+    rows = intervals(chrom)
     return np.r_[rows[:, 0], rows[-1, 1]].astype(np.int64), np.r_[rows[:, 2], rows[-1, 2]]
 
 

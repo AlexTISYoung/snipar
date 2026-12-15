@@ -1,51 +1,9 @@
 """Shared SNIPar and legacy GRDR family and phenotype table readers."""
-import csv
-import gzip
 from collections import defaultdict
 from contextlib import contextmanager
-from itertools import chain
 from pathlib import Path
 
-PED_FIELDS = ("family_id", "child_id", "mother_id", "father_id", "block_id")
-MISSING = {"", "0", ".", "NA", "N/A", "nan", "-9"}
-PED_HELP = ("SNIPar FID IID FATHER_ID MOTHER_ID (optional header), or GRDR "
-            "family_id child_id mother_id father_id block_id")
-
-
-def _table(path):
-    """Preserve empty fields in old TSVs and string IDs including leading zeros."""
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rt", newline="") as handle:
-        lines = (s for s in handle if s.strip())
-        first = next(lines, "")
-        if not first:
-            raise ValueError(f"Empty table: {path}")
-        lines = chain([first], lines)
-        if "\t" in first and first.split("\t")[0] in ("id", "family_id"):
-            yield from csv.reader(lines, delimiter="\t")
-        elif "\t" in first and not any(" " in x.strip() for x in first.split("\t")):
-            for row in csv.reader(lines, delimiter="\t"):
-                yield [value.strip() for value in row]
-        else:
-            for line in lines:
-                yield line.split()
-
-
-def participant_ids(path):
-    """Accept a headerless IID list, or a table with id / IID."""
-    rows = _table(path)
-    first = next(rows)
-    if "IID" in first or "id" in first:
-        index = first.index("IID" if "IID" in first else "id")
-    else:
-        if len(first) != 1:
-            raise ValueError(f"{path} needs an IID header or one IID per line")
-        rows = chain([first], rows)
-        index = 0
-    for row in rows:
-        if len(row) != len(first) or not row[index]:
-            raise ValueError(f"Malformed ID list: {path}")
-        yield row[index]
+from .tables import MISSING, PED_FIELDS as PED_FIELDS, PED_HELP, participant_ids, pedigree_records, phenotype_rows
 
 
 def native_families(rows):
@@ -109,35 +67,10 @@ def native_families(rows):
 
 def pedigree_rows(path, *, typed=None, ancestry=None):
     """Adapt native pedigrees without reinterpreting explicit GRDR blocks."""
-    rows = _table(path)
-    first = next(rows)
-    if set(PED_FIELDS[:4]).issubset(first) and len(first) != len(set(first)):
-        raise ValueError("Duplicate pedigree columns")
-    if set(PED_FIELDS).issubset(first):
-        for row in rows:
-            if len(row) != len(first):
-                raise ValueError("Malformed GRDR pedigree row")
-            yield dict(zip(first, row))
+    blocked, rows = pedigree_records(path)
+    if blocked:
+        yield from rows
         return
-    if set(PED_FIELDS[:4]).issubset(first):
-        # A named GRDR table can omit the block column too.
-        fields = [first.index(k) for k in ("family_id", "child_id", "father_id", "mother_id")]
-
-        def reorder(source):
-            for row in source:
-                if len(row) != len(first):
-                    raise ValueError("Malformed GRDR pedigree row")
-                yield [row[i] for i in fields]
-
-        rows = reorder(rows)
-    elif first[:2] == ["FID", "IID"]:
-        if (len(first) < 4 or first[2].upper() in ("MOTHER_ID", "MOTHER", "MAT")
-                or first[3].upper() in ("FATHER_ID", "FATHER", "PAT")):
-            raise ValueError("Expected " + PED_HELP)
-    elif set(first) & set(PED_FIELDS):
-        raise ValueError("Expected " + PED_HELP)
-    else:
-        rows = chain([first], rows)
     for row in native_families(rows):
         if ancestry is not None:
             # Retain descent paths through untyped intermediates for IBD exclusions.
@@ -145,27 +78,6 @@ def pedigree_rows(path, *, typed=None, ancestry=None):
                                                if row[k] not in MISSING)
         if typed is None or row["child_id"] in typed:
             yield row
-
-
-def _outcomes(path):
-    rows = _table(path)
-    header = next(rows)
-    if len(set(header)) != len(header) or "" in header:
-        raise ValueError("Empty or duplicate names in phenotype header")
-    if header[:2] == ["FID", "IID"]:
-        header = header[1:]
-        rows = (row[1:] for row in rows)
-    if header[0] == "IID":
-        if "id" in header:
-            raise ValueError("Ambiguous IID and id in phenotype header")
-        header[0] = "id"
-    if "id" not in header:
-        raise ValueError("Expected IID, FID IID or id in phenotype header")
-    yield header
-    for line, row in enumerate(rows, 2):
-        if len(row) != len(header):
-            raise ValueError(f"Wrong field count on phenotype line {line}")
-        yield row
 
 
 def add_sample_options(parser):
@@ -180,7 +92,7 @@ def sample_options(args):
 def resolve_columns(args):
     """Resolve external covariate names before validating the fit or saving metadata."""
     if getattr(args, "covar", None) is not None:
-        available = [k for k in next(_outcomes(args.covar)) if k != "id"]
+        available = [k for k in next(phenotype_rows(args.covar)) if k != "id"]
         if not available or not set(args.covariates) <= set(available):
             raise ValueError("Missing requested covariates in --covar")
         if not args.covariates:
@@ -192,12 +104,12 @@ def resolve_columns(args):
 def phenotype_table(path, covariates, *, keep=None, covar=None):
     """Join by IID only. Restrict measured people after building the family design."""
     selected = set(participant_ids(keep)) if keep is not None else None
-    table = _outcomes(path)
+    table = phenotype_rows(path)
     header = next(table)
     iid = header.index("id")
     values = {}
     if covar is not None:
-        columns = _outcomes(covar)
+        columns = phenotype_rows(covar)
         names = next(columns)
         if set(covariates).intersection(header):
             raise ValueError("Covariate names occur in both phenotype and --covar files")

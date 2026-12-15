@@ -10,9 +10,6 @@ import argparse
 from bisect import bisect_right
 from contextlib import closing
 from collections import Counter, defaultdict
-import csv
-from dataclasses import dataclass
-import gzip
 import itertools
 import json
 import math
@@ -26,40 +23,17 @@ import tempfile
 import numpy as np
 
 from snipar import rdr_inputs
+from snipar.markers import AUTOSOMES, SNPBlock
 from snipar.map import GeneticMap, add_map_argument
 from .rdr_snp_build import Accumulator
+from .rdr_snp_bundle import write_roster
 from .rdr_snp_qc import TransmissionQC
 from .rdr_snp_duo import align_frequency, heterozygosity_adjustment, oriented_frequency
 
-from snipar.rdr_ibd import Intervals, MISSING, mask_and_origins, records
+from snipar.rdr_ibd import Intervals, mask_and_origins
+from snipar.tables import MISSING, records, table_rows
 
 PED_FIELDS = rdr_inputs.PED_FIELDS
-CANONICAL = frozenset("ACGT")
-
-
-@dataclass
-class SNPBlock:
-    """Direct allelic dosages, markers by samples, coded 0, 1, 2; NaN or -1 = missing.
-
-    Optional haplotypes have shape (markers, samples, 2) in dosage allele
-    coding. Optional transmission_hap has shape (markers, samples), with
-    0/1 indexing the child's directly phased copy from its sole typed parent
-    and -1 indicating an unsupported parental origin. The origin support
-    is derived from family information before the trait fit. Alternatively
-    transmitted contains second-allele counts in one_parent_children order,
-    with -1 at unsupported markers.
-    """
-
-    variant_ids: object
-    chrom: object
-    pos: object
-    dosage: object
-    haplotypes: object = None
-    transmission_hap: object = None
-    cm: object = None
-    ref: object = None
-    alt: object = None
-    transmitted: object = None
 
 
 def _ped_rows(pedigree):
@@ -205,8 +179,7 @@ class OriginCalls:
     """Native half-open parental-origin intervals, in base pairs or centimorgans."""
 
     def __init__(self, path):
-        with (gzip.open(path, "rt") if str(path).endswith(".gz") else open(path)) as f:
-            header = f.readline().rstrip("\r\n").split("\t")
+        header = next(table_rows(path))
         self.unit = "bp" if "start_bp" in header else "cm"
         lo, hi = "start_" + self.unit, "end_" + self.unit
         groups = defaultdict(list)
@@ -781,28 +754,9 @@ def build_snp_grms(
                     updates=updates,
                 )
             )
-        for path, value in [
-            ("ids", roster.ids),
-            ("families", roster.family),
-            ("blocks", roster.block),
-        ]:
-            np.save(stage / (path + ".npy"), value)
-        with (stage / "pedigree.tsv").open("w") as f:
-            w = csv.DictWriter(f, fieldnames=PED_FIELDS, delimiter="\t")
-            w.writeheader()
-            w.writerows(roster.rows)
-        with (stage / "excluded_families.tsv").open("w") as f:
-            w = csv.writer(f, delimiter="\t")
-            w.writerow(("family1", "family2"))
-            w.writerows(roster.exclusions)
         manifest = dict(
-            format="snipar-snp-grm-v1",
+            **write_roster(stage, roster),
             parental_origin=origin_info,
-            ids="ids.npy",
-            families="families.npy",
-            blocks="blocks.npy",
-            pedigree="pedigree.tsv",
-            excluded_families="excluded_families.tsv",
             bins=descriptors,
             dependency_block_conflicts=roster.dependency_block_conflicts,
             samples=len(sample_ids),
@@ -827,10 +781,6 @@ def build_snp_grms(
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         os.rename(stage, out)
     return manifest
-
-
-def _open(path):
-    return gzip.open(path, "rt") if str(path).endswith((".gz", ".bgz", ".bgzf")) else open(path)
 
 
 def _maf_breaks(breaks):
@@ -876,168 +826,6 @@ def maf_ld_groups(ids, maf, ld_score, breaks=(0.01, 0.10)):
         for k, s in zip(ids[select], ld[select]):
             output[k] = f"maf{b+1}_ld_" + ("low" if s <= med else "high")
     return output
-
-
-def _bfile(prefix, block_size, chromosomes=None):
-    from bed_reader import open_bed
-
-    prefix = str(prefix).removesuffix(".bed")
-    allowed = AUTOSOMES if chromosomes is None else set(map(str, chromosomes))
-    with open(prefix + ".fam") as f:
-        samples = [line.split()[1] for line in f]
-
-    def stream():
-        with open_bed(prefix + ".bed", count_A1=True) as bed, open(prefix + ".bim") as f:
-            if bed.iid_count != len(samples):
-                raise ValueError("BED/FAM sample counts differ")
-            rows = []
-            ix = []
-
-            def get():
-                c, ids, cm, pos, a1, a2 = zip(*rows)
-                v = bed.read(index=(slice(None), np.asarray(ix)), dtype="float32", num_threads=1)
-                return SNPBlock(
-                    ids, c, np.asarray(pos, int), v.T, cm=np.asarray(cm, float), ref=a2, alt=a1
-                )
-
-            for j, line in enumerate(f):
-                q = line.split()
-                if len(q) != 6:
-                    raise ValueError("invalid BIM line")
-                c, vid, cm, pos, a1, a2 = q
-                c = c.removeprefix("chr")
-                a1 = a1.upper()
-                a2 = a2.upper()
-                if c not in allowed or a1 not in CANONICAL or a2 not in CANONICAL or a1 == a2:
-                    continue
-                if vid in (".", ""):
-                    vid = f"{c}:{pos}:{a2}:{a1}"
-                rows.append((c, vid, cm, pos, a1, a2))
-                ix.append(j)
-                if len(rows) == block_size:
-                    yield get()
-                    rows = []
-                    ix = []
-            if rows:
-                yield get()
-
-    return samples, stream()
-
-
-AUTOSOMES = {str(c) for c in range(1, 23)}
-
-
-def _vcf_samples(path):
-    with _open(path) as f:
-        for line in f:
-            if line.startswith("#CHROM\t"):
-                ids = line.rstrip("\r\n").split("\t")[9:]
-                if not ids or len(set(ids)) != len(ids):
-                    raise ValueError("missing or duplicate VCF sample IDs")
-                return ids
-    raise ValueError("VCF lacks #CHROM header")
-
-
-def _vcf_calls(payload, fmt, n):
-    gt_ix = fmt.split(b":").index(b"GT")
-    payload = payload.rstrip(b"\r\n")
-    if fmt == b"GT" and len(payload) == 4 * n - 1:
-        v = np.frombuffer(payload, np.uint8)
-        a = v[::4].astype(np.int8) - 48
-        b = v[2::4].astype(np.int8) - 48
-        sep = v[1::4]
-        invalid = (
-            ((a < 0) & (a != -2))
-            | ((b < 0) & (b != -2))
-            | (a > 1)
-            | (b > 1)
-            | ((sep != 47) & (sep != 124))
-        )
-        if np.any(invalid) or np.any(v[3::4] != 9):
-            raise ValueError("expected biallelic diploid GT")
-        seen = (a >= 0) & (b >= 0)
-        phased = seen & (sep == ord("|"))
-        copies = np.stack((a, b), axis=1)
-        copies[~phased] = -1
-        return np.where(seen, a + b, -1), copies
-    parts = payload.split(b"\t")
-    if len(parts) != n:
-        raise ValueError("VCF genotype column count differs from header")
-    alleles = np.full((n, 2), -1, np.int8)
-    ds = np.full(n, -1, np.int8)
-    for j, g in enumerate(parts):
-        bits = g.split(b":")
-        if bits == [b"."]:
-            continue
-        if len(bits) <= gt_ix:
-            raise ValueError("VCF FORMAT subset lacks GT")
-        code = bits[gt_ix]
-        if code == b".":
-            continue
-        vals = re.split(rb"[|/]", code)
-        if len(vals) != 2 or any(z not in (b"0", b"1", b".") for z in vals):
-            raise ValueError("expected biallelic diploid GT")
-        if b"." in vals:
-            continue
-        a, b = map(int, vals)
-        ds[j] = a + b
-        if b"|" in code:
-            alleles[j] = (a, b)
-    return ds, alleles
-
-
-def _vcfs(paths, block_size, chromosomes=range(1, 23)):
-    allowed = set(map(str, chromosomes))
-    paths = list(map(Path, paths))
-    samples = _vcf_samples(paths[0])
-
-    def stream():
-        for path in paths:
-            roster = _vcf_samples(path)
-            if set(roster) != set(samples):
-                raise ValueError("VCF files have different sample sets")
-            look = {s: j for j, s in enumerate(roster)}
-            perm = None if samples == roster else np.array([look[s] for s in samples])
-            acc = []
-
-            def form():
-                v, c, p, d, h, r, a = zip(*acc)
-                return SNPBlock(v, c, p, np.stack(d), np.stack(h), ref=r, alt=a)
-
-            opener = gzip.open if str(path).endswith((".gz", ".bgz", ".bgzf")) else open
-            with opener(path, "rb") as f:
-                for line in f:
-                    if line.startswith(b"#"):
-                        continue
-                    ff = line.split(b"\t", 9)
-                    if len(ff) != 10:
-                        raise ValueError("invalid VCF record")
-                    chrom = ff[0].decode().removeprefix("chr")
-                    ref, alt = (v.decode().upper() for v in ff[3:5])
-                    if (
-                        chrom not in allowed
-                        or ff[6] not in (b".", b"PASS")
-                        or ref not in CANONICAL
-                        or alt not in CANONICAL
-                        or ref == alt
-                    ):
-                        continue
-                    d, h = _vcf_calls(ff[9], ff[8], len(samples))
-                    if perm is not None:
-                        d = d[perm]
-                        h = h[perm]
-                    pos = int(ff[1])
-                    vid = ff[2].decode()
-                    if vid == ".":
-                        vid = f"{chrom}:{pos}:{ref}:{alt}"
-                    acc.append((vid, chrom, pos, d, h, ref, alt))
-                    if len(acc) == block_size:
-                        yield form()
-                        acc = []
-                if acc:
-                    yield form()
-
-    return samples, stream()
 
 
 def _attach_phase(blocks, roster, phase_ids, phase_blocks, *, automatic=False):
@@ -1106,35 +894,16 @@ def _attach_phase(blocks, roster, phase_ids, phase_blocks, *, automatic=False):
         yield b
 
 
-def _bed_inputs(prefix, width, chromosomes):
-    paths = [prefix]
-    if "@" in prefix:
-        paths = [prefix.replace("@", str(c)) for c in chromosomes]
-        paths = [p for p in paths if Path(p.removesuffix(".bed") + ".bed").is_file()]
-        if not paths:
-            raise ValueError(f"No BED files match {prefix}")
-    samples, _ = _bfile(paths[0], width, chromosomes)
-
-    def stream():
-        for path in paths:
-            ids, blocks = _bfile(path, width, chromosomes)
-            if ids != samples:
-                raise ValueError("BED files must have the same sample order")
-            yield from blocks
-
-    return samples, stream()
-
-
 def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
-    from .rdr_bgen import phased_bgen
-    from .vcf import _vcf_files, convert_vcf
+    from .read.bgen import phased_bgen
+    from .vcf import _vcf_files, convert_vcf, vcf_blocks
 
     options = dict(chromosomes=chromosomes, duos=duos,
                    origin_map=args.genetic_map, threads=args.threads)
     if bgen:
         return phased_bgen(bgen, width, **options)
     paths = [path for pattern in vcf for _, path in _vcf_files(pattern, chromosomes)]
-    samples, raw = _vcfs(paths, width, chromosomes)
+    samples, raw = vcf_blocks(paths, width, chromosomes)
     if not duos:
         return samples, raw
 
@@ -1154,7 +923,7 @@ def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
                 else:
                     unphased = set(info.get("unphased_chromosomes", []))
                     info["unphased_chromosomes"] = sorted(unphased.union(converted.chromosomes))
-                    ids, blocks = _vcfs([path], width, chromosomes)
+                    ids, blocks = vcf_blocks([path], width, chromosomes)
                 if set(ids) != set(samples):
                     raise ValueError("VCF files have different sample sets")
                 lookup = {v: i for i, v in enumerate(ids)}
@@ -1312,8 +1081,9 @@ def main(argv=None, *, randomized=False):
                 map_source=("supplied" if args.map else "deCODE_GRCh38") if automatic else None)
 
     def inputs(roster=None):
+        from .read.bed import bed_blocks
         if args.bfile:
-            sample, source = _bed_inputs(args.bfile, args.block_size, chromosomes)
+            sample, source = bed_blocks(args.bfile, args.block_size, chromosomes)
         else:
             sample, source = _phased_inputs(args.bgen, args.vcf, args.block_size, chromosomes, (), args, info)
         if roster is None:

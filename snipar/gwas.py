@@ -1,18 +1,16 @@
-import gzip
-import math
 import time
 
-import h5py
 import numpy as np
 import pandas as pd
 from numba import njit
-from scipy.special import log_ndtr
+from snipar.sumstats import write_output, write_txt_output, outarray_effect
+from snipar.tables import participant_ids
 import snipar.read as read
 from snipar.read.family import NoEligibleFamilySamples, IMPUTED_SIBSHIP, TRIO, SIBSHIP, PATERNAL_DUO, MATERNAL_DUO, ROBUST_DESIGNS
 from snipar.read.variants import MatchedVariants, NoMatchingVariantsError
 import snipar.slmm as slmm
 from snipar.gtarray import impute_missing, impute_unrel_par_gts
-from snipar.utilities import encode_str_array, make_id_dict, outfile_name
+from snipar.utilities import make_id_dict, outfile_name
 from typing import List
 from functools import partial
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, ThreadPoolExecutor, wait
@@ -31,7 +29,7 @@ def find_common_ind_ids(obsfiles, impfiles, pheno_ids, from_chr=None, covar=None
     chromosomes = [from_chr] if from_chr is not None else [chrom for chrom in obsfiles if chrom in impfiles]
     ids = np.asarray(pheno_ids)
     if keep is not None:
-        ids = ids[np.isin(ids, np.loadtxt(keep, dtype=str, usecols=0, ndmin=1))]
+        ids = ids[np.isin(ids, list(participant_ids(keep)))]
     if covar is not None:
         ids = ids[np.isin(ids, covar.ids)]
     if not chromosomes or not ids.size:
@@ -41,90 +39,6 @@ def find_common_ind_ids(obsfiles, impfiles, pheno_ids, from_chr=None, covar=None
         ids, fam_labels = read.get_ids_with_par(obsfiles[chromosome], ped, imp_fams, ids,
                                                include_unrel=include_unrel)
     return ids, fam_labels
-
-
-def write_output(chrom, snp_ids, pos, alleles, outfile, parsum, sib, sib_diff, alpha, alpha_ses, alpha_cov, sigmas, freqs, robust=False, standard_gwas=False, trios_sibs=False, trios_only=False):
-    """
-    Write fitted SNP effects and other parameters to output HDF5 file.
-    """
-    print('Writing output to ' + outfile)
-    outcols = ['population' if standard_gwas else 'direct']
-    if not (robust or sib_diff or standard_gwas or (trios_sibs and not trios_only)):
-        if sib:
-            outcols.append('sib')
-        outcols.extend(['avg_NTC'] if parsum else ['paternal', 'maternal'])
-    with h5py.File(outfile, 'w') as output:
-        output['bim'] = encode_str_array(np.column_stack((chrom, snp_ids, pos, alleles)))
-        output['estimate_cols'] = encode_str_array(outcols)
-        for name, data in (('estimate', alpha), ('estimate_ses', alpha_ses),
-                           ('estimate_covariance', alpha_cov)):
-            output.create_dataset(name, data=data, dtype='f', shuffle=True,
-                                  compression='gzip', compression_opts=1)
-        for i, sigma in enumerate(sigmas):
-            output[f'sigma_{i}'] = sigma
-        output['freqs'] = freqs
-
-
-def outarray_effect(est, ses, freqs, vy):
-    with np.errstate(invalid='ignore', divide='ignore'):
-        N_effective = vy / (2 * freqs * (1 - freqs) * np.square(ses))
-        Z = est / ses
-        # P(chi-square(1) >= z²) equals twice the normal lower tail at -|z|.
-        P = -(math.log(2) + log_ndtr(-np.abs(Z).astype(float))) / math.log(10)
-    return np.column_stack((np.round(N_effective), np.round(est, 6), np.round(ses, 6),
-                            np.round(Z, 6), np.round(P, 6)))
-
-
-def write_txt_output(chrom, snp_ids, pos, alleles, outfile, parsum, sib, sib_diff, alpha, alpha_cov, sigmas, freqs, robust=False, standard_gwas=False, trios_sibs=False, trios_only=False):
-    effects = ['population' if standard_gwas else 'direct']
-    corr_pairs = []
-    transform = np.eye(1)
-    if not (robust or sib_diff or standard_gwas or (trios_sibs and not trios_only)):
-        if sib:
-            effects.append('sib')
-        if not parsum:
-            effects.extend(['paternal', 'maternal'])
-        effects.extend(['avg_NTC', 'population'])
-        transform = np.eye(len(effects), alpha.shape[1])
-        avg_ntc = effects.index('avg_NTC')
-        if not parsum:
-            transform[avg_ntc, -2:] = 0.5
-        transform[-1] = transform[avg_ntc]
-        transform[-1, 0] = 1
-        if sib:
-            transform[-1, 1] = 0.5
-        corr_pairs = [(0, avg_ntc), (0, avg_ntc + 1)]
-        if sib:
-            corr_pairs.append((0, 1))
-        if not parsum:
-            pat, mat = effects.index('paternal'), effects.index('maternal')
-            corr_pairs.extend([(0, pat), (0, mat), (pat, mat)])
-    header = ['chromosome', 'SNP', 'pos', 'A1', 'A2', 'freq']
-    header.extend(f'{effect}_{field}' for effect in effects for field in ('N', 'Beta', 'SE', 'Z', 'log10_P'))
-    header.extend(f'r_{effects[i]}_{effects[j]}' for i, j in corr_pairs)
-    vy = sum(sigmas)
-    print('Writing text output to ' + outfile)
-    open_output = partial(gzip.open, compresslevel=1) if outfile.endswith('.gz') else open
-    with open_output(outfile, 'wt') as output:
-        output.write(' '.join(header) + '\n')
-        for start in range(0, len(snp_ids), 8192):
-            rows = slice(start, start + 8192)
-            data = [chrom[rows], snp_ids[rows], pos[rows], alleles[rows], np.round(freqs[rows], 3)]
-            if corr_pairs:
-                betas = alpha[rows] @ transform.T
-                covariance = transform @ alpha_cov[rows] @ transform.T
-            else:
-                betas, covariance = alpha[rows], alpha_cov[rows]
-            with np.errstate(invalid='ignore', divide='ignore'):
-                se = np.sqrt(np.diagonal(covariance, axis1=1, axis2=2))
-                data.extend(outarray_effect(betas[:, i], se[:, i], freqs[rows], vy)
-                            for i in range(len(effects)))
-                data.extend(np.round(covariance[:, i, j] / (se[:, i] * se[:, j]), 6)
-                            for i, j in corr_pairs)
-            # Zip each NumPy column directly so %s still formats the original scalar dtype.
-            columns = [column for block in data for column in np.asarray(block).reshape(len(betas), -1).T]
-            row_format = ' '.join(['%s'] * len(columns)) + '\n'
-            output.writelines(map(row_format.__mod__, zip(*columns)))
 
 
 def split_batches(nsnp: int, num_workers: int, batch_size = None) -> List[np.ndarray]:

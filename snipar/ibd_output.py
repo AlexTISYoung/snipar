@@ -1,4 +1,5 @@
-"""Write marker posteriors and summarize sibling sharing across chromosomes."""
+"""Sibling segment I/O, marker posteriors and genome-wide relatedness."""
+from array import array
 
 from contextlib import contextmanager
 import gzip
@@ -6,10 +7,41 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import h5py
+import pandas as pd
 import numpy as np
 
 from snipar.ibd_semantics import TRANSMISSIONS
 from snipar.utilities import encode_str_array, outfile_name
+
+
+SEGMENT_HEADER = "ID1\tID2\tIBDType\tChr\tstart_coordinate\tstop_coordinate\tstartSNP\tstopSNP\tlength\n"
+
+
+def read_segments(segments_path, chromosome, genotype_ids):
+    """Load inclusive base-pair intervals for eligible, genotyped siblings."""
+    columns = ["ID1", "ID2", "start_coordinate", "stop_coordinate", "IBDType"]
+    types = dict.fromkeys(columns[:2] + ["Chr"], str)
+    types.update(dict.fromkeys(columns[2:], int))
+    ibd = {}
+    # The compact native plan keeps only IBD for eligible families. At
+    # ingestion, discard segments whose samples are absent entirely.
+    chromosome_labels = (str(chromosome), f"{chromosome}.0")
+    with pd.read_csv(segments_path, sep=r"\s+", dtype=types,
+                     keep_default_na=False, usecols=[*columns, "Chr"], chunksize=200_000) as parts:
+        for part in parts:
+            selected = part["Chr"].isin(chromosome_labels)
+            selected &= part["ID1"].isin(genotype_ids) & part["ID2"].isin(genotype_ids)
+            for first, second, start, stop, ibd_type in part.loc[selected, columns].itertuples(
+                    index=False, name=None):
+                key = (first, second)
+                segments = ibd.get(key)
+                if segments is None:
+                    # Pack coordinates and states while reading the
+                    # file so segment RAM does not scale with Python
+                    # object overhead for every integer.
+                    ibd[key] = segments = array('i')
+                segments.extend((start, stop, ibd_type))
+    return ibd
 
 
 def _interval_weights(positions, genetic_map):

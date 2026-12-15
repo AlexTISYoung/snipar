@@ -7,6 +7,7 @@ determines both moments. The adjusted phenotype table must stay at the site.
 """
 import argparse
 import csv
+from snipar.tables import records
 import hashlib
 import json
 from pathlib import Path
@@ -181,8 +182,7 @@ def standardize(args, stage, tmp):
         values[pos, :] = y
 
     read = argparse.Namespace(traits=names, covariates=fixed, phenotypes=args.phenotypes, no_pairs=True, **rdr_inputs.sample_options(args))
-    with (args.screen / "traits.tsv").open(newline="") as f:
-        reference = {r["trait"]: r for r in csv.DictReader(f, delimiter="\t")}
+    reference = {r["trait"]: r for r in records(args.screen / "traits.tsv", ["trait"])}
     _, _, varies, binary, cases, _, ambiguous = rdr_screen._read(read, roster.ids, on_row=receive)
     scale = location[:, [0, *[fixed.index(v) + 1 for v in args.pcs]]]
     diagnostics = []

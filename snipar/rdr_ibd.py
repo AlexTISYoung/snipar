@@ -1,7 +1,5 @@
 """Sparse haplotype IBD operations for the observational segregation design."""
 import bisect
-import csv
-import gzip
 import hashlib
 import itertools
 import math
@@ -10,6 +8,7 @@ from collections import defaultdict
 import numpy as np
 
 from snipar import rdr_inputs
+from snipar.tables import records, write_table as write_tsv
 
 
 MISSING = rdr_inputs.MISSING
@@ -17,19 +16,6 @@ CLASSES = ("sib", "duo", "trio")
 LABELS = ["within"] + [f"{a}_{b}" for a,b in itertools.combinations_with_replacement(CLASSES,2)]
 COMPONENT = {tuple(sorted((a,b))): j+1 for j,(a,b) in enumerate(itertools.combinations_with_replacement(CLASSES,2))}
 M = len(LABELS)
-
-
-def records(path, required, digest=None):
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rt", newline="") as handle:
-        def signed_lines():
-            for line in handle:
-                digest.update(line.encode("utf-8"))
-                yield line
-        reader = csv.DictReader(handle if digest is None else signed_lines(), delimiter="\t")
-        if not set(required).issubset(reader.fieldnames or ()):
-            raise ValueError(f"{path} requires columns {', '.join(required)}")
-        yield from reader
 
 
 def roster_signature(ids):
@@ -439,12 +425,3 @@ def accumulate(con,families,nodes,genome,elig,qc,calibration=False,trio_kin=None
     if within_from_segments:
         qc["within_dyads_incompatible_outbred_call"]=len(invalid)
     return sib
-
-
-def write_tsv(path, rows):
-    with path.open("w",newline="") as f:
-        writer=csv.DictWriter(f,fieldnames=rows[0],delimiter="\t")
-        writer.writeheader()
-        for r in rows:
-            writer.writerow({k:("NA" if isinstance(v,(float,np.floating)) and not np.isfinite(v) else v)
-                             for k,v in r.items()})

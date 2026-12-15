@@ -4,6 +4,8 @@
 Output files
 ============
 
+See :doc:`file_formats` for downstream readers and the files they accept.
+
 We describe the output files here. Examples are produced by working through the :ref:`tutorial <tutorial>`. 
 
 .. _family_output_files:

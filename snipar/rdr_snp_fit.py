@@ -11,11 +11,13 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
+from snipar.tables import write_table
 import numpy as np
 from scipy import sparse
 from scipy.stats import t
 
-from . import rdr, rdr_inputs, rdr_ibd
+from . import rdr, rdr_inputs
+from .rdr_snp_bundle import load_bundle, validated_exclusions
 from .rdr_power.cli import jackknife_groups
 
 RHO = 0.20
@@ -322,37 +324,6 @@ def estimate(y, x, family, bins, order, excluded, scratch, common_bins=(), ibd=N
     return h, qc
 
 
-def load_bundle(directory):
-    root = Path(directory)
-    manifest = json.loads((root / "manifest.json").read_text())
-    if manifest.get("format") != "snipar-snp-grm-v1":
-        raise ValueError("Expected snipar-snp-grm-v1 matrix bundle")
-    def load(field):
-        return np.load(root / field, mmap_mode="r", allow_pickle=False)
-    ids, family, block = (load(manifest[key]) for key in ("ids", "families", "blocks"))
-    if (ids.ndim != 1 or ids.size == 0 or family.shape != ids.shape or block.shape != ids.shape or
-            any(a.dtype.kind != "U" for a in (ids, family, block))):
-        raise ValueError("Expected nonempty aligned Unicode ID, family and block vectors")
-    if len(set(ids)) != len(ids) or any(set(a) & rdr_ibd.MISSING for a in (ids, family, block)):
-        raise ValueError("Missing ID, family or pedigree block, or duplicate participant ID")
-    blocks = {}
-    for f, b in zip(family, block):
-        if blocks.setdefault(f, b) != b:
-            raise ValueError("Nuclear family split across pedigree blocks")
-    bins = []
-    for item in manifest["bins"]:
-        name = item["name"]
-        if not isinstance(name, str) or not name.strip() or int(item["markers"]) <= 0:
-            raise ValueError("Each requested SNP bin needs a name and passing markers")
-        k, q = load(item["K"]), load(item["Q"])
-        if k.shape != (len(ids), len(ids)) or k.shape != q.shape:
-            raise ValueError(f"Kernel dimensions for {name} do not match the bundle roster")
-        bins.append((name, k, q))
-    if not bins or len({b[0] for b in bins}) != len(bins):
-        raise ValueError("Expected at least one uniquely named SNP bin")
-    return manifest, ids, family, block, bins
-
-
 def block_statistics(full, deleted):
     """Paired delete-group covariance, on final ratio estimates including VP."""
     b = len(deleted)
@@ -456,13 +427,6 @@ def working_statistics(full, qc, common, *, rare=()):
     return estimates, cov, corr
 
 
-def write_table(path, rows):
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]), delimiter="\t", lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
-
-
 def write_fitted(stage, components):
     """Write component, weighted and paired covariance tables for either backend."""
     write_table(stage/"fitted_components.tsv", components["rows"])
@@ -490,29 +454,6 @@ def write_fitted(stage, components):
         write_table(stage/("fitted_"+label+".tsv"),
                     [dict(parameter=name, **dict(zip(parameters, row)))
                      for name, row in zip(parameters, components[label])])
-
-
-def validated_exclusions(root, manifest, ids, families, blocks, pedigree=None):
-    """Verify matrix pedigree labels and read the excluded nuclear family pairs."""
-    ped = root / manifest["pedigree"]
-    cols = ["family_id", "child_id", "mother_id", "father_id", "block_id"]
-    rows = {r["child_id"]: (r["family_id"], r["block_id"]) for r in rdr_ibd.records(ped, cols)}
-    if any(rows.get(i) != (f, b) for i, f, b in zip(ids, families, blocks)):
-        raise ValueError("Matrix labels do not match the pedigree in the bundle")
-    if pedigree is not None:
-        # Parentage controls how Q was constructed; an edited pedigree requires rebuilding Q.
-        def pedigree_rows(path):
-            return sorted(tuple(r[k] for k in cols) for r in rdr_inputs.pedigree_rows(path))
-        if pedigree_rows(pedigree) != pedigree_rows(ped):
-            raise ValueError("--pedigree differs from the one used to construct the SNP matrices")
-    exclusions = [(r["family1"], r["family2"]) for r in
-                  rdr_ibd.records(root / manifest["excluded_families"], ("family1", "family2"))]
-    family_block = dict(zip(families, blocks))
-    if (int(manifest.get("dependency_block_conflicts", 0)) > 0 or
-            any(a in family_block and b in family_block and family_block[a] != family_block[b]
-                for a, b in exclusions)):
-        raise ValueError("Sharing or ancestry dependence splits families across pedigree blocks")
-    return exclusions
 
 
 def add_se_options(parser, *, randomized=False):

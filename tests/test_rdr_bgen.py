@@ -95,8 +95,9 @@ def test_require_two_confident_calls(monkeypatch):
         ],
         np.float32,
     )
-    monkeypatch.setattr(rdr_bgen, "read_diploid_probabilities", lambda *args: p)
-    ds, h = rdr_bgen._read(None, range(5), [0])
+    from snipar.read import bgen
+    monkeypatch.setattr(bgen, "read_diploid_probabilities", lambda *args: p)
+    ds, h = bgen.read_phased_calls(None, range(5), [0])
     np.testing.assert_array_equal(ds, [[1, -1, 1, -1, -1]])
     np.testing.assert_array_equal(h[0], [[0, 1], [-1, -1], [1, 0], [-1, -1], [-1, -1]])
 

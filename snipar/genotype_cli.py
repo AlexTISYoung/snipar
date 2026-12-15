@@ -32,29 +32,11 @@ def load_analysis_pedigree(args):
         families, excluded = infer_king_pedigree(king, agesex)
         ped = families.to_numpy(dtype=str)
     else:
-        import numpy as np
-
         if pedigree is None:
             raise ValueError('For observed genotypes supply --pedigree or both --king and --agesex')
         print(f'Reading pedigree from {pedigree}')
-        # The stored SNP-GRDR pedigree puts mother before father. Never
-        # read that header as a participant or reverse the parental roles.
-        from snipar.rdr_inputs import PED_FIELDS, pedigree_rows
-        from gzip import open as gzopen
-        with (gzopen if str(pedigree).endswith('.gz') else open)(pedigree, 'rt') as fh:
-            header = next((line.split() for line in fh if line.strip()), [])
-        if set(PED_FIELDS[:4]).issubset(header):
-            native = ('family_id', 'child_id', 'father_id', 'mother_id')
-            ped = np.asarray([[row[k] for k in native] for row in pedigree_rows(pedigree)], dtype=str).reshape(-1, 4)
-        else:
-            ped = np.loadtxt(pedigree, dtype=str, ndmin=2)
-        if ped.shape[1] < 4:
-            raise ValueError('Not enough columns in pedigree file')
-        if ped.shape[1] > 4:
-            print('Warning: only the first four pedigree columns will be used.')
-            ped = ped[:, :4]
-        if len(ped) and tuple(ped[0, :2]) == ('FID', 'IID'):
-            ped = ped[1:]
+        from snipar.tables import read_pedigree
+        ped = read_pedigree(pedigree)
     if not len(ped):
         raise ValueError('No individuals found in the supplied pedigree or relationship inputs')
     return ped, excluded
@@ -121,8 +103,8 @@ def quality_thresholds(args):
 
 
 def read_id_list(path):
-    with Path(path).open() as source:
-        return {identifier for line in source if (identifier := line.strip())}
+    from snipar.tables import participant_ids
+    return set(participant_ids(path))
 
 
 def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_controls=False,
@@ -135,20 +117,17 @@ def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_cont
             if pedigree is not None:
                 yield pedigree
             elif args.pedigree is not None:
-                ped = np.loadtxt(args.pedigree, dtype=str, ndmin=2)
-                if ped.shape[1] < 4:
-                    raise ValueError('Not enough columns in pedigree file')
+                from snipar.tables import read_pedigree
+                ped = read_pedigree(args.pedigree)
                 if regroup_pedigree:
                     from snipar.pedigree import get_sibpairs_from_ped
 
-                    if ped.size and tuple(ped[0, :2]) == ('FID', 'IID'):
-                        ped = ped[1:]
                     _, ped = get_sibpairs_from_ped(ped[:, :4], return_pairs=False)
                 yield ped
             return
 
         import h5py
-        from snipar.read import _read_hdf_strings
+        from snipar.read import read_imputation_pedigree
 
         prefix = str(args.imp)
         if '@' in prefix:
@@ -165,7 +144,7 @@ def family_vcf_samples(args, available_ids, *, ids=None, sib=False, compute_cont
             if file.is_file():
                 try:
                     with h5py.File(file, 'r') as source:
-                        ped = _read_hdf_strings(source['pedigree'], start=1)
+                        ped = read_imputation_pedigree(source)
                 except (OSError, KeyError, TypeError, ValueError):
                     # A candidate chromosome can disappear after site filtering.
                     # Let the command validate only the chromosomes it analyzes.
@@ -211,7 +190,8 @@ def prepare_vcf(args, destination, *, variant_ids=None, chromosomes=None, **opti
 
     ids_path = getattr(args, 'vcf_variants', None)
     if ids_path is not None:
-        requested = read_id_list(ids_path)
+        from snipar.tables import table_rows
+        requested = {row[0] for row in table_rows(ids_path)}
         variant_ids = requested if variant_ids is None else requested.intersection(variant_ids)
     result = convert_vcf(
         args.vcf, destination, variant_ids=variant_ids,

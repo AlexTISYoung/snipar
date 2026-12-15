@@ -7,7 +7,7 @@ import numpy as np
 
 from snipar.observed import allele_stats, open_observed
 from snipar.pgs import pgarray
-from snipar.read.bgen import bgen_is_phased
+from snipar.read.bgen import all_bgen_phased
 from snipar.read.family import IdIndex, observed_family_rows
 from snipar.read.variants import observed_variant_indices
 from snipar.resources import plan_batches
@@ -17,15 +17,6 @@ from snipar.utilities import open_bgen
 DIPLOID_SCORE_COLUMNS = ('proband', 'sibship', 'paternal', 'maternal')
 HAPLOTYPE_SCORE_COLUMNS = ('paternal_haplotype', 'maternal_haplotype')
 ROBUST_SCORE_COLUMNS = DIPLOID_SCORE_COLUMNS + HAPLOTYPE_SCORE_COLUMNS
-
-
-def all_bgen_phased(files):
-    """Check whether every BGEN input supplies phase for the family designs."""
-    for file in files:
-        with open_bgen(file) as reader:
-            if not bgen_is_phased(reader, 0):
-                return False
-    return True
 
 
 def add_robust_scores(left, right):

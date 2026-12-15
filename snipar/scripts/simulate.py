@@ -25,11 +25,13 @@ Results:
 import numpy as np
 import argparse, json
 from numba import get_num_threads
+from snipar.pedigree import write_king
+from snipar.tables import write_pedigree, write_phenotypes
 from snipar.ibd import write_segs_from_matrix
-from snipar.imputation.storage import add_storage_options, write_imputation_file
+from snipar.imputation.storage import add_storage_options, simulated_metadata, write_imputation_file
 from snipar.utilities import *
 from snipar.simulate import *
-from pysnptools.snpreader import SnpData,Bed
+from snipar.read.bed import write_bed_calls
 from snipar.numrange import parseNumRange, NumRangeAction
 from snipar.genotype_cli import add_vcf_options, with_genotypes
 parser = argparse.ArgumentParser()
@@ -71,10 +73,7 @@ def _write_simulated_bed(prefix, chromosome, samples, bim):
     # Complete simulated diploid calls fit in int8. Retain that dtype through
     # the BED writer and imputation, avoiding an intermediate float64 matrix.
     dosage = np.add(chromosome[..., 0], chromosome[..., 1], dtype=np.int8)
-    gts = SnpData(iid=samples, sid=bim[:, 1], pos=bim[:, [0, 2, 3]],
-                  val=dosage.reshape(-1, chromosome.shape[2]), _require_float32_64=False)
-    Bed.write(prefix + '.bed', gts, count_A1=True, _require_float32_64=False)
-    np.savetxt(prefix + '.bim', bim, fmt='%s', delimiter='\t')
+    write_bed_calls(prefix, dosage.reshape(-1, chromosome.shape[2]), samples, bim)
     return dosage
 
 
@@ -180,16 +179,13 @@ def main(args):
     print('Writing pedigree and last generation relatedness and phenotype files')
     n_last = ped[ped.shape[0]-1,0].split('_')[0]
     last_gen = [x.split('_')[0]==n_last for x in ped[:,0]]
-    np.savetxt(args.outprefix+'pedigree.txt',ped,fmt='%s')
+    write_pedigree(args.outprefix+'pedigree.txt', ped[0], ped[1:])
     if selection or n_last == "1":
         rel = selection_family_relationships(ped, parent_siblings=selection and args.n_stabilizing > 1)
     else:
         rel = find_sibs_and_cousins(ped)
-    np.savetxt(args.outprefix+'last_gen_rel.seg',rel,fmt='%s',delimiter='\t')
-    #np.savetxt(args.outprefix+'sibs.fam',ped[last_gen,:],fmt='%s')
-    phen_out = ped[last_gen,:]
-    phen_out = np.vstack((np.array(['FID','IID','phenotype']).reshape((1,3)),phen_out[:,[0,1,5]]))
-    np.savetxt(args.outprefix+'phenotype.txt',phen_out,fmt='%s')
+    write_king(args.outprefix+'last_gen_rel.seg', rel)
+    write_phenotypes(args.outprefix+'phenotype.txt', ('FID', 'IID', 'phenotype'), ped[last_gen, :][:, [0, 1, 5]])
     ## Save to HDF5 file
     print('Saving genotypes')
     # save offspring genotypes
@@ -205,14 +201,7 @@ def main(args):
         if args.impute or args.unphased_impute:
             print('Imputing parental genotypes and saving')
             freqs = np.mean(calls.reshape(-1, calls.shape[2]), axis=0) / 2.0
-            imp_ped = ped[last_gen,0:4]
-            imp_ped = np.hstack((imp_ped,np.zeros((imp_ped.shape[0],2),dtype=bool)))
-            metadata = {
-                'bim_values': encode_str_array(bim_i),
-                'bim_columns': encode_str_array(np.array(['chrom', 'rsid', 'map', 'position', 'allele1', 'allele2'])),
-                'pedigree': encode_str_array(imp_ped),
-                'families': encode_str_array(imp_ped[::2, 0]),
-            }
+            metadata = simulated_metadata(bim_i, ped[last_gen, :4])
             if args.impute:
                 _write_simulated_imputation(
                     f'{args.outprefix}phased_impute_chr_{chroms[i]}.hdf5',

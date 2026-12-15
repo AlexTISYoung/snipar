@@ -44,10 +44,11 @@ def _bed_files(pattern, chromosomes):
 
 
 def _bim_metadata(bed, requested_chrom):
-    frame = pd.read_csv(bed.with_suffix('.bim'), sep=r'\s+', header=None,
-                        usecols=[0, 1, 3], names=['CHR', 'SNP', 'BP'],
-                        dtype={'SNP': str})
-    if frame.empty or frame['SNP'].isna().any() or frame['SNP'].duplicated().any():
+    from snipar.read.bed import read_bim
+
+    frame = read_bim(bed.with_suffix('.bim'), usecols=[0, 1, 3])
+    frame.columns = ['CHR', 'SNP', 'BP']
+    if frame.empty or frame['SNP'].eq('').any() or frame['SNP'].duplicated().any():
         raise ValueError('BIM files must contain nonmissing, unique SNP IDs: ' + str(bed))
     for name in ('CHR', 'BP'):
         values = pd.to_numeric(frame[name], errors='coerce').to_numpy(dtype=float)
@@ -129,8 +130,8 @@ def compute_ldscores(bed_pattern, snp_ids, chromosomes, ld_wind=1.0, ld_out=None
             output = Path(prefix + '.l2.ldscore.gz')
             output.parent.mkdir(parents=True, exist_ok=True)
             table = bim.loc[identifiers].reset_index()[['CHR', 'SNP', 'BP']]
-            table['L2'] = values
-            table.to_csv(output, sep='\t', index=False, compression='gzip', na_rep='NA')
+            from snipar.sumstats import write_ldscores
+            write_ldscores(output, table['CHR'], table['SNP'], table['BP'], values)
             print(f'Saved computed LD scores to {output}', flush=True)
             metadata['ldscore_files'].append(str(output))
     if not metadata['bed_files']:

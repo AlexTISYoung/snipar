@@ -1,20 +1,8 @@
 """Trait-independent family LD and summary-statistic moments for direct effects."""
-from pathlib import Path
 import hashlib
 
-import h5py
 import numpy as np
-import pandas as pd
-
-
-VARIANT = ["chrom", "snp", "pos", "a1", "a2"]
-
-
-def chromosome_label(label):
-    label = str(label).removeprefix("chr")
-    if not label.isdigit() or not 1 <= int(label) <= 22:
-        raise ValueError(f"Expected human autosome 1-22, found {label!r}")
-    return str(int(label))
+from snipar.sumstats import VARIANT, chromosome_label, read_direct as read_sumstats
 
 
 def _slices(n, width):
@@ -128,51 +116,6 @@ def reference_digest(variants, scales):
     for row, scale in zip(variants[VARIANT].itertuples(index=False, name=None), scales):
         h.update(("\t".join(map(str, row)) + "\t" + float(scale).hex() + "\n").encode())
     return h.hexdigest()
-
-
-def read_sumstats(files):
-    """Read snipar DGE estimates in original phenotype/allele units."""
-    if isinstance(files, (str, Path)):
-        files = [files]
-    result = []
-    for file in files:
-        if h5py.is_hdf5(str(file)):
-            with h5py.File(file, "r") as fh:
-                cols = list(fh["estimate_cols"].asstr()[:].ravel())
-                if "direct" not in cols:
-                    raise ValueError(f"No direct effect in {file}")
-                j = cols.index("direct")
-                data = pd.DataFrame(fh["bim"].asstr()[:, :5], columns=VARIANT)
-                data["beta"] = fh["estimate"][:, j]
-                data["se"] = fh["estimate_ses"][:, j]
-        else:
-            fields = dict(
-                chromosome="chrom",
-                SNP="snp",
-                pos="pos",
-                A1="a1",
-                A2="a2",
-                direct_Beta="beta",
-                direct_SE="se",
-            )
-            data = pd.read_csv(
-                file,
-                sep=r"\s+",
-                usecols=list(fields),
-                dtype={"SNP": str, "A1": str, "A2": str},
-                keep_default_na=False,
-            ).rename(columns=fields)
-        data["chrom"] = data.chrom.map(chromosome_label)
-        data["pos"] = pd.to_numeric(data.pos, errors="raise").astype(np.int64)
-        for field in ("beta", "se"):
-            data[field] = pd.to_numeric(data[field], errors="coerce")
-        result.append(data)
-    if not result:
-        raise ValueError("No summary files")
-    data = pd.concat(result, ignore_index=True)
-    if data.duplicated(["chrom", "snp"]).any():
-        raise ValueError("Duplicate chromosome/SNP identifiers in summary files")
-    return data
 
 
 def _point(ld, b, se, m, probe_ld=None):

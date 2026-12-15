@@ -4,6 +4,10 @@
 Tutorial
 ========
 
+The two workflows below use the :doc:`same family files <file_formats>`.
+Use ``FID IID FATHER_ID MOTHER_ID`` for the pedigree and ``FID IID``
+followed by named trait columns for the phenotype file.
+
 Use the bundled chromosome 1 data to infer sibling sharing, impute missing
 parental genotypes, and run family GWAS and PGS analyses. The first workflow
 uses unphased PLINK BED. A second workflow uses the same genotypes in phased

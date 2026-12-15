@@ -7,18 +7,21 @@ import gzip
 import math
 from pathlib import Path
 import re
-import struct
 from tempfile import TemporaryDirectory
-import zlib
 
 import numpy as np
 from numba import njit
 
+from snipar.read.bed import BedWriter
+from snipar.read.bgen import PhasedWriter, _string16
 from snipar.variant_quality import DEFAULT_MIN_QUALITY as DEFAULT_VARIANT_QUALITY, QUALITY_FIELDS
 
 
 _INFO_ATTRIBUTES = re.compile(rb'(?:^|,)\s*([A-Za-z0-9_.-]+)=\s*("(?:\\.|[^"\\])*"|[^,]+)')
 _QUALITY_RANK = {field.encode(): index for index, field in enumerate(QUALITY_FIELDS)}
+
+
+_PhasedWriter = PhasedWriter
 
 
 @dataclass(frozen=True)
@@ -67,6 +70,10 @@ def _vcf_lines(source):
             yield file
 
 
+# Check the header once in C, without a Python loop over every byte of every IID.
+_HEADER_SPACE = re.compile(rb'[\x00-\x08\x0a-\x20]')
+
+
 def _sample_header(lines, source, *, detect_quality=False):
     quality_tag = None
     quality_rank = len(_QUALITY_RANK)
@@ -83,13 +90,12 @@ def _sample_header(lines, source, *, detect_quality=False):
                     quality_tag = tag.decode()
                     quality_rank = rank
             continue
-        fields = line.rstrip(b'\r\n').split(b'\t')
+        line = line.rstrip(b'\r\n')
+        fields = line.split(b'\t')
         if fields[:9] != [b'#CHROM', b'POS', b'ID', b'REF', b'ALT', b'QUAL', b'FILTER', b'INFO', b'FORMAT']:
             break
         samples = tuple(fields[9:])
-        if not samples or len(set(samples)) != len(samples) or any(
-            not sample or any(char <= 32 for char in sample) for sample in samples
-        ):
+        if not samples or b'' in samples or len(set(samples)) != len(samples) or _HEADER_SPACE.search(line):
             raise ValueError(f'VCF sample IDs must be nonempty, unique and contain no whitespace: {source}')
         return samples, quality_tag
     raise ValueError(f'VCF has no valid genotype header: {source}')
@@ -224,6 +230,8 @@ def _decode_samples(line, start, end, gt_field, ps_field, psl_field, source_indi
                 phase_sets[i] = -1
             return 0
 
+    if end > start and line[end - 1] == 9:
+        return 2
     source = 0
     while start < end:
         if source == len(sample_order):
@@ -300,83 +308,180 @@ def _track_phasing(a, b, phased, phase_sets, previous_sets):
     return has_phase, 0
 
 
-@njit(cache=True)
-def _pack_bed(a, b, genotypes):
-    genotypes[:] = 0
-    for i in range(len(a)):
-        # BED stores 00=A1/A1, 01=missing, 10=A1/A2, and 11=A2/A2.
-        count = a[i] + b[i]
-        encoded = 1 if count < 0 else count + (count > 0)
-        genotypes[i // 4] |= encoded << (2 * (i % 4))
+class _VCFReader:
+    """One record stream for direct analysis and conversion.
+
+    Arrays belong to the reader and are reused at the next record. Consumers
+    either write the record immediately or copy the calls into a bounded block.
+    """
+
+    def __init__(self, files, chromosomes, *, track_phase=False, require_gt=False):
+        self.files = files
+        self.chromosomes = chromosomes
+        self.track_phase = track_phase
+        self.require_gt = require_gt
+        self.applied_quality = {}
+        self.n_records = self.n_quality_removed = 0
+        self.samples = None
+
+    def records(self, *, sample_ids=None, select_samples=None, variant_ids=None,
+                min_maf=0, min_info_maf=0, min_quality=None, pass_only=False,
+                snp_pass_or_dot=False):
+        if not (0 <= min_maf <= .5 and 0 <= min_info_maf <= .5):
+            raise ValueError('VCF minimum allele frequencies must be in [0, 0.5]')
+        if sample_ids is not None and select_samples is not None:
+            raise ValueError('Specify VCF sample IDs or a sample selector')
+        requested_quality = _info_quality_searches(min_quality)
+        requested_chroms = self.chromosomes
+        if not requested_chroms or any(chrom not in range(1, 23) for chrom in requested_chroms):
+            raise ValueError('VCF input supports autosomes 1 through 22')
+        allowed_chroms = {str(chrom).encode(): chrom for chrom in requested_chroms}
+        requested_samples = None if sample_ids is None else {str(sample).encode() for sample in sample_ids}
+        requested_variants = None if variant_ids is None else {str(sid).encode() for sid in variant_ids}
+        samples = first_header = indexed_header = None
+        for expected_chrom, source_file in self.files:
+            with _vcf_lines(source_file) as lines:
+                header, auto_quality_tag = _sample_header(lines, source_file, detect_quality=min_quality is None)
+                if select_samples is not None:
+                    if first_header is None:
+                        first_header = header
+                        selected_ids = select_samples(tuple(sample.decode('utf-8') for sample in header))
+                        if selected_ids is not None:
+                            requested_samples = {str(sample).encode() for sample in selected_ids}
+                    elif header != first_header and set(header) != set(first_header):
+                        raise ValueError('VCF files must contain the same set of samples')
+                quality_searches = (requested_quality if auto_quality_tag is None else
+                                    _info_quality_searches({auto_quality_tag: DEFAULT_VARIANT_QUALITY}))
+                for prefix, _, minimum in quality_searches:
+                    self.applied_quality[prefix[:-1].decode()] = minimum
+                if header != indexed_header:
+                    selected = (header if requested_samples is None else
+                                tuple(sample for sample in header if sample in requested_samples))
+                    if samples is None:
+                        self.samples = samples = selected
+                        if not samples or requested_samples is not None and len(requested_samples) != len(samples):
+                            raise ValueError(f'Requested VCF samples are missing from {source_file}')
+                        a, b = (np.empty(len(samples), dtype=np.int8) for _ in range(2))
+                        phased = np.empty(len(samples), dtype=np.bool_)
+                        phase_sets = np.empty(len(samples), dtype=np.int32)
+                    elif selected != samples and set(selected) != set(samples):
+                        raise ValueError('VCF files must contain the same set of selected samples')
+                    if header == samples:
+                        source_indices = sample_order = np.arange(len(samples), dtype=np.intp)
+                    else:
+                        output_index = {sample: i for i, sample in enumerate(samples)}
+                        sample_order = np.fromiter((output_index.get(sample, -1) for sample in header),
+                                                   dtype=np.intp, count=len(header))
+                        source_indices = np.empty(len(samples), dtype=np.intp)
+                        included = np.flatnonzero(sample_order >= 0)
+                        source_indices[sample_order[included]] = included
+                    indexed_header = header
+
+                for line in lines:
+                    if not line or line[:1] in (b'\n', b'\r', b'#'):
+                        continue
+                    self.n_records += 1
+                    fields, start = _variant_fields(line)
+                    contig, position, sid, ref, alt, _, status, info, format_ = fields
+                    contig = contig.removeprefix(b'chr')
+                    chromosome = allowed_chroms.get(contig)
+                    if chromosome is None or (expected_chrom is not None and chromosome != expected_chrom):
+                        continue
+                    if snp_pass_or_dot:
+                        ref, alt = ref.upper(), alt.upper()
+                        if (status not in (b'.', b'PASS') or len(ref) != 1 or len(alt) != 1
+                                or ref not in b'ACGT' or alt not in b'ACGT'):
+                            continue
+                    if not ref.isalpha() or not alt.isalpha() or ref == alt or pass_only and status != b'PASS':
+                        continue
+                    if sid == b'.' or not sid:
+                        sid = b':'.join((contig, position, ref, alt))
+                    if requested_variants is not None and sid not in requested_variants:
+                        continue
+                    if quality_searches and not _passes_info_quality(info, quality_searches):
+                        self.n_quality_removed += 1
+                        continue
+                    if min_info_maf:
+                        maf = _info_maf(info)
+                        if maf is not None and maf < min_info_maf and not math.isclose(maf, min_info_maf):
+                            continue
+                    sample_fields = format_.split(b':')
+                    if b'GT' not in sample_fields:
+                        if self.require_gt:
+                            raise ValueError(f'VCF {source_file}:{chromosome}:{position.decode()} lacks GT')
+                        continue
+                    ps_field = sample_fields.index(b'PS') if self.track_phase and b'PS' in sample_fields else -1
+                    psl_field = sample_fields.index(b'PSL') if self.track_phase and b'PSL' in sample_fields else -1
+                    end = len(line)
+                    if line[-1:] == b'\n':
+                        end -= 1
+                    if line[end - 1:end] == b'\r':
+                        end -= 1
+                    decoded = _decode_samples(np.frombuffer(line, dtype=np.uint8), start, end,
+                                              sample_fields.index(b'GT'), ps_field, psl_field, source_indices,
+                                              sample_order, a, b, phased, phase_sets)
+                    if decoded:
+                        reasons = ('expected diploid biallelic GT fields', 'sample count differs from header',
+                                   'invalid phase-set value')
+                        raise ValueError(f'VCF {source_file}:{contig.decode()}:{position.decode()}: {reasons[decoded - 1]}')
+                    if min_maf:
+                        alt_count, called = _allele_counts(a, b)
+                        if not called or min(alt_count, called - alt_count) / called < min_maf:
+                            continue
+                    pos = int(position)
+                    if not 0 < pos <= 2**31 - 1:
+                        raise ValueError(f'VCF position out of range: {source_file}:{contig.decode()}:{pos}')
+                    yield source_file, chromosome, contig, pos, sid, ref, alt, a, b, phased, phase_sets
 
 
 @njit(cache=True)
-def _pack_phased(a, b, ploidy, probabilities):
-    probabilities[:] = 0
+def _marker_calls(a, b, phased, dosage, haplotypes):
+    # An unphased call is informative for dosage, never for copy order.
     for i in range(len(a)):
-        ploidy[i] = 130 if a[i] < 0 else 2
-        # One bit for the first-allele probability on each haplotype.
-        # BGEN implicitly stores the complementary probabilities.
-        encoded = (a[i] == 0) + 2 * (b[i] == 0)
-        probabilities[i // 4] |= encoded << (2 * (i % 4))
+        dosage[i] = a[i] + b[i] if a[i] >= 0 else -1
+        haplotypes[i, 0] = a[i] if phased[i] else -1
+        haplotypes[i, 1] = b[i] if phased[i] else -1
 
 
-class _BedWriter:
-    def __init__(self, stack, prefix, samples):
-        self.bed = stack.enter_context(prefix.with_suffix('.bed').open('xb'))
-        self.bim = stack.enter_context(prefix.with_suffix('.bim').open('xb'))
-        with prefix.with_suffix('.fam').open('xb') as fam:
-            fam.writelines(sample + b' ' + sample + b' 0 0 0 -9\n' for sample in samples)
-        self.bed.write(b'\x6c\x1b\x01')
-        self.packed = np.empty((len(samples) + 3) // 4, dtype=np.uint8)
+def vcf_blocks(paths, block_size, chromosomes=range(1, 23)):
+    """Read biallelic PASS/dot SNVs, preserving the first file's sample order.
 
-    def write(self, chrom, pos, sid, ref, alt, a, b):
-        self.bim.write(b'\t'.join((chrom, sid, b'0', str(pos).encode(), ref, alt)) + b'\n')
-        _pack_bed(a, b, self.packed)
-        self.bed.write(self.packed)
+    This direct stream uses no INFO quality threshold and does not interpret
+    phase sets as parental origin. Automatic phase inference uses convert_vcf.
+    """
+    from snipar.markers import SNPBlock
 
+    paths = [Path(path) for path in paths]
+    if not paths or block_size < 1:
+        raise ValueError("Expected VCF paths and a positive marker block size")
+    with _vcf_lines(paths[0]) as lines:
+        header, _ = _sample_header(lines, paths[0])
+    samples = [sample.decode() for sample in header]
+    reader = _VCFReader(((None, path) for path in paths), tuple(map(int, chromosomes)), require_gt=True)
 
-def _string16(value):
-    if len(value) > 65535:
-        raise ValueError('VCF identifier is too long for BGEN')
-    return struct.pack('<H', len(value)) + value
+    def stream():
+        variants = []
+        for _, _, contig, pos, sid, ref, alt, a, b, phased, _ in reader.records(
+            min_quality={}, snp_pass_or_dot=True
+        ):
+            if not variants:
+                dosage = np.empty((block_size, len(samples)), dtype=np.int8)
+                copies = np.empty((*dosage.shape, 2), dtype=np.int8)
+            i = len(variants)
+            _marker_calls(a, b, phased, dosage[i], copies[i])
+            variants.append((sid.decode(), contig.decode(), pos, ref.decode(), alt.decode()))
+            if len(variants) == block_size:
+                yield block(variants, dosage, copies)
+                variants = []
+        if variants:
+            yield block(variants, dosage, copies)
 
+    def block(variants, dosage, copies):
+        ids, chrom, pos, ref, alt = zip(*variants)
+        count = len(variants)
+        return SNPBlock(ids, chrom, np.asarray(pos), dosage[:count], copies[:count], ref=ref, alt=alt)
 
-class _PhasedWriter:
-    """Write BGEN layout 2 with zlib and lossless one-bit hard calls."""
-
-    def __init__(self, stack, prefix, samples, *, header_data=b''):
-        self.file = stack.enter_context(prefix.with_suffix('.bgen').open('xb'))
-        if samples[0] == b'sample_0':
-            # The existing BGEN readers interpret this ID as a placeholder.
-            with prefix.with_suffix('.sample').open('xb') as sample_file:
-                sample_file.write(b'ID_1 ID_2 missing\n0 0 0\n')
-                sample_file.writelines(sample + b' ' + sample + b' 0\n' for sample in samples)
-        samples_size = 8 + sum(2 + len(sample) for sample in samples)
-        header_size = 20 + len(header_data)
-        self.file.write(struct.pack('<4I4s', header_size + samples_size, header_size, 0, len(samples), b'bgen'))
-        self.file.write(header_data)
-        self.file.write(struct.pack('<3I', (1 << 31) | (2 << 2) | 1, samples_size, len(samples)))
-        self.file.writelines(_string16(sample) for sample in samples)
-        self.raw = np.empty(10 + len(samples) + (len(samples) + 3) // 4, dtype=np.uint8)
-        self.raw[:8] = np.frombuffer(struct.pack('<IHBB', len(samples), 2, 2, 2), dtype=np.uint8)
-        self.ploidy = self.raw[8:8 + len(samples)]
-        self.raw[8 + len(samples):10 + len(samples)] = 1  # phased, bits per probability
-        self.packed = self.raw[10 + len(samples):]
-        self.count = 0
-
-    def write(self, chrom, pos, sid, ref, alt, a, b):
-        _pack_phased(a, b, self.ploidy, self.packed)
-        compressed = zlib.compress(self.raw, level=1)
-        self.file.write(b''.join((_string16(sid), _string16(sid), _string16(chrom),
-                                  struct.pack('<IHI', pos, 2, len(ref)), ref,
-                                  struct.pack('<I', len(alt)), alt,
-                                  struct.pack('<II', len(compressed) + 4, len(self.raw)), compressed)))
-        self.count += 1
-
-    def finish(self):
-        self.file.seek(8)
-        self.file.write(struct.pack('<I', self.count))
+    return samples, stream()
 
 
 def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_ids=None,
@@ -405,153 +510,55 @@ def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_i
     """
     if output not in {'bed', 'auto', 'phased'}:
         raise ValueError('VCF output must be bed, auto or phased')
-    if not (0 <= min_maf <= .5 and 0 <= min_info_maf <= .5):
-        raise ValueError('VCF minimum allele frequencies must be in [0, 0.5]')
-    if sample_ids is not None and select_samples is not None:
-        raise ValueError('Specify VCF sample IDs or a sample selector')
-    requested_quality = _info_quality_searches(min_quality)
     requested_chroms = tuple(dict.fromkeys(range(1, 23) if chromosomes is None else map(int, chromosomes)))
-    if not requested_chroms or any(chrom not in range(1, 23) for chrom in requested_chroms):
-        raise ValueError('VCF input supports autosomes 1 through 22')
-    allowed_chroms = {str(chrom).encode(): chrom for chrom in requested_chroms}
-    requested_samples = None if sample_ids is None else {str(sample).encode() for sample in sample_ids}
-    requested_variants = None if variant_ids is None else {str(sid).encode() for sid in variant_ids}
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
-    samples = None
-    first_header = None
-    indexed_header = None
     bed, bgen, phase_sets_by_chrom = {}, {}, {}
     phase_possible, saw_phase = output != 'bed', False
     phase_fallback = None
-    applied_quality = {}
-    n_records = n_variants = n_quality_removed = 0
-
+    n_variants = 0
+    reader = _VCFReader(_vcf_files(source, requested_chroms), requested_chroms, track_phase=phase_possible)
+    records = reader.records(sample_ids=sample_ids, select_samples=select_samples, variant_ids=variant_ids,
+                             min_maf=min_maf, min_info_maf=min_info_maf, min_quality=min_quality,
+                             pass_only=pass_only, snp_pass_or_dot=snp_pass_or_dot)
     with TemporaryDirectory(dir=destination) as work, ExitStack() as stack:
         work = Path(work)
         phased_handles = stack.enter_context(ExitStack())
-        for expected_chrom, source_file in _vcf_files(source, requested_chroms):
-            with _vcf_lines(source_file) as lines:
-                header, auto_quality_tag = _sample_header(lines, source_file, detect_quality=min_quality is None)
-                if select_samples is not None:
-                    if first_header is None:
-                        first_header = header
-                        selected_ids = select_samples(tuple(sample.decode('utf-8') for sample in header))
-                        if selected_ids is not None:
-                            requested_samples = {str(sample).encode() for sample in selected_ids}
-                    elif header != first_header and set(header) != set(first_header):
-                        raise ValueError('VCF files must contain the same set of samples')
-                quality_searches = (requested_quality if auto_quality_tag is None else
-                                    _info_quality_searches({auto_quality_tag: DEFAULT_VARIANT_QUALITY}))
-                for prefix, _, minimum in quality_searches:
-                    applied_quality[prefix[:-1].decode()] = minimum
-                if header != indexed_header:
-                    selected = (header if requested_samples is None else
-                                tuple(sample for sample in header if sample in requested_samples))
-                    if samples is None:
-                        samples = selected
-                        if not samples or requested_samples is not None and len(requested_samples) != len(samples):
-                            raise ValueError(f'Requested VCF samples are missing from {source_file}')
-                        a, b = (np.empty(len(samples), dtype=np.int8) for _ in range(2))
-                        phased = np.empty(len(samples), dtype=np.bool_)
-                        phase_sets = np.empty(len(samples), dtype=np.int32)
-                    elif selected != samples and set(selected) != set(samples):
-                        raise ValueError('VCF files must contain the same set of selected samples')
-                    if header == samples:
-                        source_indices = sample_order = np.arange(len(samples), dtype=np.intp)
-                    else:
-                        output_index = {sample: i for i, sample in enumerate(samples)}
-                        sample_order = np.fromiter((output_index.get(sample, -1) for sample in header),
-                                                   dtype=np.intp, count=len(header))
-                        source_indices = np.empty(len(samples), dtype=np.intp)
-                        included = np.flatnonzero(sample_order >= 0)
-                        source_indices[sample_order[included]] = included
-                    indexed_header = header
-
-                for line in lines:
-                    if not line or line[:1] in (b'\n', b'\r', b'#'):
-                        continue
-                    n_records += 1
-                    fields, start = _variant_fields(line)
-                    contig, position, sid, ref, alt, _, status, info, format_ = fields
-                    contig = contig.removeprefix(b'chr')
-                    chromosome = allowed_chroms.get(contig)
-                    if chromosome is None or (expected_chrom is not None and chromosome != expected_chrom):
-                        continue
-                    if snp_pass_or_dot:
-                        ref, alt = ref.upper(), alt.upper()
-                        if (status not in (b'.', b'PASS') or len(ref) != 1 or len(alt) != 1
-                                or ref not in b'ACGT' or alt not in b'ACGT'):
-                            continue
-                    if not ref.isalpha() or not alt.isalpha() or ref == alt or pass_only and status != b'PASS':
-                        continue
-                    if sid == b'.' or not sid:
-                        sid = b':'.join((contig, position, ref, alt))
-                    if requested_variants is not None and sid not in requested_variants:
-                        continue
-                    if quality_searches and not _passes_info_quality(info, quality_searches):
-                        n_quality_removed += 1
-                        continue
-                    if min_info_maf:
-                        maf = _info_maf(info)
-                        if maf is not None and maf < min_info_maf and not math.isclose(maf, min_info_maf):
-                            continue
-                    sample_fields = format_.split(b':')
-                    if b'GT' not in sample_fields:
-                        continue
-                    ps_field = sample_fields.index(b'PS') if phase_possible and b'PS' in sample_fields else -1
-                    psl_field = sample_fields.index(b'PSL') if phase_possible and b'PSL' in sample_fields else -1
-                    end = len(line)
-                    if line[-1:] == b'\n':
-                        end -= 1
-                    if line[end - 1:end] == b'\r':
-                        end -= 1
-                    decoded = _decode_samples(np.frombuffer(line, dtype=np.uint8), start, end,
-                                              sample_fields.index(b'GT'), ps_field, psl_field, source_indices,
-                                              sample_order, a, b, phased, phase_sets)
-                    if decoded:
-                        reasons = ('expected diploid biallelic GT fields', 'sample count differs from header',
-                                   'invalid phase-set value')
-                        raise ValueError(f'VCF {source_file}:{contig.decode()}:{position.decode()}: {reasons[decoded - 1]}')
-                    if min_maf:
-                        alt_count, called = _allele_counts(a, b)
-                        if not called or min(alt_count, called - alt_count) / called < min_maf:
-                            continue
-                    pos = int(position)
-                    if not 0 < pos <= 2**31 - 1:
-                        raise ValueError(f'VCF position out of range: {source_file}:{contig.decode()}:{pos}')
-                    if phase_possible:
-                        if chromosome not in phase_sets_by_chrom:
-                            phase_sets_by_chrom[chromosome] = np.full(len(samples), -2, dtype=np.int32)
-                        has_phase, conflict = _track_phasing(a, b, phased, phase_sets,
-                                                            phase_sets_by_chrom[chromosome])
-                        saw_phase |= has_phase
-                        if conflict:
-                            reasons = ('unphased heterozygous calls',
-                                       'heterozygous calls in multiple phase sets for one sample',
-                                       'allele-specific phase sets (FORMAT/PSL)')
-                            phase_fallback = reasons[conflict - 1]
-                            if output == 'phased':
-                                raise ValueError(f'Cannot write phased BGEN for {source_file}:{chromosome}:{pos}: '
-                                                 f'{phase_fallback}')
-                            phase_possible = False
-                            phase_sets_by_chrom.clear()
-                            phased_handles.close()
-                            bgen.clear()
-                        else:
-                            if chromosome not in bgen:
-                                bgen[chromosome] = _PhasedWriter(phased_handles, work / f'chr_{chromosome}', samples)
-                            bgen[chromosome].write(contig, pos, sid, ref, alt, a, b)
-                    if output != 'phased':
-                        if chromosome not in bed:
-                            bed[chromosome] = _BedWriter(stack, work / f'chr_{chromosome}', samples)
-                        bed[chromosome].write(contig, pos, sid, ref, alt, a, b)
-                    n_variants += 1
+        stack.callback(records.close)
+        for source_file, chromosome, contig, pos, sid, ref, alt, a, b, phased, phase_sets in records:
+            samples = reader.samples
+            if phase_possible:
+                if chromosome not in phase_sets_by_chrom:
+                    phase_sets_by_chrom[chromosome] = np.full(len(samples), -2, dtype=np.int32)
+                has_phase, conflict = _track_phasing(a, b, phased, phase_sets,
+                                                    phase_sets_by_chrom[chromosome])
+                saw_phase |= has_phase
+                if conflict:
+                    reasons = ('unphased heterozygous calls',
+                               'heterozygous calls in multiple phase sets for one sample',
+                               'allele-specific phase sets (FORMAT/PSL)')
+                    phase_fallback = reasons[conflict - 1]
+                    if output == 'phased':
+                        raise ValueError(f'Cannot write phased BGEN for {source_file}:{chromosome}:{pos}: '
+                                         f'{phase_fallback}')
+                    reader.track_phase = phase_possible = False
+                    phase_sets_by_chrom.clear()
+                    phased_handles.close()
+                    bgen.clear()
+                else:
+                    if chromosome not in bgen:
+                        bgen[chromosome] = PhasedWriter(phased_handles, work / f'chr_{chromosome}', samples)
+                    bgen[chromosome].write(contig, pos, sid, ref, alt, a, b)
+            if output != 'phased':
+                if chromosome not in bed:
+                    bed[chromosome] = BedWriter(stack, work / f'chr_{chromosome}', samples)
+                bed[chromosome].write(contig, pos, sid, ref, alt, a, b)
+            n_variants += 1
 
         if not n_variants:
-            if n_quality_removed:
+            if reader.n_quality_removed:
                 raise ValueError('No biallelic diploid VCF variants remain after filtering '
-                                 f'({n_quality_removed:,} failed INFO quality thresholds)')
+                                 f'({reader.n_quality_removed:,} failed INFO quality thresholds)')
             raise ValueError('No biallelic diploid VCF variants remain after filtering')
         use_bgen = phase_possible and (output == 'phased' or saw_phase)
         for writer in bgen.values():
@@ -574,5 +581,56 @@ def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_i
             original.rename(target)
     prefix = str(destination / ('chr_@' if split_chromosomes else 'genotypes'))
     return VCFConversion(None if use_bgen else prefix, prefix if use_bgen else None,
-                         chroms, len(samples), n_variants, n_records, phase_fallback,
-                         tuple(applied_quality.items()), n_quality_removed)
+                         chroms, len(samples), n_variants, reader.n_records, phase_fallback,
+                         tuple(reader.applied_quality.items()), reader.n_quality_removed)
+
+
+@njit(cache=True)
+def _pack_vcf(paternal, maternal, buffer):
+    for sample in range(len(paternal)):
+        j = 4 * sample
+        buffer[j + 1] = paternal[sample] + 48 if paternal[sample] >= 0 else 46
+        buffer[j + 3] = maternal[sample] + 48 if maternal[sample] >= 0 else 46
+
+
+_ORDER_TAG = b'##SNIPar_haplotype_order='
+
+
+def paternal_first(path):
+    """Require a single unambiguous copy-order declaration."""
+    orders = set()
+    with _vcf_lines(Path(path)) as lines:
+        for line in lines:
+            if not line.startswith(b'##'):
+                break
+            if line.startswith(_ORDER_TAG):
+                orders.add(line[len(_ORDER_TAG):].strip())
+    return orders == {b'paternal|maternal'}
+
+
+class PhasedVCFWriter:
+    """Write a phased hard-call VCF to an open binary file or text pipe."""
+
+    def __init__(self, stream, samples, chromosome, *, paternal_first=False, text=False):
+        self.stream, self.text = stream, text
+        self.status = b'.' if paternal_first else b'PASS'
+        self._send(b'##fileformat=VCFv4.2\n##source=SNIPar\n')
+        if paternal_first:
+            self._send(_ORDER_TAG + b'paternal|maternal\n')
+        self._send(b'##contig=<ID=' + chromosome + b'>\n'
+                   b'##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+                   b'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t')
+        self._send(b'\t'.join(samples) + b'\n')
+        self.buffer = np.empty(4 * len(samples), dtype=np.uint8)
+        self.buffer[::4], self.buffer[2::4] = 9, 124
+
+    def _send(self, payload):
+        self.stream.write(bytes(payload).decode() if self.text else payload)
+
+    def write(self, chromosome, pos, marker, ref, alt, a, b):
+        if len(a) * 4 != len(self.buffer) or len(b) != len(a):
+            raise ValueError('VCF call count differs from header')
+        _pack_vcf(a, b, self.buffer)
+        self._send(b'\t'.join((chromosome, str(pos).encode(), marker, ref, alt, b'.', self.status, b'.', b'GT')))
+        self._send(self.buffer)
+        self._send(b'\n')

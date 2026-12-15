@@ -15,7 +15,7 @@ Functions
     estimate_f
     prepare_gts
 """
-from array import array
+from snipar.ibd_output import read_segments
 from contextlib import nullcontext
 from itertools import chain
 import logging
@@ -23,7 +23,9 @@ from typing import NamedTuple
 
 import pandas as pd
 import numpy as np
-from pysnptools.snpreader import Bed
+from snipar.tables import PEDIGREE_COLUMNS
+from snipar.imputation.storage import PLINK_VARIANTS, pedigree_table
+from snipar.read.bed import Bed, read_bim, read_fam
 from snipar.utilities import open_bgen, read_bgen
 from snipar.config import nan_integer
 from snipar.read.bgen import bgen_is_phased, hard_calls, read_diploid_probabilities
@@ -230,7 +232,7 @@ class PreparedPedigree(NamedTuple):
 def prepare_imputation_pedigree(pedigree, genotype_ids, *, control=False, pedigree_nan="0"):
     """Determine imputation families, genotype rows for estimation, and pedigree metadata."""
     pedigree = pedigree.copy()
-    id_columns = ["FID", "IID", "FATHER_ID", "MOTHER_ID"]
+    id_columns = list(PEDIGREE_COLUMNS)
     pedigree[id_columns] = pedigree[id_columns].astype(str)
     logging.info("Filtering pedigree file")
     pedigree = pedigree[pedigree["IID"].isin(genotype_ids)].copy()
@@ -268,7 +270,7 @@ def prepare_imputation_pedigree(pedigree, genotype_ids, *, control=False, pedigr
     ped_ids.update(sibships.loc[sibships["has_father"], "FATHER_ID"])
     ped_ids.update(sibships.loc[sibships["has_mother"], "MOTHER_ID"])
     del grouped, no_parent_pedigree
-    table = np.concatenate(([pedigree.columns.values.tolist()], pedigree.values)).astype("S")
+    table = pedigree_table(pedigree.values, pedigree.columns)
     return PreparedPedigree(sibships, ped_ids, table)
 
 
@@ -338,14 +340,17 @@ def prepare_data(pedigree, phased_address, unphased_address, ibd_address, ibd_is
     if unphased_address:
         if bim_address is None:
             bim_address = unphased_address+'.bim'
-        bim = pd.read_csv(bim_address, sep=r"\s+", header=None, names=["Chr", "id", "morgans", "coordinate", "allele1", "allele2"],
-                          dtype={"id": str, "allele1": str, "allele2": str}, keep_default_na=False)
+        bim = read_bim(bim_address)
+        bim.columns = PLINK_VARIANTS
+        for column in ("Chr", "morgans", "coordinate"):
+            try:
+                bim[column] = pd.to_numeric(bim[column])
+            except ValueError:
+                pass  # text chromosome labels and missing map fields
         if prepared_pedigree is None:
             if fam_address is None:
                 fam_address = unphased_address + ".fam"
-            fam = pd.read_csv(fam_address, sep=r"\s+", header=None, names=["FID", "IID", "PID", "MID", "SEX", "Phen"],
-                              usecols=["IID"], dtype={"IID": str}, keep_default_na=False)
-            genotype_ids = set(fam["IID"])
+            genotype_ids = set(read_fam(fam_address, usecols=[1])[1])
 
     else:
         if bim_address is None:
@@ -404,29 +409,7 @@ def prepare_data(pedigree, phased_address, unphased_address, ibd_address, ibd_is
                 raise ValueError("KING IBD columns must include ID1, ID2, IBDType, Chr, StartSNP, StopSNP")
             ibd = preprocess_king(ibd, king_segs, bim, chromosomes, sibships)
         else:
-            columns = ["ID1", "ID2", "start_coordinate", "stop_coordinate", "IBDType"]
-            types = dict.fromkeys(columns[:2] + ["Chr"], str)
-            types.update(dict.fromkeys(columns[2:], int))
-            ibd = {}
-            # The compact native plan keeps only IBD for eligible families. At
-            # ingestion, discard segments whose samples are absent entirely.
-            genotype_ids = {iid.decode() for iid in ped_ids}
-            chromosome_labels = (str(chromosomes[0]), f"{chromosomes[0]}.0")
-            with pd.read_csv(segments_path, sep=r"\s+", dtype=types,
-                             keep_default_na=False, usecols=[*columns, "Chr"], chunksize=200_000) as parts:
-                for part in parts:
-                    selected = part["Chr"].isin(chromosome_labels)
-                    selected &= part["ID1"].isin(genotype_ids) & part["ID2"].isin(genotype_ids)
-                    for first, second, start, stop, ibd_type in part.loc[selected, columns].itertuples(
-                            index=False, name=None):
-                        key = (first, second)
-                        segments = ibd.get(key)
-                        if segments is None:
-                            # Pack coordinates and states while reading the
-                            # file so segment RAM does not scale with Python
-                            # object overhead for every integer.
-                            ibd[key] = segments = array('i')
-                        segments.extend((start, stop, ibd_type))
+            ibd = read_segments(segments_path, chromosomes[0], {iid.decode() for iid in ped_ids})
     if not ibd:
         logging.warning(f"with chromosomes {chromosomes} no matching ibd segments")        
     logging.info("ibd loaded.")        

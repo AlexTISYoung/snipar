@@ -108,10 +108,26 @@ def create_pedigree(king_address, agesex_address, same_parents_in_ped=True):
     return pedigree
 
 
+def read_king(path):
+    """Read the relationship fields used for both sibling and pedigree inference."""
+    from snipar.tables import read_relationships
+
+    return read_relationships(path, ["ID1", "ID2", "InfType"])
+
+
+def write_king(path, relationships):
+    """Write the KING columns available in a simulation."""
+    from snipar.tables import write_columns
+
+    header = relationships[0]
+    if not {"ID1", "ID2", "InfType"}.issubset(header):
+        raise ValueError("Missing KING relationship columns")
+    write_columns(path, header, relationships[1:], delimiter="\t")
+
+
 def infer_king_pedigree(king_address, agesex_address, same_parents_in_ped=True):
     """Return the reconstructed pedigree and the IDs excluded as duplicates or MZ twins."""
-    kinship = pd.read_csv(king_address, delimiter="\t", usecols=["ID1", "ID2", "InfType"],
-                          dtype=str, keep_default_na=False)
+    kinship = read_king(king_address)
     logging.info("loaded kinship file")
     # Filter MZ
     mz_rows = kinship.loc[kinship['InfType'] == 'Dup/MZ', 'ID1']
@@ -236,6 +252,5 @@ def find_individuals_with_sibs(ids, ped, gts_ids, return_ids_only = False):
     return selected, ids_fams, gts_fams
 
 def get_sibpairs_from_king(kinfile):
-    kinship = pd.read_csv(kinfile, sep="\t", usecols=["ID1", "ID2", "InfType"],
-                          dtype=str, keep_default_na=False)
+    kinship = read_king(kinfile)
     return kinship.loc[kinship["InfType"] == "FS", ["ID1", "ID2"]].to_numpy(dtype=str)

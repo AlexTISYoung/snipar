@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import os
 
-from bed_reader import open_bed
+from snipar.read.bed import open_bed
 import numpy as np
 import pandas as pd
 from scipy.sparse import coo_matrix, csr_matrix
@@ -359,12 +359,38 @@ def _score_chromosome(args, f, read, plan, halves, group, c, dest, external, gen
         )
         if pa is not None:
             data.update(project_a=pa, project_b=pb)
-        dest.parent.mkdir(exist_ok=True, parents=True)
-        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
-            try:
-                np.savez(out, **data)
-                out.flush()
-                os.replace(out.name, dest)
-            finally:
-                Path(out.name).unlink(missing_ok=True)
+        write_reference(dest, data)
         print(f"{dest}: {len(scores)} variants; reference probands {counts}")
+
+
+def write_reference(dest, data):
+    """Commit one chromosome only after the compressed inputs are complete."""
+    dest.parent.mkdir(exist_ok=True, parents=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+        try:
+            np.savez(out, **data)
+            out.flush()
+            os.replace(out.name, dest)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+def read_reference(paths, *, probe_iv=False):
+    """Load the family LD reference with the same per-chromosome schema used by score."""
+    refs, seen, modes = [], set(), set()
+    for file in paths:
+        with np.load(file, allow_pickle=False) as d:
+            columns = [*VARIANT, "ld", "segvar", "scale"]
+            if probe_iv:
+                columns.extend(("ld_even", "ld_odd"))
+            ref = pd.DataFrame({k: d[k] for k in columns})
+            modes.add(str(d["reference_mode"]))
+        chrom = ref.chrom.unique()
+        if len(chrom) != 1 or chrom[0] in seen:
+            raise ValueError("Supply each chromosome cache exactly once")
+        seen.add(chrom[0])
+        refs.append(ref)
+    if len(modes) != 1:
+        raise ValueError("The supplied reference caches use different reference modes")
+    ref = pd.concat(refs, ignore_index=True)
+    return ref, modes

@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from functools import cached_property
 
 import numpy as np
-from bed_reader import open_bed
+from snipar.read.bed import open_bed
 from numba import njit, prange
 
 from snipar.config import nan_integer

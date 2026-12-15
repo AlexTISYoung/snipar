@@ -30,6 +30,7 @@ results you can expect. Start with :ref:`installation` for a new environment.
    :caption: Reference
 
    Installation and workflow <guide>
+   Shared files <file_formats>
    Input files <input files>
    Output files <output files>
    Commands <scripts>

@@ -1,6 +1,6 @@
 import numpy.ma as ma
 from numba import njit, prange
-import gzip
+from snipar.sumstats import read_ldscores, read_text_header, read_columns as read_summary_columns
 from snipar.ld import ldscores_from_bed
 from snipar.utilities import make_id_dict
 import numpy as np
@@ -170,12 +170,7 @@ class sumstats(object):
         self.ldscores = ma.array(np.zeros(self.sid.shape[0]), mask=np.ones(self.sid.shape[0]))
         for i in range(ld_files.shape[0]):
             print('Reading LD scores from '+ld_files[i])
-            try:
-                ld_snps, ld_scores = read_ldscore_file_pandas(ld_files[i])
-            except Exception as exc:  # pylint: disable=broad-except
-                print('WARNING: Fast pandas LD-score reader failed for '+ld_files[i]+': '+str(exc))
-                print('WARNING: Falling back to legacy np.loadtxt LD-score reader.')
-                ld_snps, ld_scores = read_ldscore_file_loadtxt(ld_files[i])
+            ld_snps, ld_scores = read_ldscore_file_pandas(ld_files[i])
             ld_indices = pd.Series(ld_snps).map(self.sid_dict)
             valid = ld_indices.notna().to_numpy() & np.isfinite(ld_scores)
             if np.sum(valid) > 0:
@@ -212,40 +207,13 @@ class sumstats(object):
                 raise(ValueError('No SNPs in common between LD scores and sumstats'))
 
 def read_ldscore_file_pandas(ld_file):
-    header = read_text_header(ld_file)
-    if 'SNP' in header and 'L2' in header:
-        data = pd.read_table(
-            ld_file,
-            sep=r'\s+',
-            usecols=['SNP', 'L2'],
-            dtype={'SNP': str},
-            compression='infer',
-            engine='c',
-        )
-        print('Interpreting LD-score columns in '+ld_file+': SNP <- SNP; L2 <- L2')
-    else:
-        data = pd.read_table(
-            ld_file,
-            sep=r'\s+',
-            usecols=[1, 3],
-            compression='infer',
-            engine='c',
-        )
-        data.columns = ['SNP', 'L2']
-        data['SNP'] = data['SNP'].astype(str)
-        print('Interpreting LD-score columns in '+ld_file+': SNP <- column 2; L2 <- column 4')
-    return data['SNP'].to_numpy(), pd.to_numeric(data['L2'], errors='coerce').to_numpy()
+    series = read_ldscores([(ld_file, None)], allow_positional=True)
+    return series.index.to_numpy(), series.to_numpy()
 
-def read_ldscore_file_loadtxt(ld_file):
-    data = np.loadtxt(ld_file,dtype=str,usecols=(1,3),skiprows=1)
-    if data.ndim == 1:
-        data = data.reshape((1, data.shape[0]))
-    return data[:,0], np.array(data[:,1],dtype=float)
 
-def read_text_header(path):
-    opener = gzip.open if str(path).endswith('.gz') else open
-    with opener(path, 'rt') as handle:
-        return handle.readline().strip().split()
+# Preserve the old Python entry point without a second parser.
+read_ldscore_file_loadtxt = read_ldscore_file_pandas
+
 
 def resolve_column_aliases(header, aliases, required_columns):
     exact_lookup = {name: name for name in header}
@@ -390,14 +358,7 @@ def read_sumstats_file_pandas(sumstats_file, chrom, resolved_columns, derived_co
     read_columns = [col for col in SUMSTATS_CANONICAL_COLUMNS if col in resolved_columns]
     usecols = list(dict.fromkeys([resolved_columns[col] for col in read_columns]))
     dtype = {resolved_columns[col]: str for col in SUMSTATS_STRING_COLUMNS}
-    data = pd.read_table(
-        sumstats_file,
-        sep=r'\s+',
-        usecols=usecols,
-        dtype=dtype,
-        compression='infer',
-        engine='c',
-    )
+    data = read_summary_columns(sumstats_file, usecols, dtype=dtype)
     columns = {}
     for canonical in read_columns:
         source = resolved_columns[canonical]
@@ -409,26 +370,16 @@ def read_sumstats_file_pandas(sumstats_file, chrom, resolved_columns, derived_co
     return sumstats_from_columns(chrom, columns)
 
 def read_sumstats_file_loadtxt(sumstats_file, chrom, header, resolved_columns, derived_columns):
-    read_columns = [col for col in SUMSTATS_CANONICAL_COLUMNS if col in resolved_columns]
-    col_indices = tuple([header.index(resolved_columns[col]) for col in read_columns])
-    data = np.loadtxt(sumstats_file,dtype=str,skiprows=1,usecols=col_indices)
-    if data.ndim == 1:
-        data = data.reshape((1, data.shape[0]))
-    columns = {canonical: data[:,i] for i, canonical in enumerate(read_columns)}
-    columns = complete_sumstats_columns(columns, derived_columns)
-    return sumstats_from_columns(chrom, columns)
+    return read_sumstats_file_pandas(sumstats_file, chrom, resolved_columns, derived_columns)
+
 
 def read_sumstats_file(sumstats_file, chrom):
     print('Reading sumstats from '+sumstats_file)
     header = read_text_header(sumstats_file)
     resolved_columns, derived_columns = resolve_sumstats_columns(header)
     print_column_interpretation(resolved_columns, sumstats_file, derived_columns)
-    try:
-        return read_sumstats_file_pandas(sumstats_file, chrom, resolved_columns, derived_columns)
-    except Exception as exc:  # pylint: disable=broad-except
-        print('WARNING: Fast pandas sumstats reader failed for '+sumstats_file+': '+str(exc))
-        print('WARNING: Falling back to legacy np.loadtxt sumstats reader.')
-        return read_sumstats_file_loadtxt(sumstats_file, chrom, header, resolved_columns, derived_columns)
+    return read_sumstats_file_pandas(sumstats_file, chrom, resolved_columns, derived_columns)
+
 
 def read_sumstats_files(sumstats_files, chroms):
     s = read_sumstats_file(sumstats_files[0], chroms[0])

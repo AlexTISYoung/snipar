@@ -11,7 +11,6 @@ from snipar.read.bed import read_sibs_from_bed
 from snipar.read.bgen import _first_allele_dosage
 from snipar.read.phenotype import read_phenotype
 from snipar.read.variants import observed_variant_indices
-from snipar.scripts import make_rdr_grms
 from snipar.utilities import coord2linear, encode_str_array, linear2coord, parse_filelist
 
 
@@ -119,28 +118,6 @@ def test_mendelian_errors_exclude_missing_pairs(genotypes):
     result = mendelian_errors(ped, bedfile=str(bed))
     np.testing.assert_array_equal(result.ME, [1, 1, 0])
     np.testing.assert_allclose(result.sum_het, [4 * .625 * .375, 1, .25])
-
-
-def test_rdr_grm_hdf5_and_gcta_agree_with_matrix_reference(tmp_path, monkeypatch, genotypes):
-    bed, ped, _ = genotypes
-    monkeypatch.chdir(tmp_path)
-    # Use a second trio with two different observed parents so both generations
-    # have nonconstant dosages in the same two variants.
-    ped[1, 2:] = ['0001', 'mother']
-    pedigree = tmp_path / 'pedigree.txt'
-    np.savetxt(pedigree, ped, fmt='%s', header='FID IID FATHER_ID MOTHER_ID', comments='')
-    args = [str(bed), 'out', '--ped', str(pedigree)]
-    make_rdr_grms.main([*args, '--hdf5_out'])
-    make_rdr_grms.main(args)
-    with h5py.File(tmp_path / 'out_grms.hdf5') as source:
-        assert source['N'][()] == 2
-        np.testing.assert_array_equal(source['ped'].asstr()[:], ped[:, :2])
-        expected = np.array([[1., -1.], [-1., 1.]])
-        for key, reference in [('R', expected), ('R_par', expected), ('R_o_par', np.zeros((2, 2)))]:
-            np.testing.assert_allclose(source[key][:], reference, atol=1e-7)
-            np.testing.assert_allclose(np.fromfile(f'out_{key}.grm.bin', dtype='<f4'),
-                                       reference[np.tril_indices(2)], atol=1e-7)
-            np.testing.assert_array_equal(np.fromfile(f'out_{key}.grm.N.bin', dtype='<f4'), [2, 2, 2])
 
 
 def test_tutorial_bias_uses_standard_ols_with_intercept():

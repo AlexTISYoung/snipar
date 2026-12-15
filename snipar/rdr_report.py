@@ -4,7 +4,7 @@ Only fields specified here are serialized. This is not a disclosure-control
 procedure. Keep the proposed summary local until the site reviews it.
 """
 import argparse
-import csv
+from snipar.tables import records
 import hashlib
 import json
 import math
@@ -35,13 +35,12 @@ def _count(x):
 
 
 def _rows(file, key):
-    with file.open() as f:
-        data = {}
-        for row in csv.DictReader(f, delimiter="\t"):
-            name = row[key]
-            if name in data:
-                raise ValueError(f"Duplicate {key} in results")
-            data[name] = row
+    data = {}
+    for row in records(file, [key]):
+        name = row[key]
+        if name in data:
+            raise ValueError(f"Duplicate {key} in results")
+        data[name] = row
     return data
 
 

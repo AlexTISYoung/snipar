@@ -1,6 +1,5 @@
 from snipar.gtarray import gtarray
 import numpy as np
-import pandas as pd
 from snipar.read import prepare_gts_matrix
 from snipar.read.variants import NoMatchingVariantsError
 from snipar.resources import plan_batches
@@ -154,17 +153,17 @@ def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None):
         weights = fsdecode(weights)
         # Inspect the header before pandas disambiguates duplicate names. Only
         # materialize the required fields, even for wide summary-statistic files.
-        head = np.loadtxt(weights, dtype=str, delimiter=sep, ndmin=2, max_rows=1)
-        header = head[0].tolist() if head.size else []
+        from snipar.sumstats import read_columns, read_text_header
+        header = read_text_header(weights, sep, comments="#")
     else:
         table = np.loadtxt(weights, dtype=str, delimiter=sep, ndmin=2)
         header = table[0].tolist() if table.size else []
     if any(header.count(name) != 1 for name in columns):
         raise ValueError('Weight file must contain each required column exactly once: ' + ', '.join(columns))
     if is_path:
-        frame = pd.read_csv(weights, sep=r'\s+' if sep is None else sep, usecols=columns,
-                            dtype={SNP: str, beta_col: float, A1: str, A2: str},
-                            comment='#', keep_default_na=False, float_precision='round_trip')
+        frame = read_columns(weights, columns, delimiter=sep,
+                             dtype={SNP: str, beta_col: float, A1: str, A2: str},
+                             comment='#', keep_default_na=False, float_precision='round_trip')
         ids = frame[SNP].to_numpy(dtype=str)
         effects = frame[beta_col].to_numpy()
         alleles = frame[[A1, A2]].to_numpy(dtype=str)

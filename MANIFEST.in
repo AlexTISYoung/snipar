@@ -6,6 +6,7 @@ include docs/pgs_binary.md
 include docs/scripts.rst
 include snipar/scripts/pgs.R
 include snipar/tests/test_pgs_binary.R
+include tests/conftest.py tests/run_documented_examples.py
 recursive-include tests test_*.py
 recursive-include docs *.txt *.rst *.py *.sh *.zip *.svg *.png Makefile make.bat
 recursive-include examples/rdr_meta *.md *.py *.sh *.tsv

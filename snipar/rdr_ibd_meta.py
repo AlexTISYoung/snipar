@@ -7,6 +7,7 @@ No ID matching, cross-cohort relatedness, or automatic harmonization is done.
 
 import argparse
 import csv
+from snipar.tables import records as _table
 import json
 import math
 import re
@@ -158,21 +159,6 @@ def combine(records):
         )
         result["matched"] = matched
     return result
-
-
-def _table(path, required):
-    with path.open(encoding="utf-8-sig", newline="") as f:
-        data = csv.DictReader(f, delimiter="\t")
-        if (
-            not data.fieldnames
-            or not set(required).issubset(data.fieldnames)
-            or len(set(data.fieldnames)) != len(data.fieldnames)
-        ):
-            raise ValueError(f"Expected unique headers including {', '.join(required)} in {path}")
-        for row in data:
-            if None in row or None in row.values():
-                raise ValueError(f"Unexpected columns on line {data.line_num} of {path}")
-            yield row
 
 
 def _site(path, cohort, scale):

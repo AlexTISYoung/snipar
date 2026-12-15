@@ -4,6 +4,8 @@
 Guide
 =====
 
+See :doc:`file_formats` to check which outputs can be reused as inputs in the next analysis.
+
 Introduction
 ------------
 

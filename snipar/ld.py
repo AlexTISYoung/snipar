@@ -272,12 +272,9 @@ def ldscores_from_bed(bedfile, chrom, ld_wind, ld_out=None):
         scores = _bounded_bed_ld(source, variants, genetic_map, ld_wind)
         sid = source.sid[variants]
         if ld_out is not None:
-            import gzip
+            from snipar.sumstats import write_ldscores
 
             filename = f'{ld_out}{chrom}.l2.ldscore.gz'
             print('Writing LD-scores to ' + filename)
-            with gzip.open(filename, 'wt', compresslevel=3) as output:
-                output.write('CHR SNP BP L2\n')
-                output.writelines(f'{chrom} {name} {pos} {score}\n' for name, pos, score in
-                                  zip(sid, source.reader.bp_position[variants], scores))
+            write_ldscores(filename, chrom, sid, source.reader.bp_position[variants], scores)
     return scores, sid

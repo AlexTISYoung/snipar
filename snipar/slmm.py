@@ -13,6 +13,7 @@ from scipy.sparse.linalg import splu, SuperLU, cg
 from numba import njit
 from snipar.types import FamLabels, SparseGRMRepr, Ids, IdDict
 from snipar.gtarray import gtarray
+from snipar.tables import gcta_ids, read_relationships, table_rows
 
 
 
@@ -52,8 +53,7 @@ def build_ibdrel_arr(ibdrel_path: str, id_dict: IdDict,
     Returns:
         SparseGRMRepr: sparse GRM representation.
     """
-    with open(ibdrel_path) as grm:
-        header = grm.readline().split()
+    header = next(table_rows(ibdrel_path))
     if not {'ID1', 'ID2'}.issubset(header):
         raise ValueError('GRM should have ID1 and ID2 columns.')
     if 'PropIBD' in header:
@@ -65,9 +65,8 @@ def build_ibdrel_arr(ibdrel_path: str, id_dict: IdDict,
     cohort = pd.Index(keep)
     row_for_sample = np.fromiter((id_dict[iid] for iid in keep), dtype=np.uint32, count=len(keep))
     values, rows, cols = [], [], []
-    with pd.read_csv(ibdrel_path, sep=r'\s+', usecols=['ID1', 'ID2', relcol],
-                     dtype={'ID1': str, 'ID2': str, relcol: float},
-                     keep_default_na=False, chunksize=250_000) as chunks:
+    with read_relationships(ibdrel_path, ['ID1', 'ID2', relcol],
+                            numeric=[relcol], chunksize=250_000) as chunks:
         for table in chunks:
             r = table[relcol].to_numpy()
             relevant = r > thres
@@ -94,7 +93,7 @@ def build_grm_arr(grm_path: str, id_dict: IdDict,
                   thres: float) -> SparseGRMRepr:
     """Build GRM data array and corresponding indices.
     """
-    grm_ids = np.loadtxt(f'{grm_path}.grm.id', dtype=str, usecols=1, ndmin=1)
+    grm_ids = gcta_ids(grm_path)
     # GRM indices are one-based. Preserve -1 as the marker for off-cohort IDs.
     index = np.full(grm_ids.size + 1, -1, dtype=np.int64)
     index[1:] = [id_dict.get(iid, -1) for iid in grm_ids]
@@ -123,10 +122,9 @@ def match_grm_ids(ids: Ids,
     """Match ids with GRM individual ids.
     """
     if grm_source == 'gcta':
-        grm_ids = np.loadtxt(f'{grm_path}.grm.id', dtype=str, usecols=1, ndmin=1)
+        grm_ids = gcta_ids(grm_path)
     elif grm_source == 'ibdrel':
-        pairs = pd.read_csv(grm_path, sep=r'\s+', usecols=['ID1', 'ID2'],
-                            dtype=str, keep_default_na=False)
+        pairs = read_relationships(grm_path, ['ID1', 'ID2'])
         grm_ids = np.unique(pairs.to_numpy().ravel())
     else:
         raise ValueError('Incorrect source.')
