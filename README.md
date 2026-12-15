@@ -29,6 +29,12 @@ The [release note](examples/wfadmix/docs/WFAdmix-release-note.pdf) and
 [illustrated guide](examples/wfadmix/docs/WFAdmix-guide.pdf) compare FLARE, Gnomix and RFMix on simulated families
 from public chromosome 22 haplotypes and include an All of Us v9 protocol.
 
+For projected PCs, use [ordinary robust PGS scoring](docs/pgs.rst#project-pcs-for-grdr)
+with per-axis SNP weights trained in an independent sample. Pass the resulting
+files together to `snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt`.
+See the [worked PC example](examples/wfadmix/docs/pc.md) for allele coding
+and marker coverage.
+
 ## Run a family analysis
 
 The combined `family.py` workflow is part of the development branch. Install this checkout in your Python environment before running the examples. [Installing from source](#installing-from-source)

@@ -2,14 +2,83 @@
 import argparse
 import csv
 import hashlib
+import itertools
 import json
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
 from .estimate import pedigree, read_text, score_rows
-from .pc import genotype_orientation, table
+
+
+def table(path):
+    with read_text(path) as stream:
+        yield from csv.DictReader(stream, delimiter="\t")
+
+
+def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None, include_swap=False, switch_rate=.05):
+    """Use the score caller's Mendelian anchors and HMM without loading ancestry calls."""
+    from .origin import _markers, anchors, posterior
+
+    if not .5 < cutoff <= 1:
+        raise ValueError("Choose a minimum posterior above 0.5 and at most 1")
+    rows = score_rows(families)
+    samples = pedigree(rows)
+    index = {s: i for i, s in enumerate(samples)}
+    ids = np.flatnonzero([r["parent1"] != "" for r in rows])
+    child, p1, p2 = [np.array([index.get(rows[i][field], -1) for i in ids], dtype=int)
+                     for field in ("child", "parent1", "parent2")]
+    tri = p2 >= 0
+    markers = _markers(vcf, samples)
+    counts = Counter()
+    with out.open("w", newline="") as dest:
+        writer = csv.writer(dest, delimiter="\t", lineterminator="\n")
+        writer.writerow(["chrom", "pos", "child", "parent1", "hap", "posterior"] + (["swap"] if include_swap else []))
+        for chrom, block in itertools.groupby(table(genetic_map), key=lambda row: row["chrom"]):
+            sites, cm, calls, variants = [], [], [], []
+            for row in block:
+                record = next(markers, None)
+                if record is None or record[0] != (chrom, int(row["pos"])):
+                    raise ValueError("Genetic map must align with the VCF")
+                sites.append(int(row["pos"]))
+                cm.append(float(row["cm"]))
+                calls.append(record[1])
+                variants.append(record[2])
+            if not np.isfinite(cm).all() or np.any(np.diff(cm) < 0):
+                raise ValueError("Genetic map must be finite and nondecreasing")
+            g = np.stack(calls)
+            a, invalid = anchors(g[:, child], g[:, p1])
+            if tri.any():
+                a[:, tri], invalid[:, tri] = anchors(g[:, child[tri]], g[:, p1[tri]], g[:, p2[tri]])
+            if invalid.any():
+                raise ValueError("Mendelian inconsistency after QC")
+            prob = posterior(a, np.array(cm), switch_rate)
+            if joint:
+                from .joint import joint_origin
+                prob, qc = joint_origin(joint, chrom, np.array(sites), rows, ids, prob, a, g,
+                                        index, cutoff, variants)
+                counts.update(qc)
+            if include_swap:
+                conflict = (a*(prob-.5) < 0)
+                counts["anchor_conflicts_masked"] += int(conflict.sum())
+                counts["anchors"] += int((a != 0).sum())
+                prob = np.where(conflict, .5, prob)
+                counts["swapped"] += int((prob < .5).sum())
+                counts["child_sites"] += int(prob.size)
+                counts["markers"] += int(len(sites))
+            conf = np.maximum(prob, 1-prob)
+            hap = np.where(conf >= cutoff, np.where(prob > .5, 1, 2), 0)
+            counts["unresolved"] += int((hap == 0).sum())
+            for k, pos in enumerate(sites):
+                writer.writerows((chrom, pos, rows[i]["child"], rows[i]["parent1"], hap[k,j],
+                                  format(conf[k,j], ".17g" if include_swap else ".8g")) +
+                                 ((int(prob[k,j] < .5),) if include_swap else ())
+                                 for j, i in enumerate(ids))
+        if next(markers, None) is not None:
+            raise ValueError("Genetic map did not cover VCF")
+    return dict(counts)
 
 
 def digest(path):

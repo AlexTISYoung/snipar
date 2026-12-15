@@ -10,7 +10,8 @@ from experiments.workbench_demo import generate
 from snipar.scripts.pgs import cli
 from snipar.wfadmix.estimate import score_rows
 from snipar.wfadmix.native import add_relationships, relationship_rows
-from snipar.wfadmix.pc_audit import transmission_variation
+from experiments.pc_audit import transmission_variation
+from experiments.pc_reference import parent_model, project
 
 
 def run(*args):
@@ -77,18 +78,16 @@ def test_same_phase_score_fit_and_pgs_export(tmp_path):
                 np.testing.assert_allclose(info[key], b["models"][name][key], atol=1e-10)
 
 
-def test_pc_uses_same_pedigree_and_native_traits(tmp_path):
+def test_reference_pc_and_ancestry_transmissions_use_same_pedigree(tmp_path):
     _, king = inputs(tmp_path)
     loading = Path(__file__).parents[1]/"examples/wfadmix/examples/pc/loadings.tsv"
     d = tmp_path/"result"
     args = [*king, "--map", tmp_path/"map.tsv", "--vcf", tmp_path/"raw.vcf"]
     run("score", *args, "--calls", tmp_path/"truth.tsv", "--sources", "A", "B", "--out", d)
-    run("pc", *args, "--loadings", loading, "--phenofile", tmp_path/"phen", "--phen", "trait",
-        "--ancestry", d/"scores.tsv", "--source", "A", "--scale_phen", "--out", d/"pc")
-    result = json.loads((d/"pc/pc.json").read_text())
-    assert result["child_fit"]["phenotype"]["matched_phenotypes"] == 88
-    assert result["child_fit"]["models"]["pooled"]["status"] == "ok"
-    assert set(result["transmission_variation"]["designs"]) == {"trios", "duos", "siblings"}
+    rows, _ = project(tmp_path/"raw.vcf", read(tmp_path/"raw.vcf", *king), d/"orientation.tsv",
+                      loading, "PC1", d/"pc")
+    result = transmission_variation(rows, "PC1", d/"scores.tsv", "A")
+    assert set(result["designs"]) == {"trios", "duos", "siblings"}
 
 
 def test_keep_excludes_other_samples_without_losing_parents(tmp_path):
@@ -156,11 +155,17 @@ def test_source_invariant_families_can_contribute_pc_variance():
 def test_parent_outcome_only_uses_full_score_and_transmission(tmp_path):
     ped, _ = inputs(tmp_path)
     loading = Path(__file__).parents[1]/"examples/wfadmix/examples/pc/loadings.tsv"
-    run("pc", *ped, "--map", tmp_path/"map.tsv", "--vcf", tmp_path/"raw.vcf", "--loadings", loading,
-        "--parent-phenofile", tmp_path/"phen", "--parent-phen", "trait", "--scale_phen", "--out", tmp_path/"pc")
-    answer = json.loads((tmp_path/"pc/pc.json").read_text())
-    assert answer["parent_fit"]["scale_phen"] and answer["parent_fit"]["parents"] == 48
-    assert answer["child_fit"]["models"]["pooled"]["status"] == "no eligible observations"
+    from snipar.read.phenotype import read_phenotype
+    from snipar.wfadmix.estimate import fit_file
+    from snipar.wfadmix.phase import genotype_orientation
+
+    families = read(tmp_path/"raw.vcf", *ped)
+    genotype_orientation(tmp_path/"raw.vcf", families, tmp_path/"map.tsv", tmp_path/"origins", .9)
+    rows, _ = project(tmp_path/"raw.vcf", families, tmp_path/"origins", loading, "PC1", tmp_path/"pc")
+    y = read_phenotype(str(tmp_path/"phen"), column="trait")
+    model = parent_model(rows, dict(zip(y.ids, y.gts[:, 0])), "PC1", scale_phen=True)
+    assert model["scale_phen"] and model["parents"] == 48
+    assert fit_file(rows, ["PC1"])["models"]["pooled"]["status"] == "no eligible observations"
 
 
 def test_grm_via_fit_cli_uses_standardized_trait(tmp_path):

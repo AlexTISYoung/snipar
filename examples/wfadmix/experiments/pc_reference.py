@@ -1,21 +1,19 @@
-"""Score full and transmitted PCs on a shared allele frame."""
-import argparse
+"""Independent reference calculation for checking the synthetic PGS example.
+
+The test uses the generating parental origins on a shared marker grid. Cohort
+analyses use pgs.py --robust with external SNP weights.
+"""
 import csv
 import hashlib
 import itertools
-import json
 import math
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from .estimate import fit_file, pedigree, read_text, score_rows, solve
-
-
-def table(path):
-    with read_text(path) as stream:
-        yield from csv.DictReader(stream, delimiter="\t")
+from snipar.wfadmix.estimate import pedigree, read_text, score_rows, solve
+from snipar.wfadmix.phase import table
 
 
 def write_table(path, names, rows, delimiter="\t"):
@@ -80,69 +78,6 @@ def _snipar_rows(families):
             continue
         rows.append([r["family"], r["child"], roles.get("father", "0"), roles.get("mother", "0")])
     return rows
-
-
-def genotype_orientation(vcf, families, genetic_map, out, cutoff, joint=None, include_swap=False, switch_rate=.05):
-    """Use the score caller's Mendelian anchors and HMM without loading ancestry calls."""
-    from .origin import _markers, anchors, posterior
-
-    if not .5 < cutoff <= 1:
-        raise ValueError("Choose a minimum posterior above 0.5 and at most 1")
-    rows = score_rows(families)
-    samples = pedigree(rows)
-    index = {s: i for i, s in enumerate(samples)}
-    ids = np.flatnonzero([r["parent1"] != "" for r in rows])
-    child, p1, p2 = [np.array([index.get(rows[i][field], -1) for i in ids], dtype=int)
-                     for field in ("child", "parent1", "parent2")]
-    tri = p2 >= 0
-    markers = _markers(vcf, samples)
-    counts = Counter()
-    with out.open("w", newline="") as dest:
-        writer = csv.writer(dest, delimiter="\t", lineterminator="\n")
-        writer.writerow(["chrom", "pos", "child", "parent1", "hap", "posterior"] + (["swap"] if include_swap else []))
-        for chrom, block in itertools.groupby(table(genetic_map), key=lambda row: row["chrom"]):
-            sites, cm, calls, variants = [], [], [], []
-            for row in block:
-                record = next(markers, None)
-                if record is None or record[0] != (chrom, int(row["pos"])):
-                    raise ValueError("Genetic map must align with the VCF")
-                sites.append(int(row["pos"]))
-                cm.append(float(row["cm"]))
-                calls.append(record[1])
-                variants.append(record[2])
-            if not np.isfinite(cm).all() or np.any(np.diff(cm) < 0):
-                raise ValueError("Genetic map must be finite and nondecreasing")
-            g = np.stack(calls)
-            a, invalid = anchors(g[:, child], g[:, p1])
-            if tri.any():
-                a[:, tri], invalid[:, tri] = anchors(g[:, child[tri]], g[:, p1[tri]], g[:, p2[tri]])
-            if invalid.any():
-                raise ValueError("Mendelian inconsistency after QC")
-            prob = posterior(a, np.array(cm), switch_rate)
-            if joint:
-                from .joint import joint_origin
-                prob, qc = joint_origin(joint, chrom, np.array(sites), rows, ids, prob, a, g,
-                                        index, cutoff, variants)
-                counts.update(qc)
-            if include_swap:
-                conflict = (a*(prob-.5) < 0)
-                counts["anchor_conflicts_masked"] += int(conflict.sum())
-                counts["anchors"] += int((a != 0).sum())
-                prob = np.where(conflict, .5, prob)
-                counts["swapped"] += int((prob < .5).sum())
-                counts["child_sites"] += int(prob.size)
-                counts["markers"] += int(len(sites))
-            conf = np.maximum(prob, 1-prob)
-            hap = np.where(conf >= cutoff, np.where(prob > .5, 1, 2), 0)
-            counts["unresolved"] += int((hap == 0).sum())
-            for k, pos in enumerate(sites):
-                writer.writerows((chrom, pos, rows[i]["child"], rows[i]["parent1"], hap[k,j],
-                                  format(conf[k,j], ".17g" if include_swap else ".8g")) +
-                                 ((int(prob[k,j] < .5),) if include_swap else ())
-                                 for j, i in enumerate(ids))
-        if next(markers, None) is not None:
-            raise ValueError("Genetic map did not cover VCF")
-    return dict(counts)
 
 
 def project(vcf, families, orientation, loadings, pc, out, min_coverage=0.98):
@@ -356,66 +291,3 @@ def ancestry_correlations(rows, pc, ancestry, source):
                     store.append(value)
     return {key: {k: v for k, v in _compare(x, y).items() if k in ("n", "r")}
             for key, (x, y) in comparisons.items()}
-
-
-def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pgs.py --transmission pc", description=__doc__)
-    from .native import (add_outcomes, add_relationships, analysis_inputs, describe_outcome,
-                         relationship_rows)
-    add_relationships(ap, legacy=True)
-    add_outcomes(ap)
-    for flag in ("vcf", "loadings", "out"):
-        ap.add_argument("--" + flag, required=True, type=Path)
-    origin = ap.add_mutually_exclusive_group(required=True)
-    origin.add_argument("--orientation", type=Path, help="precomputed WFAdmix orientation TSV")
-    origin.add_argument("--map", type=Path, help="chrom/pos/cm TSV for genotype-only orientation")
-    ap.add_argument("--min-posterior", type=float, default=.9)
-    ap.add_argument("--joint", help="SNIPar family posterior pattern, used with --map")
-    ap.add_argument("--pc", default="PC1")
-    ap.add_argument("--min-coverage", type=float, default=.98)
-    parents = ap.add_mutually_exclusive_group()
-    parents.add_argument("--parent-phenotypes", type=Path, help="Legacy parent y TSV")
-    parents.add_argument("--parent-phenofile", help="Optional parent outcome file in SNIPar format")
-    ap.add_argument("--parent-phen", help="Named parental phenotype in --parent-phenofile")
-    ap.add_argument("--released", type=Path, help="optional external projections TSV with id and PC columns")
-    ap.add_argument("--ancestry", type=Path)
-    ap.add_argument("--source", default="A")
-    args = ap.parse_args(argv)
-    if args.parent_phen and not args.parent_phenofile:
-        ap.error("--parent-phen requires --parent-phenofile")
-    if args.joint and not args.map:
-        ap.error("Use --map with --joint")
-    out, pc = args.out, args.pc
-    args.families = relationship_rows(args, args.vcf)
-    counts = None
-    if args.map:
-        out.mkdir(parents=True, exist_ok=True)
-        args.orientation = out / "orientation.tsv"
-        counts = genotype_orientation(args.vcf, args.families, args.map, args.orientation,
-                                      args.min_posterior, args.joint)
-    rows, audit = project(args.vcf, args.families, args.orientation, args.loadings, pc, out, args.min_coverage)
-    if counts is not None:
-        audit["orientation"] = counts
-    if not args.phenofile and not any(r["y"] not in ("", "NA", ".") for r in rows):
-        if args.phen or args.phen_index is not None or args.covar:
-            ap.error("Supply --phenofile for a child analysis")
-        scores, covariates, meta = rows, [], {}
-    else:
-        scores, covariates, meta = analysis_inputs(args, out / "scores.tsv")
-    result = dict(audit=audit, calibration=calibration(rows, pc, args.released),
-                  child_fit=describe_outcome(fit_file(scores, [pc], covariates=covariates), meta))
-    if args.parent_phenofile:
-        from snipar.read.phenotype import read_phenotype
-        y = read_phenotype(args.parent_phenofile, column=args.parent_phen, na_values=args.missing_char)
-        args.parent_phenotypes = dict(zip(y.ids, np.asarray(y.gts[:, 0], float)))
-    if args.parent_phenotypes is not None:
-        result["parent_fit"] = parent_model(rows, args.parent_phenotypes, pc, scale_phen=args.scale_phen)
-    if args.ancestry:
-        result["correlation_with_" + args.source] = ancestry_correlations(rows, pc, args.ancestry, args.source)
-        from .pc_audit import transmission_variation
-        result["transmission_variation"] = transmission_variation(rows, pc, args.ancestry, args.source)
-    (out / "pc.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
-
-
-if __name__ == "__main__":
-    main()

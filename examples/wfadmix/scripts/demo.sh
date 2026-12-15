@@ -21,9 +21,8 @@ done
 "$py" "$base/run.py" validate --example "$out/example" --calls "$calls" --out "$out/phase.json"
 for pc in PC1 PC3
 do
-  "${transmission[@]}" pc "${rel[@]}" "${trait[@]}" --vcf "$p/phased.vcf" \
-    --loadings "$base/examples/pc/loadings.tsv" --pc "$pc" --orientation "$out/truth/orientation.tsv" \
-    --ancestry "$out/truth/scores.tsv" --source A --parent-phenotypes "$base/examples/pc/parent_phenotypes.tsv" \
-    --out "$out/$pc"
+  "${pgs[@]}" "$out/$pc" --robust "${rel[@]}" --vcf "$p/phased.vcf" \
+    --vcf-pass-only --no-quality-filter --map "$base/examples/pc/map_@.txt" \
+    --weights "$base/examples/pc/$pc.weights.txt"
 done
-printf 'Estimates and diagnostics in %s/{truth,flare,PC1,PC3}\n' "$out"
+printf 'Ancestry results in %s/{truth,flare} and scores in %s/{PC1,PC3}.pgs.txt\n' "$out" "$out"

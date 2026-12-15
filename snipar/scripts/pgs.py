@@ -23,6 +23,9 @@ Results:
         When computing scores, the table records each individual's PGS and their parents' scores.
         It also includes sibling scores with ``--fit_sib`` and grandparental scores with ``--grandpar``.
         Robust scores include the sibship mean and, with phase, transmitted paternal and maternal haplotype scores.
+        For GRDR the shared columns use the same markers across a family. Include A1_FREQ
+        in the weights for reference centering and loading-based coverage. Supply one file
+        per projected PC to snipar-rdr joint12 --pc-scores.
 
     ``OUT.effects.txt``
         With a phenotype file, the columns ``statistic``, ``est``, and ``SE`` report the requested
@@ -59,8 +62,8 @@ from snipar.genotype_cli import (add_analysis_pedigree_options, add_vcf_options,
                                  genotype_inputs, load_analysis_pedigree, read_id_list)
 ######### Command line arguments #########
 parser = argparse.ArgumentParser(
-    epilog="Use pgs.py --transmission --help to score inherited ancestry or PCs, "
-           "fit within-family effects, or prepare score tables for GRDR.")
+    epilog="Use pgs.py --transmission --help to score local ancestry, "
+           "or use --robust with PC allele weights for snipar-rdr joint12 --pc-scores.")
 parser.add_argument('out',type=str,help='Prefix for computed PGS file and/or regression results files')
 parser.add_argument('--bgen',
                     type=str, help='Prefix of phased or unphased .bgen genotypes. Use @ to substitute chromosome numbers.')
@@ -124,10 +127,10 @@ add_vcf_options(parser, bgen_quality=True)
 __doc__ = __doc__.replace("@parser@", get_parser_doc(parser))
 
 
-def _read_score_weights(args):
+def _read_score_weights(args, *, robust=False):
     print('Computing PGS from weights file')
     weights = pgs.read_weights(args.weights, SNP=args.SNP, beta_col=args.beta_col,
-                               A1=args.A1, A2=args.A2, sep=args.sep)
+                               A1=args.A1, A2=args.A2, sep=args.sep, read_frequency=robust)
     weights.remove_zeros()
     return weights
 
@@ -158,7 +161,7 @@ def main(args):
     if getattr(args, 'vcf', None) is not None:
         if args.weights is None:
             raise ValueError('--vcf requires --weights when computing a PGS')
-        weights = _read_score_weights(args)
+        weights = _read_score_weights(args, robust=robust)
 
     expand_ids = pgs.grandparent_score_ids if ids is not None and args.grandpar else None
 
@@ -182,7 +185,7 @@ def _compute_robust(args, weights, pedigree, ids, threads):
         raise ValueError('PGS batch size must be positive')
     kind = 'bed' if args.bed is not None else 'bgen'
     genotypes = getattr(args, kind).removesuffix('.' + kind)
-    weights = _read_score_weights(args) if weights is None else weights
+    weights = _read_score_weights(args, robust=True) if weights is None else weights
     if args.imp is None:
         files, chromosomes = parse_obsfiles(genotypes, kind, chromosomes=args.chr_range)
         imputed = [None] * len(files)
@@ -195,13 +198,14 @@ def _compute_robust(args, weights, pedigree, ids, threads):
     phased = args.imp is not None or parent_origin is not None or (kind == 'bgen' and all_bgen_phased(files))
     genetic_map = GeneticMap(getattr(args, 'map', None))
     total = None
+    seen = np.zeros(len(weights.weights), dtype=bool)
     for path, imputed_path, chromosome in zip(files, imputed, chromosomes):
         current_pedigree = pedigree if pedigree is not None else read.build_ped_from_par_gts(imputed_path)[0]
         scores = compute_robust_scores(
             weights, current_pedigree, **{kind + 'file': path}, ids=ids,
             parent_origin=parent_origin,
             parent_origin_map=genetic_map,
-            chromosome=chromosome, batch_size=args.batch_size, num_threads=threads, phased=phased,
+            chromosome=chromosome, batch_size=args.batch_size, num_threads=threads, phased=phased, seen=seen,
         )
         if scores is not None:
             total = scores if total is None else add_robust_scores(total, scores)
@@ -227,7 +231,9 @@ def _main(args, weights, ped, *, ids=None, robust=False):
         raise ValueError('Use --compute_controls with imputed genotypes and analyse the resulting PGS files separately')
     if robust and args.weights is not None:
         pg, phased = _compute_robust(args, weights, ped, ids, num_threads)
-        pg.write(args.out + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA')
+        # GRDR fields always retain the supplied weight scale.
+        pg.write(args.out + '.pgs.txt', scale=args.scale_pgs, return_array=False, missing='NA',
+                 extra_fields=pg.shared.fields(pg.par_status, phased))
     elif args.weights is not None:
         if args.bed is None and args.bgen is None:
             raise ValueError('Weights provided but no observed genotypes provided')

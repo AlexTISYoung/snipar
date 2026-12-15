@@ -1,6 +1,6 @@
 # From SNIPar relationships to within-family ancestry effects
 
-Use `pgs.py --transmission` with a SNIPar pedigree or KING output. The score and PC commands identify full sibships and typed parents from the same inputs as ordinary PGS analysis.
+Use `pgs.py --transmission score` for local ancestry calls and `pgs.py --robust` for [PC weights](pc.md). Both accept a SNIPar pedigree or KING output with age and sex.
 
 ## Run both pedigree paths
 
@@ -65,17 +65,19 @@ bash scripts/workbench_pipeline.sh run INPUT NEW_OUT \
 
 The pipeline writes an internal `families.tsv` to freeze membership, typed parent order, role labels and batch identity. This file is also supported for previously screened cohorts with a known parent of unknown role. Its explicit roles allow an observed-parent transmission without assigning an unsupported sex. The separate All of Us v9 driver screens connected components, conflicts with release kinship and availability for the original trait. Replacing the phenotype at fit time does not undo that ascertainment. To change eligibility, use a new trait-specific roster or a phenotype-independent native run.
 
-## Audit the PC and ancestry scores on the same families
+## Use the same pedigree for PCs
 
-```bash
-pgs.py --transmission pc "${rel[@]}" --vcf study.vcf.gz --map map.tsv \
-  --loadings loadings.tsv --pc PC1 --phenofile traits.txt --phen trait --scale_phen \
-  --parent-phenofile parents.txt --parent-phen trait \
-  --ancestry analysis/scores.tsv --source AFR --out projected
+Run from `examples/wfadmix` after creating `toy` above. The PGS map has `pposition` and `gposition` columns. Keep the local ancestry map with `chrom pos cm` columns for the ancestry workflow.
+
+```sh
+for pc in PC1 PC3
+do
+    pgs.py "toy/$pc" --robust --pedigree toy/pedigree.txt \
+        --vcf toy/prepared/phased.vcf --vcf-pass-only --no-quality-filter \
+        --map 'examples/pc/map_@.txt' --weights "examples/pc/$pc.weights.txt"
+done
 ```
 
-Run the [optional PGS comparison](pc.md#check-agreement-with-ordinary-pgs-scoring) using `python run.py compare-pgs` in `examples/wfadmix`. The native map uses pposition and gposition. On the two-chromosome demo with resolved roles, the reference-centered PC1 checks cover 88 children, 60 parent rows and 60 transmitted rows, with maximum absolute errors below 1e-15 on the complete mask. Reproduce from the toy directory by using toy/king.kin0, toy/agesex.txt, toy/prepared/phased.vcf, toy/prepared/map.tsv, king/scores.tsv and the packaged examples/pc loadings and maps. The optional comparison uses a synthetic center shift. Unequal masks or phase errors can break concordance.
+This produces `toy/PC1.pgs.txt` and `toy/PC3.pgs.txt`. The synthetic VCF is already filtered. For study data apply your usual genotype quality filters. Supply the complete robust files together to `snipar-rdr joint12 --pc-scores` with a matching IBD design and quantitative phenotype. Use `--ancestry-proportions` in a separate run if the desired axes are ancestry fractions.
 
-Inspect `pc.json`. The `transmission_variation` section pairs PC and source contrasts for trios, one-parent duos and sibling-only families before outcome filtering. It reports raw sums of squares and squared alignment, plus the fraction of PC variation contributed by families below each displayed maximum absolute source change. This is descriptive. A small realized change does not establish single-source status. For identification check the residualized design and calibrated source errors on the outcome-specific sample. The parent fit uses the separate parent outcome, scales it across unique included parents when requested and weights each parent equally across children. Its slope is per parent PC SD. The child fit uses the supplied diploid loading unit.
-
-See the [simulation audits](../audits/README.md), [PC model](pc.md), [PGS bridge](pgs_bridge.md) and [GRM checks](grm.md).
+See the [PC example](pc.md), [simulation audits](../audits/README.md), [two-source PGS comparison](pgs_bridge.md) and [GRM checks](grm.md).

@@ -510,6 +510,16 @@ proband, and an ungenotyped parent's ID is written as ``NA``.
   an ordered haplotype export, ``paternal_haplotype`` and ``maternal_haplotype``
   give the scores for the alleles transmitted to the child. Missing scores
   appear as ``NA``. Keep the parental ID columns when reusing this file.
+* **Robust columns for GRDR.** ``shared_proband``, ``shared_paternal`` and
+  ``shared_maternal`` use the same markers within a nuclear family. For
+  phased scores the file also includes ``shared_paternal_haplotype`` and
+  ``shared_maternal_haplotype``. The ordinary PGS fit uses the original
+  score columns. Keep both sets for :ref:`PC adjustment <rdr_pc_scores>`.
+* **Marker coverage.** ``shared_n`` counts retained markers out of
+  ``shared_total`` nonzero weights. ``shared_mass`` is the retained fraction
+  of the sum of :math:`2p(1-p)b^2` when the weights include ``A1_FREQ``
+  (``shared_metric`` is ``loading``), or of :math:`b^2` otherwise
+  (``shared_metric`` is ``weight``).
 * **Generation-model scores.** ``proband``, ``paternal`` and ``maternal`` give
   the offspring and separate observed or imputed parental scores. When only
   the sum is available, ``parental`` gives the combined score. ``--fit_sib``

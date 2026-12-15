@@ -966,12 +966,54 @@ slope. Each slope is per full replacement of C, so multiply by 0.01
 for one percentage point. Changing the reference leaves the predictor
 and the heritability adjustment unchanged.
 
-**Projected PCs.** Replace both ancestry options for the file and the
-baseline by ``--pc-scores scores.tsv``. Supply signed axes in the same
-IID layout or the output of ``pgs.py --transmission pc``. Use common marker
-weights and centering learned in independent families. Retain all
-selected columns. The paired parent score is diploid and the transmitted
-PC is the haploid sum. Do not halve it again.
+.. _rdr_pc_scores:
+
+**Option 3. Projected PCs.** Supply one :ref:`robust score file per PC
+<pgs_pc_scores>` after a single ``--pc-scores`` flag. GRDR fits the
+slopes jointly. PC projections are signed, so keep every selected axis
+and omit ``--ancestry-baseline``.
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+     --trait height --covariates age sex \
+     --pc-scores PC1.pgs.txt PC2.pgs.txt --out height.pc
+
+Use distinct filenames such as ``PC1.pgs.txt`` and ``PC2.pgs.txt``.
+The filenames identify the axes. GRDR matches rows by IID and checks
+the pedigree across files. Keep all measured offspring on every axis.
+The phenotype file supplies the outcomes. No separate regression in
+``pgs.py`` is required.
+
+The :ref:`shared score columns <pgs_file>` give the following contrasts.
+
+* **Trio.** Subtract the mean of the parents' diploid scores from
+  the child's score.
+* **Duo.** Subtract half the observed parent's diploid score from
+  that parent's transmitted haplotype score. For a mother, use
+  ``shared_maternal_haplotype`` minus half of ``shared_maternal``.
+  The haplotype is already on the single-copy scale.
+* **Sibling comparison.** GRDR subtracts the mean of
+  ``shared_proband`` among measured siblings in the analysis. The
+  ordinary ``sibship`` column can include unphenotyped relatives.
+
+By default ``--min-pc-coverage 0.98`` requires each retained child to
+have at least 98% of nonzero-weight markers and at least 98% of the
+weight mass on **each** axis. Missing input variants and mismatched
+alleles also count against coverage. For example, retaining 99 of
+100 markers fails if the lost marker carries 5% of the squared loading.
+Inspect ``shared_n``, ``shared_total``, ``shared_mass`` and ``shared_metric``
+in each input file. If coverage is inadequate the fit stops. Check
+variant IDs, alleles and missingness, then rescore or use ``--keep``
+to specify a consistent set of offspring for all comparisons. Review
+``ancestry.pc_coverage`` in the output QC JSON.
+
+Older robust files without shared scores produce a warning because
+their marker coverage cannot be verified. Setting ``--min-pc-coverage``
+explicitly requires verified scores for all axes. Regenerate older files
+from genotypes for that check. You can also supply one existing table of signed axes
+with an IID column or one previously generated WFAdmix PC score table.
+Use ``--ancestry-proportions`` separately for ancestry fractions.
 
 Interpreting the adjustment
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -989,7 +1031,7 @@ covariance matrices, the uncorrected sum (``plugin``), the subtracted trace
 working SE. Its paired covariance uses the fitted ancestry predictor
 in the mean, as do the SEs of the adjusted estimate and change.
 
-GRDR uses the WFAdmix family deviations as instruments for the child's
+GRDR uses the observed family deviations as instruments for the child's
 own scores. It divides by their cross-product with the child scores.
 Consequently a pooled slope involving duos can differ from a direct
 regression on the deviations. The fit holds the original GRDR weights

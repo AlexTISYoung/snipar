@@ -27,7 +27,7 @@ def validate_paternal_maternal_input(path):
 
 @njit(cache=True)
 def _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, score_columns,
-                         weights, means, result, called):
+                         weights, means, result, called, paternal):
     for i in range(len(local_children)):
         father, mother = child_duos[i]
         child = local_children[i]
@@ -55,26 +55,42 @@ def _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, s
             result[i, 0] += (a - center) * weights[j]
             result[i, 1] += (b - center) * weights[j]
             called[i] = True
+            if paternal.size:
+                paternal[i, j] = a
+
+
+def _paternal_block(shared, rows, width):
+    # Reuse the exact origin decisions made for the ordinary PGS. No second HMM.
+    if shared is None:
+        return np.empty((0, 0), dtype=np.int8)
+    return np.full((rows, width), -1, dtype=np.int8)
 
 
 def _score_inferred(source, children, parents, markers, weights, means, mapfile, batch_size, threads,
-                    result, called, chromosome_fallback):
+                    result, called, chromosome_fallback, shared):
     parent_children, roles = np.nonzero(parents >= 0)
     parent_samples = parents[parent_children, roles]
     samples = np.union1d(children, parent_samples).astype(np.intp, copy=False)
     local_children = np.searchsorted(samples, children)
+    local_parents = np.where(parents >= 0, np.searchsorted(samples, parents), -1)
     duos = np.column_stack((np.searchsorted(samples, parent_samples), local_children[parent_children]))
     child_duos = np.full(parents.shape, -1, dtype=np.intp)
     child_duos[parent_children, roles] = np.arange(len(duos))
 
     for haplotypes, labels, columns, score in iter_origin_blocks(
             source.reader, samples, duos, markers, mapfile=mapfile, batch_size=batch_size, threads=threads,
-            chromosome_fallback=chromosome_fallback):
+            chromosome_fallback=chromosome_fallback,
+            extra_bytes_per_marker=len(children) if shared is not None else 0):
         # Accumulate from right to left as in the backward pass, preserving
         # floating point addition order across different batch sizes.
         columns, score = columns[::-1], score[::-1]
+        paternal = _paternal_block(shared, len(children), len(score))
         _add_inferred_scores(haplotypes, labels, local_children, child_duos, duos, columns,
-                             weights[score], means[score], result, called)
+                             weights[score], means[score], result, called, paternal)
+        if shared is not None:
+            shared.add(haplotypes, columns, local_children, local_parents, paternal,
+                       weights[score], means[score], score)
+        del paternal
         del haplotypes, labels
 
 
@@ -127,7 +143,7 @@ def _label_variants(source, markers, labeled):
 
 
 @njit(cache=True)
-def _add_labeled_scores(haplotypes, dosage, rows, children, parents, flip, weights, means, result, called):
+def _add_labeled_scores(haplotypes, dosage, rows, children, parents, flip, weights, means, result, called, paternal):
     for i, index in enumerate(rows):
         child = children[i]
         father, mother = parents[i]
@@ -152,9 +168,11 @@ def _add_labeled_scores(haplotypes, dosage, rows, children, parents, flip, weigh
             result[index, 0] += (a - center) * weights[j]
             result[index, 1] += (b - center) * weights[j]
             called[index] = True
+            if paternal.size:
+                paternal[index, j] = a
 
 
-def _score_labeled(source, children, parents, markers, weights, means, labeled, batch_size, threads, result, called):
+def _score_labeled(source, children, parents, markers, weights, means, labeled, batch_size, threads, result, called, shared):
     rows = IdIndex(labeled.samples).lookup(source.ids[children])
     found = np.flatnonzero(rows >= 0)
     if not found.size:
@@ -167,20 +185,30 @@ def _score_labeled(source, children, parents, markers, weights, means, labeled, 
     local_children = np.searchsorted(samples, children[found])
     local_parents = np.where(raw_parents >= 0, np.searchsorted(samples, raw_parents), -1)
     label_source = SimpleNamespace(reader=labeled, threads=threads)
-    _, width = plan_batches(len(score), 20 * len(found) + 20 * len(samples), batch_size=batch_size,
+    if shared is not None:
+        aligned_children = np.full(len(children), -1, dtype=np.intp)
+        aligned_parents = np.full_like(parents, -1)
+        aligned_children[found], aligned_parents[found] = local_children, local_parents
+    per_marker = 20 * len(found) + 20 * len(samples) + (len(children) if shared is not None else 0)
+    _, width = plan_batches(len(score), per_marker, batch_size=batch_size,
                             fixed_bytes=source.fixed_bytes + 32 * len(labeled.samples) * threads)
     for first in range(0, len(score), width):
         block = slice(first, first + width)
         selected = score[block]
         haplotypes = read_phased_calls(label_source, rows[found], label_markers[block])
         dosage = source.read(samples, markers[selected], require_calls=True)
+        paternal = _paternal_block(shared, len(children), len(selected))
         _add_labeled_scores(haplotypes, dosage, found, local_children, local_parents, flip[block],
-                            weights[selected], means[selected], result, called)
+                            weights[selected], means[selected], result, called, paternal)
+        if shared is not None:
+            shared.add(dosage, np.arange(len(selected)), aligned_children, aligned_parents, paternal,
+                       weights[selected], means[selected], selected)
+        del paternal
 
 
 def score_parental_haplotypes(source, child_rows, parent_rows, markers, weights, means, *,
                                labeled_bgen=None, mapfile=None, batch_size=None, num_threads=1,
-                               chromosome_fallback=None):
+                               chromosome_fallback=None, shared=None):
     """Return centered paternal and maternal haplotype scores for observed children.
 
     ``source`` is an open observed genotype source. Child and parent rows
@@ -211,14 +239,20 @@ def score_parental_haplotypes(source, child_rows, parent_rows, markers, weights,
     valid = np.isfinite(means) & np.isfinite(weights) & (weights != 0)
     if not len(eligible) or not valid.any():
         return result
+    if shared is not None:
+        if not np.array_equal(eligible, shared.target):
+            raise ValueError("Shared PGS rows disagree with observed transmissions")
+        shared.mass = shared.mass[valid]
+        if shared.centers is not None:
+            shared.centers = shared.centers[valid]
     markers, weights, means = markers[valid], weights[valid], means[valid]
     scores = np.zeros((len(eligible), 2))
     called = np.zeros(len(eligible), dtype=bool)
     if labeled_bgen is not None:
         _score_labeled(source, child_rows[eligible], parent_rows[eligible], markers, weights, means,
-                       labeled_bgen, batch_size, num_threads, scores, called)
+                       labeled_bgen, batch_size, num_threads, scores, called, shared)
     elif not source.bed and source.phased:
         _score_inferred(source, child_rows[eligible], parent_rows[eligible], markers, weights, means, mapfile,
-                        batch_size, num_threads, scores, called, chromosome_fallback)
+                        batch_size, num_threads, scores, called, chromosome_fallback, shared)
     result[eligible[called]] = scores[called]
     return result

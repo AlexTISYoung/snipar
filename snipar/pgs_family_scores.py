@@ -7,6 +7,7 @@ import numpy as np
 
 from snipar.observed import allele_stats, open_observed
 from snipar.pgs import pgarray
+from snipar.pgs_shared import SharedBlock, SharedScores, family_rows, matched_weights
 from snipar.read.bgen import all_bgen_phased
 from snipar.read.family import IdIndex, observed_family_rows
 from snipar.read.variants import observed_variant_indices
@@ -28,10 +29,12 @@ def add_robust_scores(left, right):
     if not np.array_equal(left_ped, right_ped):
         raise ValueError('The pedigrees for robust PGS must agree across chromosome files')
     combined.par_status = np.minimum(left.par_status[left_rows], right.par_status[right_rows])
+    changed = (left.par_status[left_rows] != right.par_status[right_rows]).any(axis=1)
+    combined.shared = left.shared.combine(right.shared, left_rows, right_rows, changed)
     return combined
 
 
-def _score_observed(source, rows, children, markers, weights, batch_size):
+def _score_observed(source, rows, children, markers, weights, batch_size, shared, relatives):
     """Center on proband dosages and score each relevant genotyped sample once."""
     _, width = plan_batches(len(markers), 25 * len(rows), batch_size=batch_size,
                             fixed_bytes=source.fixed_bytes + 32 * len(rows) + 8 * len(markers))
@@ -44,6 +47,10 @@ def _score_observed(source, rows, children, markers, weights, batch_size):
         totals, counts = allele_stats(dosage[children])
         center = np.divide(totals, counts, out=np.full(len(counts), np.nan), where=counts > 0)
         means[block] = center
+        if shared is not None:
+            child_rows, parent_rows = relatives
+            shared.add(dosage, np.arange(len(center)), child_rows, parent_rows,
+                       np.empty((0, 0), dtype=np.int8), weights[block], center, block)
         valid = np.isfinite(dosage) & (dosage >= 0) & np.isfinite(center)
         scores += np.where(valid, dosage - center, 0.) @ weights[block]
         called |= valid.any(axis=1)
@@ -85,7 +92,7 @@ def _labeled_haplotypes(path):
 
 def compute_robust_scores(weights, pedigree, *, bedfile=None, bgenfile=None, ids=None,
                           parent_origin=None, parent_origin_map=None, chromosome=None,
-                          batch_size=None, num_threads=1, phased=True):
+                          batch_size=None, num_threads=1, phased=True, seen=None):
     """Return one chromosome's observed-family and haplotype scores."""
     from snipar.pgs_origin import score_parental_haplotypes
 
@@ -113,7 +120,20 @@ def compute_robust_scores(weights, pedigree, *, bedfile=None, bgenfile=None, ids
         has_parent = parents >= 0
         needed = np.unique(np.concatenate((children, parents[has_parent], sib_rows)))
         child_index = np.searchsorted(needed, children)
-        dosage_scores, means = _score_observed(source, needed, child_index, markers, effects, batch_size)
+        # A selected child's unreported siblings still contribute to the common mask.
+        members, par, family = family_rows(children, parents, groups, sib_rows, sib_groups)
+        oriented = phased and (parent_origin is not None or not source.bed and source.phased)
+        centers, mass = matched_weights(weights, source.sid[markers], effects, seen)
+        sums = np.zeros((len(children), 7))
+        use_phase = (par >= 0).any(axis=1) & oriented
+        diploid = np.flatnonzero(~use_phase)
+        shared, relatives = None, None
+        if len(diploid):
+            shared = SharedBlock(family, diploid, sums, centers, mass)
+            relatives = (np.searchsorted(needed, members[diploid]),
+                         np.where(par[diploid] < 0, -1, np.searchsorted(needed, par[diploid])))
+        dosage_scores, means = _score_observed(source, needed, child_index, markers, effects,
+                                               batch_size, shared, relatives)
 
         columns = ROBUST_SCORE_COLUMNS if phased else DIPLOID_SCORE_COLUMNS
         output = np.full((len(children), len(columns)), np.nan)
@@ -127,13 +147,17 @@ def compute_robust_scores(weights, pedigree, *, bedfile=None, bgenfile=None, ids
             has_sibling = (groups >= 0) & (counts[groups] > 1)
             output[has_sibling, 1] = totals[groups[has_sibling]] / counts[groups[has_sibling]]
 
-        if phased and has_parent.any() and (parent_origin is not None or not source.bed and source.phased):
+        if use_phase.any():
             path = _pattern_path(parent_origin, source, chromosome)
+            shared = SharedBlock(family, np.flatnonzero(use_phase), sums, centers, mass)
             with _labeled_haplotypes(path) as labeled:
                 output[:, 4:] = score_parental_haplotypes(
-                    source, children, parents, markers, effects, means, labeled_bgen=labeled,
+                    source, members, par, markers, effects, means, labeled_bgen=labeled,
                     mapfile=parent_origin_map, chromosome_fallback=chromosome,
-                    batch_size=batch_size, num_threads=num_threads,
-                )
-    return pgarray(output, cohort[:, 1], sid=np.asarray(columns), fams=cohort[:, 0],
-                   par_status=(parents < 0).astype(np.int8), ped=cohort)
+                    batch_size=batch_size, num_threads=num_threads, shared=shared,
+                )[:len(children)]
+    result = pgarray(output, cohort[:, 1], sid=np.asarray(columns), fams=cohort[:, 0],
+                     par_status=(parents < 0).astype(np.int8), ped=cohort)
+    metric = 'weight' if centers is None else 'loading'
+    result.shared = SharedScores(sums, len(weights.weights), metric, oriented)
+    return result

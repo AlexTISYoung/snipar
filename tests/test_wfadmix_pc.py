@@ -1,10 +1,13 @@
+import csv
 import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from snipar.wfadmix.pc import calibration, loading_weights, main, parent_model, project, table
+from experiments.pc_reference import calibration, loading_weights, parent_model, project
+from snipar.wfadmix.estimate import fit_file
+from snipar.wfadmix.phase import genotype_orientation, table
 
 
 def fixture(tmp_path):
@@ -86,35 +89,76 @@ def test_parent_outcome_distinct_from_child(tmp_path):
 def test_synthetic_pc_projection(tmp_path):
     examples = Path(__file__).resolve().parents[1] / "examples/wfadmix/examples"
     work = examples / "workbench"
-    main(["--vcf", str(work / "prepared/phased.vcf"), "--families", str(work / "prepared/families.tsv"),
-          "--loadings", str(examples / "pc/loadings.tsv"), "--orientation", str(work / "truth_origins.tsv"),
-          "--parent-phenotypes", str(examples / "pc/parent_phenotypes.tsv"), "--out", str(tmp_path)])
-    result = json.loads((tmp_path / "pc.json").read_text())
-    assert result["audit"]["matched"] == 200
-    assert result["child_fit"]["models"]["pooled"]["status"] == "ok"
-    assert result["calibration"]["max_trio_sum_error"] < 1e-12
-    assert result["parent_fit"]["status"] == "ok"
+    rows, audit = project(work / "prepared/phased.vcf", work / "prepared/families.tsv",
+                          work / "truth_origins.tsv", examples / "pc/loadings.tsv", "PC1", tmp_path)
+    assert audit["matched"] == 200
+    assert fit_file(rows, ["PC1"])["models"]["pooled"]["status"] == "ok"
+    assert calibration(rows, "PC1")["max_trio_sum_error"] < 1e-12
+    assert parent_model(rows, examples / "pc/parent_phenotypes.tsv", "PC1")["status"] == "ok"
 
 
-def test_projected_pc_matches_native_pgs_with_shared_map(tmp_path):
+def test_robust_pgs_matches_independent_transmissions_on_both_axes(tmp_path):
     pytest.importorskip("snipar.imputation.impute_from_sibs")
-    examples = Path(__file__).resolve().parents[1] / "examples/wfadmix/examples"
-    work = examples / "workbench"
-    main(["--vcf", str(work / "prepared/phased.vcf"), "--families", str(work / "prepared/families.tsv"),
-          "--loadings", str(examples / "pc/loadings.tsv"), "--map", str(work / "prepared/map.tsv"),
-          "--out", str(tmp_path)])
     from experiments.compare_pgs import compare
-    before = (tmp_path / "pc.json").read_bytes()
-    compare(tmp_path, work / "prepared/phased.vcf", examples / "pc/map_@.txt", tmp_path / "check")
-    assert (tmp_path / "pc.json").read_bytes() == before
-    result = json.loads((tmp_path / "check/comparison.json").read_text())["snipar"]
-    for group in ("child", "parent", "transmitted"):
-        assert result[group]["n"] > 0
-        assert result[group]["max_abs"] < 1e-10
+
+    compare(tmp_path)
+    result = json.loads((tmp_path / "comparison.json").read_text())
+    for pc in ("PC1", "PC3"):
+        assert (tmp_path / f"{pc}.pgs.txt").stat().st_size > 0
+        for group, n in [("child", 88), ("parent", 60), ("transmitted", 60)]:
+            assert result[pc][group]["n"] == n
+            assert result[pc][group]["max_abs"] < 1e-10
+
+
+def test_native_pgs_common_family_mask_matches_direct_projection_with_missing_calls(tmp_path):
+    pytest.importorskip("snipar.imputation.impute_from_sibs")
+    from experiments.compare_pgs import compare
+    from snipar.rdr_ancestry_input import read_scores
+
+    # Missing a sibling's genotype, a mother in a trio family, and a child in a
+    # two-offspring maternal duo family. Two chromosomes exercise accumulation.
+    source = Path(__file__).resolve().parents[1] / "examples/wfadmix/examples/workbench/prepared/phased.vcf"
+    missing = {("1", "1000000"): "F003_C2", ("1", "2000000"): "F004_P1", ("2", "1000000"): "F008_C1"}
+    vcf = tmp_path / "masked.vcf"
+    with source.open() as data, vcf.open("w") as target:
+        for line in data:
+            if line.startswith("#CHROM"):
+                header = line.rstrip().split("\t")
+            fields = line.rstrip().split("\t")
+            sample = missing.get(tuple(fields[:2]))
+            if sample:
+                fields[header.index(sample)] = ".|."
+            print(*fields, sep="\t", file=target)
+
+    result = compare(tmp_path, vcf=vcf)
+    paths = [tmp_path / f"{pc}.pgs.txt" for pc in ("PC1", "PC3")]
+    for pc, path in zip(("PC1", "PC3"), paths):
+        for group in ("child", "parent", "transmitted"):
+            assert result[pc][group]["max_abs"] < 1e-10
+        with path.open() as f:
+            scored = list(csv.DictReader(f, delimiter=" "))
+        masked = {r["IID"] for r in scored if int(r["shared_n"]) == 199}
+        assert masked == {"F003_C1", "F003_C2", "F003_C3", "F004_C1", "F004_C2", "F008_C1", "F008_C2"}
+        reference = {r["family"]: r for r in table(tmp_path / "reference" / pc / "coverage.tsv")}
+        for r in scored:
+            independent = reference[r["FID"]]
+            assert r["shared_metric"] == "loading"
+            assert int(r["shared_total"]) == 200
+            assert int(r["shared_n"]) == int(independent["n_used"])
+            assert float(r["shared_mass"]) == pytest.approx(float(independent["loading_mass_fraction"]))
+
+    # Read both axes in one call, in GRDR order, with a strict coverage check.
+    ids, families = zip(*[(r["IID"], r["FID"]) for r in scored[::-1]])
+    scores = read_scores(paths, ids, families, pcs=True)
+    assert scores["axes"] == ["PC1", "PC3"]
+    for j, pc in enumerate(scores["axes"]):
+        expected = {r["child"]: float(r[f"x_{pc}"]) for r in table(tmp_path / "reference" / pc / "scores.tsv")}
+        np.testing.assert_allclose(scores["x"][:, j], [expected[i] for i in ids], atol=1e-10)
+    with pytest.raises(ValueError, match="coverage"):
+        read_scores(paths, ids, families, pcs=True, min_pc_coverage=1.)
 
 
 def test_map_only_orientation(tmp_path):
-    from snipar.wfadmix.pc import genotype_orientation
     args = fixture(tmp_path)
     # Remove the deliberate phase switch in child a for this two-site HMM.
     args[0].write_text(args[0].read_text().replace("1|1\t0|1\t1|1\n", "1|1\t1|0\t1|1\n"))

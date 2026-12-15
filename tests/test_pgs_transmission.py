@@ -17,9 +17,8 @@ def test_output_prefix_is_never_a_command(monkeypatch, prefix):
 
 @pytest.mark.parametrize("args, flags", [
     ([], ("--weights", "--pgs", "--transmission")),
-    (["--transmission"], ("score", "pc", "fit")),
+    (["--transmission"], ("score", "phase", "fit")),
     (["--transmission", "score"], ("--calls", "--sources", "--pedigree")),
-    (["--transmission", "pc"], ("--loadings", "--vcf")),
     (["--transmission", "fit"], ("--axes", "--scores", "--phenofile")),
 ])
 def test_help_for_each_scoring_mode(args, flags, capsys):
@@ -29,6 +28,12 @@ def test_help_for_each_scoring_mode(args, flags, capsys):
     help_text = capsys.readouterr().out
     for flag in flags:
         assert flag in help_text
+
+
+def test_pc_scoring_is_not_a_transmission_subcommand():
+    with pytest.raises(SystemExit) as status:
+        pgs.cli(["--transmission", "pc", "--help"])
+    assert status.value.code == 2
 
 
 @pytest.mark.parametrize("command", ["simulate", "mcps", "chromosome", "equilibrium",

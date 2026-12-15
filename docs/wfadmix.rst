@@ -6,34 +6,32 @@ source than her two copies carry on average. The child's overall ancestry
 and the mother's overall ancestry alone cannot tell us which segments she
 transmitted. With phased genotypes and local ancestry calls,
 ``pgs.py --transmission score`` measures this transmission directly.
-For a PC defined by fixed marker loadings, use ``pgs.py --transmission pc``.
+For a PC defined by fixed SNP loadings, use
+:ref:`pgs.py --robust <pgs_pc_scores>`. A PC weights alleles, while an
+ancestry fraction measures the share of the genome assigned to a source.
 
 Choose the input for your analysis
 ----------------------------------
 
 * **Local ancestry.** Supply a phased VCF, a map and calls in the same
-  haplotype order. Use ``score`` to produce ``scores.tsv`` and check
-  ``diagnostics.json`` before analysing phenotypes.
-* **Projected PCs.** Supply a phased VCF and loadings trained in independent
-  families. A map or saved orientation identifies the transmitted copies.
-  Local ancestry calls are unnecessary. The ``pc`` command writes
-  ``scores.tsv`` and ``pc.json``.
-* **Existing individual scores.** For GRDR you can provide global ancestry
-  fractions or projected PCs by IID directly. Sibling differences and
-  complete trios can identify contrasts from these inputs. To use a
-  singleton duo for the ancestry slope, supply the observed parent's
-  transmitted score as well.
+  haplotype order. Run ``pgs.py --transmission score`` and check
+  ``diagnostics.json``. Pass the resulting ``scores.tsv`` to
+  ``snipar-rdr joint12 --ancestry-proportions``.
+* **Projected PCs.** Score each axis using ``pgs.py --robust --weights``
+  with the allele weights from an independent sample. Pass all the
+  files directly to ``snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt``.
+  See the :download:`worked PC example <../examples/wfadmix/docs/pc.md>`.
+* **Existing individual scores.** GRDR also accepts a single table of
+  global ancestry fractions or projected PCs by IID. Sibling differences
+  and complete trios can identify contrasts from these inputs. A
+  singleton duo needs the observed parent's transmitted score as well.
 
-For a quantitative trait, ``pgs.py --transmission fit`` estimates the
-within-family effects of the requested axes jointly. To estimate
-heritability, pass the corresponding score table directly to
-``snipar-rdr joint12`` using ``--ancestry-proportions`` or ``--pc-scores``.
-GRDR estimates the slopes on its own analysis sample. The separate
-``fit`` step is optional. See :ref:`ancestry adjustment in GRDR <rdr_ancestry>`.
-
-Use ``pgs.py --transmission --help`` to list the commands and
-``pgs.py --transmission score --help`` for a command's arguments.
-For conventional allele weights, see :doc:`pgs`.
+To estimate the association of a quantitative phenotype with inherited
+ancestry fractions, run ``pgs.py --transmission fit``. For the
+:ref:`heritability adjustment <rdr_ancestry>`, GRDR estimates the
+slopes jointly on its own analysis sample. You can skip the separate
+phenotype regression. Use ``pgs.py --transmission --help`` to list
+local ancestry commands.
 
 Worked examples
 ---------------
@@ -65,8 +63,8 @@ to see the available experiments.
    python run.py learn demo --out runs/learned
    cat runs/learned/audit.json
 
-The shell script tests the batch driver. The example runner fits one model on 180 unrelated synthetic genomes and projects 120
-families. It recovers three components for this seed. Another simulation
+The shell script tests the batch driver. The example runner fits one
+model on 180 unrelated synthetic genomes and projects 120 families. It recovers three components for this seed. Another simulation
 selected four despite three generating sources. Check source stability on
 independent samples and marker panels. One supported source leaves no
 contrast. Keep single-source people in a mixed sample and check rank.
@@ -128,7 +126,7 @@ to compare calls, PC scores and deliberately switched haplotypes.
 Prepare the analysis
 --------------------
 
-* ``phase``, ``score`` and ``pc`` use the same observed pedigree reader as
+* ``phase`` and ``score`` use the same observed pedigree reader as
   :doc:`pgs`. Provide ``--pedigree`` (FID IID FATHER_ID MOTHER_ID) or
   ``--king`` (ID1 ID2 InfType) with ``--agesex`` (IID age sex, M/F).
   Use 0 for an unknown parent. Use stable distinct IDs for untyped
@@ -167,12 +165,6 @@ Prepare the analysis
   workflow. Scaling divides by the SD of matched offspring outcomes
   before exposure QC. Reuse the same score file across outcomes. See
   :download:`the input and concordance audit <../examples/wfadmix/docs/native.md>`.
-* ``pc`` projects fixed loadings in diploid and haploid units and optionally
-  fits a separate parent-outcome model. Use ``--map`` or the orientation
-  file from the matching phased analysis. See :doc:`pgs` for conventional
-  scores. The :download:`PC worked example <../examples/wfadmix/docs/pc.md>`
-  shows how to check centering with ``python run.py compare-pgs`` and how to
-  compare the two score tables without changing the input files.
 
 What contributes information?
 ------------------------------
@@ -215,8 +207,10 @@ benchmark uses a separately supplied supplementary workbook and the optional
 
 See :download:`three simulation audits <../examples/wfadmix/audits/README.md>`.
 A PC can vary within a family when the focal source fraction is constant.
-Pass ``--ancestry analysis/scores.tsv --source A`` to ``pc`` to inspect
-paired raw contrasts by design. Small realized contrasts are descriptive,
-not eligibility criteria. Calibrate any ancestry threshold on held-out
-families before looking at outcomes. Selection of the first mixed couples
+Run ``python run.py compare-pgs --out runs/check`` to compare the robust
+scores with a reference calculation using known transmissions.
+Inspect the family contrasts
+even when child PCs correlate strongly with overall ancestry.
+Calibrate ancestry thresholds on held-out families before looking at
+outcomes. Selection of the first mixed couples
 can change the mean genetic gap among the haplotypes that segregate.

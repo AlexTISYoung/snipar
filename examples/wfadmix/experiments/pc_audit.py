@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from .estimate import pedigree, score_rows
+from snipar.wfadmix.estimate import pedigree, score_rows
 
 
 def transmission_variation(rows, pc, ancestry, source):

@@ -263,6 +263,13 @@ The tutorial's ``direct_weights.txt`` uses LDpred column names. To read that
 file, specify ``--SNP sid --beta_col ldpred_beta --A1 nt1 --A2 nt2``.
 Whitespace is the default separator; use ``--sep`` for another delimiter.
 
+For :ref:`PC projections <pgs_pc_scores>`, put the per-allele coefficient
+in ``b`` and include the optional ``A1_FREQ`` column with the frequency
+of ``A1`` in the training sample. When supplied, frequencies must lie
+strictly between 0 and 1 for all nonzero weights. Robust scoring uses them
+for the shared scores and loading coverage. A minor allele frequency is
+appropriate only when ``A1`` is the minor allele.
+
 Precomputed PGS file
 --------------------
 
@@ -274,6 +281,10 @@ scores ``proband``, ``sibship``, ``paternal`` and ``maternal``. Use ``NA``
 for the ID of each ungenotyped parent. These IDs assign the design. A file
 with both ``paternal_haplotype`` and ``maternal_haplotype`` includes the
 parent-specific transmission designs. Omit both columns for unphased scores.
+
+For GRDR, retain the complete robust score tables, including the
+``shared_`` columns. Supply :ref:`one file per PC <rdr_pc_scores>` to
+``snipar-rdr joint12 --pc-scores`` in a single command.
 
 For the generation models, a file can begin with just ``FID IID``, though
 ``--bpg`` requires the parental IDs. Model 1 requires ``proband``. Model 2

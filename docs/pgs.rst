@@ -14,27 +14,11 @@ For a binary phenotype coded 0/1, use the :doc:`pgs_binary` workflow with
 ``pgs.R``. It reuses scores computed by ``pgs.py`` and fits logistic mixed
 models with a family random intercept.
 
-Ancestry and PC transmissions
------------------------------
-
-For local ancestry calls or PC loadings, start the command with
-``pgs.py --transmission`` and choose ``score``, ``pc`` or ``fit``.
-These commands take ``--out`` in place of the usual positional prefix.
-The first two commands write the child, parental and transmitted scores
-for use across phenotypes. For example, given a SNIPar pedigree and
-a map with columns ``chrom``, ``pos`` and ``cm``, project one PC with
-
-.. code-block:: sh
-
-   pgs.py --transmission pc --pedigree pedigree.txt --vcf phased.vcf \
-       --map map.tsv --loadings loadings.tsv --pc PC1 --out projected
-
-Use a loading file with ``chrom pos ref alt a1 p PC1`` columns.
-Use the same reference allele frequencies and loadings for every family.
-See the :doc:`ancestry and PC tutorial <wfadmix>` for score units,
-an example with known transmissions and the :ref:`GRDR workflow <rdr_ancestry>`.
-The ordinary ``--weights``, ``--pgs`` and ``--robust`` commands below
-retain their original syntax.
+To score principal components (PCs) for GRDR, use
+:ref:`ordinary robust scores <pgs_pc_scores>` with one set of SNP weights
+per PC. For local ancestry tracts, use
+:doc:`pgs.py --transmission score <wfadmix>` with phased genotypes and
+haplotype-specific ancestry calls.
 
 Compute and reuse scores
 ------------------------
@@ -90,8 +74,9 @@ weights/genotype workflow or the precomputed-score workflow in a command.
 Use ``--keep analysis_iids.txt`` to score only a selected set of probands
 and restrict any regression to those IIDs. List one IID per line without a
 header. Genotyped parents and siblings can contribute to the selected
-probands' scores even when absent from the list. Robust scores use the
-eligible scoring probands for centering. For generation-model scoring, an
+probands' scores even when absent from the list. The ordinary PGS columns use the
+eligible scoring probands for centering. The :ref:`shared columns for GRDR
+<pgs_pc_scores>` can use reference frequencies. For generation-model scoring, an
 initial assortative-mating adjustment can also use the scoring cohort. With
 ``--grandpar``, eligible parents can also be scored internally to obtain
 grandparental scores. The score file contains only the selected probands.
@@ -226,7 +211,9 @@ estimates common variance components and fits each eligible design by
 generalized least squares. It uses the resulting cross-design sampling
 covariance in a fixed-effect meta-analysis. With ``--grm``, this covariance
 includes relatedness between individuals in different designs. If supplied,
-``--scale_pgs`` applies the same proband-based scale to every score column.
+``--scale_pgs`` applies the same proband-based scale to every score in
+the regression. The additional ``shared_`` fields in the robust score file
+retain their original units for GRDR.
 
 ``OUT.effects.txt`` reports the combined ``robust.direct`` estimate, its
 standard error, and the fitted coefficients for each design. The trio
@@ -240,6 +227,71 @@ with too few complete observations or a collinear model are reported in
 the status table. At least one design must be identifiable. The robust
 fit estimates a direct effect. To obtain a population coefficient and a
 direct/population ratio, request the paired generation models.
+
+.. _pgs_pc_scores:
+
+Project PCs for GRDR
+--------------------
+
+A projected PC is a weighted allele count. Fit the PCs in an independent
+sample, then use the same weights, allele coding and reference frequencies
+for all parents and offspring. A phenotype is unnecessary at this step.
+Run once per axis with an ordinary :ref:`weights file <weights>`.
+
+.. code-block:: bash
+
+   for pc in PC1 PC2
+   do
+       pgs.py "$pc" --robust --weights "$pc.weights.txt" \
+           --pedigree pedigree.txt --vcf phased.vcf.gz --map 'map_@.txt'
+   done
+
+   snipar-rdr joint12 --design design.sqlite --phenofile traits.txt \
+       --pheno height --pc-scores PC1.pgs.txt PC2.pgs.txt --out height
+
+This example assumes a :ref:`prepared IBD design <rdr_design_fit>`.
+Use phased genotypes for singleton duos. The PGS map files use
+``pposition`` and ``gposition`` columns. If you already have paternal-first
+calls from ``family.py``, replace the map argument with
+``--parent-origin origin_@.bgen`` and keep the observed genotypes.
+The :download:`two-PC example <../examples/wfadmix/docs/pc.md>` includes
+the input weights and a check on simulated families.
+
+**Convert the loadings once.** Let :math:`p_j` be the frequency of
+the counted allele ``A1`` in the training sample. If :math:`v_j` is
+the right singular vector coefficient for a marker standardized by
+:math:`\sqrt{2p_j(1-p_j)}`, use the per-allele weight
+
+.. math::
+
+   b_j = \frac{v_j}{\sqrt{2p_j(1-p_j)}}.
+
+Include the same normalization as in the original projection, for example
+an additional factor :math:`1/\sqrt{M}` if the training matrix used that
+scale for :math:`M` markers. If the training software already supplied
+per-allele coefficients, use them directly. Supply ``SNP b A1 A2 A1_FREQ``
+with ``A1_FREQ`` equal to :math:`p_j`. Keep the full set of weighted markers
+in the file so missing variants count against coverage.
+
+**Check which markers contributed.** Consider a mother and one offspring.
+If a marker contributes to the mother's score but its transmission is
+unknown, subtracting half her full score from a partial transmitted score
+can produce a spurious difference. The ``shared_`` columns in the
+:ref:`robust score file <pgs_file>` use a common set of markers within
+the family. They exclude sites with missing required genotypes or
+unresolved transmissions. GRDR checks both the fraction of markers
+and their share of the total squared loading on every PC.
+See :ref:`using PC scores in GRDR <rdr_pc_scores>` for thresholds and
+the treatment of older files.
+
+With ``A1_FREQ``, the shared scores sum :math:`b_j(g_j-2p_j)` for a
+diploid genotype and :math:`b_j(h_j-p_j)` for the transmitted allele
+:math:`h_j`. Otherwise they use the scoring probands' allele frequencies.
+Changing the center adds a constant to a diploid score and half that
+constant to a haploid score on the same markers. These terms cancel
+in the family contrast. When coverage varies between families, the shift
+in the child's score can vary too. Use training frequencies to retain
+the intended reference scale.
 
 Choose models and samples
 -------------------------
@@ -303,8 +355,8 @@ Phenotypes and covariates are matched to scores by ``IID`` alone, so each
 ``--phen`` to select a case-sensitive phenotype name, or ``--phen_index`` for
 its one-based position (default 1). ``--missing_char`` defaults to ``NA``.
 ``--bpg`` restricts the analysis to individuals with both parents genotyped.
-``--scale_phen`` scales the phenotype to unit variance; ``--scale_pgs`` divides
-all score columns by the proband-score standard deviation. For regression,
+``--scale_phen`` scales the phenotype to unit variance. ``--scale_pgs`` divides
+the scores in the regression by the proband-score standard deviation. For regression,
 scaling occurs after matching phenotype IDs, before complete-case filtering.
 
 The covariate reader requires a row for every phenotyped individual; missing

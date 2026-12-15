@@ -22,7 +22,8 @@ def chromosome_names(names):
 
 
 def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=1, batch_size=None,
-                       flanking_only=False, chromosome_fallback=None, memory_limit=None):
+                       flanking_only=False, chromosome_fallback=None, memory_limit=None,
+                       extra_bytes_per_marker=0):
     """Yield phased calls, origin labels, and target columns/indices in reverse genomic order.
 
     Duos contain (parent, child) indices into the selected samples. The HMM
@@ -54,7 +55,8 @@ def iter_origin_blocks(reader, samples, duos, markers, *, mapfile=None, threads=
     decode_threads = min(threads, max(1, (budget - boundary_bytes) // (2 * decode_bytes)))
     source = SimpleNamespace(reader=reader, threads=decode_threads)
     fixed = decode_bytes * decode_threads + boundary_bytes
-    per_marker = 20 * len(samples) + 3 * len(duos) + 32 * min(len(duos), threads)
+    per_marker = (20 * len(samples) + 3 * len(duos) + 32 * min(len(duos), threads)
+                  + extra_bytes_per_marker)
 
     genetic_map = mapfile if isinstance(mapfile, GeneticMap) else GeneticMap(mapfile)
     for chromosome in np.unique(chrom[markers]):

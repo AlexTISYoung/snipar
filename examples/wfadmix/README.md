@@ -6,7 +6,8 @@ Estimate within-family associations with inherited ancestry using observed trios
 
 ## Choose a command
 
-Run `pgs.py --transmission --help` for cohort analyses. Use `score` for local ancestry calls, `pc` for projected PCs, and `fit` to estimate associations on a quantitative phenotype. Both scoring commands write `scores.tsv`. Pass that file to `snipar-rdr joint12` with `--ancestry-proportions` or `--pc-scores` for heritability analyses.
+* For haplotype-specific ancestry calls, use `pgs.py --transmission score` to produce `scores.tsv`. Use `pgs.py --transmission fit` for a quantitative phenotype or pass the table to `snipar-rdr joint12 --ancestry-proportions`.
+* For projected PCs, run `pgs.py PREFIX --robust --weights FILE` once per axis with observed genotypes and a pedigree. Supply the files together to `snipar-rdr joint12 --pc-scores PC1.pgs.txt PC2.pgs.txt`. See the [PC example](docs/pc.md) for input weights and marker coverage checks.
 
 Run `python run.py --help` **from this directory** for simulations, validation against known transmissions, and published benchmarks. The [experiment code](experiments/) and synthetic fixtures are part of the source checkout. Cohort analyses do not need them.
 
@@ -47,7 +48,7 @@ bash scripts/demo.sh
 
 The optional published summary check uses the [Wang et al. Supplementary Tables 1–13](https://doi.org/10.1038/s41586-026-11039-9). Install the `admix-benchmark` extra or openpyxl and provide the downloaded workbook with `python run.py mcps --workbook /path/to/41586_2026_11039_MOESM3_ESM.xlsx --out runs/mcps.json`. The supplementary files are not redistributed. Run the commands in the linked guides from `examples/wfadmix` after installing SNIPar.
 
-The demo generates genotypes, a pedigree, reference donors, ancestry and transmission truth. It prepares the VCF, infers parental origin from genotype anchors, then fits both true tracts and [archived FLARE calls](results/lai/workbench_calls.tsv.gz). It also runs the phase stress test and projects two PC axes. No external LAI binary is needed for the replay. The command writes to `runs/` by default. Use a new output directory for each analysis.
+The demo generates genotypes, a pedigree, reference donors, ancestry and transmission truth. It prepares the VCF, infers parental origin from genotype anchors, then fits both true tracts and [archived FLARE calls](results/lai/workbench_calls.tsv.gz). It also runs the phase stress test and writes `PC1.pgs.txt` and `PC3.pgs.txt` using the bundled weights. No external LAI binary is needed for the replay. The command writes to `runs/` by default. Use a new output directory for each analysis.
 
 ## Read the results
 
@@ -68,7 +69,7 @@ The archived JSONs retain the original scale. Use `--scale_phen` for these stand
 
 * [Workbench inputs and QC](docs/workbench.md) covers CDRv9, height extraction, relationship confirmation and phased inputs. [Local ancestry](docs/local_ancestry.md) compares reference-based and learned components, including 31 executed benchmark rows.
 * [Origin validation](docs/phase.md) explains switch modeling and masked-parent checks. [Joint sibling posteriors](docs/joint.md) use the native SNIPar branch's phased HDF5 output with genotype verification.
-* [Estimator and assumptions](docs/estimator.md) defines the contrasts, uncertainty and optional exact larger-sibship analysis. [Projected PCs](docs/pc.md) documents allele scaling, an independent `pgs.py` comparison, and the separate parent-outcome model.
+* [Estimator and assumptions](docs/estimator.md) defines the contrasts, uncertainty and optional exact larger-sibship analysis. [Projected PCs](docs/pc.md) explains allele scaling, compares scores with known transmissions and shows how GRDR uses the files.
 * [Simulation results](docs/simulation.md) compare 23 scenarios with 250 repetitions and an expanded set of 12 scenarios with 800 repetitions, 2,000 candidate families each. [Aggregate estimates](results/expanded/summary.tsv) and [diagnostics](results/expanded/diagnostics.tsv) separate the transmission target, population association, mate selection and enrollment.
 
 For a first custom run, supply an ordinary SNIPar pedigree or KING plus ages and sexes, one phased GT per retained marker, a matching genetic map and calls on the same haplotypes. Keep phenotype and covariate files separate from ancestry scores. For LAI calls produced by FLARE, check phase with `pgs.py --transmission lai convert --phased phased.vcf --input fit.anc.vcf.gz --out calls.tsv.gz`.

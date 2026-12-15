@@ -80,7 +80,7 @@ class pgs(object):
         pgs : :class:`snipar.pgs`
 
     """
-    def __init__(self,snp_ids,weights,alleles):
+    def __init__(self,snp_ids,weights,alleles, *, a1_freq=None):
         snp_ids = np.asarray(snp_ids)
         weights = np.asarray(weights)
         alleles = np.asarray(alleles)
@@ -93,6 +93,9 @@ class pgs(object):
         if len(self.snp_dict) != len(snp_ids):
             raise ValueError('PGS weights must have unique SNP IDs')
         self.weights = weights
+        self.a1_freq = None if a1_freq is None else np.asarray(a1_freq, float)
+        if self.a1_freq is not None and self.a1_freq.shape != weights.shape:
+            raise ValueError("A1_FREQ must have one frequency per weight")
         self.alleles = alleles
     
     def remove_zeros(self):
@@ -103,6 +106,8 @@ class pgs(object):
             self.snp_ids = self.snp_ids[~zero_weight]
             self.snp_dict = make_id_dict(self.snp_ids)
             self.weights = self.weights[~zero_weight]
+            if self.a1_freq is not None:
+                self.a1_freq = self.a1_freq[~zero_weight]
             self.alleles = self.alleles[~zero_weight]
         else:
             print('No zero weight SNPs found')
@@ -146,7 +151,7 @@ class pgs(object):
                        par_status=garray.par_status, ped=garray.ped)
 
 
-def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None):
+def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None, *, read_frequency=False):
     columns = [SNP, beta_col, A1, A2]
     is_path = isinstance(weights, (str, bytes, PathLike))
     if is_path:
@@ -158,6 +163,9 @@ def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None):
     else:
         table = np.loadtxt(weights, dtype=str, delimiter=sep, ndmin=2)
         header = table[0].tolist() if table.size else []
+    use_freq = read_frequency and 'A1_FREQ' in header
+    if use_freq:
+        columns.append('A1_FREQ')
     if any(header.count(name) != 1 for name in columns):
         raise ValueError('Weight file must contain each required column exactly once: ' + ', '.join(columns))
     if is_path:
@@ -168,12 +176,15 @@ def read_weights(weights, SNP='SNP', beta_col='b', A1='A1', A2='A2', sep=None):
         effects = frame[beta_col].to_numpy()
         alleles = frame[[A1, A2]].to_numpy(dtype=str)
     else:
-        snp, beta, a1, a2 = [header.index(name) for name in columns]
+        snp, beta, a1, a2 = [header.index(name) for name in columns[:4]]
         ids, effects, alleles = table[1:, snp], table[1:, beta].astype(float), table[1:, [a1, a2]]
     if not len(ids):
         raise ValueError('Weights file must contain a header and at least one variant')
     print(f'Read weights for {len(ids)} variants')
-    return pgs(ids, effects, alleles)
+    freq = None
+    if use_freq:
+        freq = frame['A1_FREQ'].to_numpy() if is_path else table[1:, header.index('A1_FREQ')]
+    return pgs(ids, effects, alleles, a1_freq=freq)
 
 
 def read_pgs(pgs_file):
@@ -182,6 +193,10 @@ def read_pgs(pgs_file):
         raise ValueError('First two columns of PGS file must be FID and IID')
     has_parents = np.array_equal(table[0, 2:4], ['FATHER_ID', 'MOTHER_ID'])
     n_metadata = 4 if has_parents else 2
+    # The common-marker fields accompany robust scores for GRDR only.
+    # Ordinary --pgs replay must read the same scores as the original fit.
+    if has_parents and 'shared_total' in table[0]:
+        table = table[:, ~np.char.startswith(table[0], 'shared_')]
     header = table[0, n_metadata:]
     if not header.size or table.shape[0] < 2:
         raise ValueError('PGS file must contain at least one score column and one observation')
@@ -422,7 +437,7 @@ class pgarray(gtarray):
         self.gts = self.gts / sf
         return sf
 
-    def write(self, filename, scale=False, *, return_array=True, missing='nan'):
+    def write(self, filename, scale=False, *, return_array=True, missing='nan', extra_fields=None):
         if scale:
             self.scale()
         if self.fams is None:
@@ -434,6 +449,8 @@ class pgarray(gtarray):
             if np.any(pedigree_rows < 0):
                 raise ValueError('Some scored individuals are missing from the pedigree')
             header.extend(['FATHER_ID', 'MOTHER_ID'])
+        if extra_fields:
+            header.extend(extra_fields)
         header.extend(self.sid.tolist())
 
         def columns(rows):
@@ -442,6 +459,12 @@ class pgarray(gtarray):
                 parents = self.ped[pedigree_rows[rows], 2:4].astype(object)
                 parents[self.par_status[rows] != 0] = 'NA'
                 metadata.extend(parents.T)
+            if extra_fields:
+                for field in extra_fields.values():
+                    column = field[rows]
+                    if column.dtype.kind == 'f':
+                        column = np.where(np.isfinite(column), column.astype(str), missing)
+                    metadata.append(column)
             values = ma.asarray(self.gts[rows], dtype=float).filled(np.nan)
             if missing != 'nan':
                 values = values.astype(str)

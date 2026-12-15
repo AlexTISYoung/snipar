@@ -454,9 +454,9 @@ pgs.py
 -------
 .. _pgs.py:
 
-For ancestry calls or projected PCs, see the
-:doc:`pgs.py transmission commands <wfadmix>`. The positional output
-prefix and options below apply to ordinary polygenic scores.
+Use ``pgs.py PREFIX --robust --weights FILE`` to
+:ref:`project a PC <pgs_pc_scores>`. For haplotype-specific ancestry
+calls, use the :doc:`local ancestry commands <wfadmix>`.
 
 .. automodule:: snipar.scripts.pgs
 

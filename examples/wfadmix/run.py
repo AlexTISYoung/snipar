@@ -35,12 +35,8 @@ def main(argv=None):
     sim.add_argument("--scenarios", nargs="+")
     sim.add_argument("--out", type=Path, required=True)
 
-    compare = commands.add_parser("compare-pgs", help="Compare transmitted PCs with ordinary PGS scoring")
-    compare.add_argument("--projection", type=Path, required=True, help="Output of pgs.py --transmission pc")
-    compare.add_argument("--vcf", type=Path, required=True, help="Same phased VCF used to project the PC")
-    compare.add_argument("--map", dest="mapfile", type=Path, required=True, help="PGS map pattern with @ for chromosome")
-    compare.add_argument("--checkout", type=Path, help="Optional historical SNIPar checkout for the pinned replay")
-    compare.add_argument("--out", type=Path, required=True, help="Directory for comparison.json and PGS output")
+    compare = commands.add_parser("compare-pgs", help="Check robust PC scores against known toy transmissions")
+    compare.add_argument("--out", type=Path, required=True, help="Directory for PC1.pgs.txt, PC3.pgs.txt and comparison.json")
 
     mcps = commands.add_parser("mcps", help="Read published MCPS summaries and check power")
     mcps.add_argument("--workbook", type=Path,

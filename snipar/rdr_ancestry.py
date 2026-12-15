@@ -16,11 +16,15 @@ def arguments(group):
     inputs.add_argument('--ancestry-proportions', '--ancestry-scores', type=Path,
                         help='IID plus one fraction per source, or WFAdmix scores.tsv[.gz]. '
                              'Estimate the ancestry contribution on the original trait scale.')
-    inputs.add_argument('--pc-scores', type=Path,
-                        help='Independent-reference PC scores in WFAdmix format, without dropping an axis.')
+    inputs.add_argument('--pc-scores', type=Path, nargs='+', action='extend', metavar='FILE',
+                        help='One pgs.py --robust .pgs.txt per axis, or a single IID or WFAdmix table. '
+                             'Use PC loadings trained in independent families.')
+    group.add_argument('--min-pc-coverage', type=float, metavar='FRACTION',
+                       help='Minimum shared marker and weight coverage for every measured child in '
+                            'each robust PGS file (default 0.98).')
     group.add_argument('--ancestry-baseline', help='Reference source for proportions (last by default).')
     group.add_argument('--ancestry-pedigree', type=Path,
-                       help='Original pedigree for parent lookup in IID tables or validation of WFAdmix scores.')
+                       help='Original pedigree for parent lookup in IID tables or validation of supplied parent IDs.')
 
 
 def _residual(q, x):
@@ -96,6 +100,10 @@ def adjust(scores, y, q, home, block, apply, gram, rho, *, scale=1.):
     n = len(y)
     home = np.unique(home, return_inverse=True)[1].ravel()
     x, F, sandwich, info = _regression(scores, y, q, home, np.asarray(block))
+    if 'pc_coverage' in scores:
+        info['pc_coverage'] = scores['pc_coverage']
+        if 'warning' in scores:
+            info['warning'] = ' '.join(filter(None, (scores['warning'], info.get('warning'))))
     d = x.shape[1]
     actions = apply(np.column_stack((y, x)))
     raw = float(y @ actions[:, 0])

@@ -3,6 +3,7 @@
 import csv
 import gzip
 import sqlite3
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -136,8 +137,147 @@ def _trios(design, index):
         return {c: (p,m) for c,p,m in rows if c in index}
 
 
-def read_scores(path, ids, home, baseline=None, pedigree=None, pcs=False, *, design=None):
+_PGS_IDS = {"FID", "IID", "FATHER_ID", "MOTHER_ID"}
+_PGS_SCORES = {"proband", "paternal", "maternal"}
+_HAPS = {"paternal_haplotype", "maternal_haplotype"}
+_SHARED = {"shared_n", "shared_total", "shared_mass", "shared_metric"}
+
+
+def _pgs_columns(names, path):
+    columns = set(names)
+    if not (_PGS_IDS | _PGS_SCORES | {"sibship"}) <= columns:
+        raise ValueError(f"{path}: supply one pgs.py --robust file per PC, without mixing table formats")
+    if columns & _HAPS and not _HAPS <= columns:
+        raise ValueError(f"{path}: supply both transmitted-haplotype columns or neither")
+    shared = {name for name in names if name.startswith("shared_")}
+    phased = _HAPS <= columns
+    required = _PGS_SCORES | (_HAPS if phased else set())
+    expected = _SHARED | {"shared_"+name for name in required}
+    if shared and (not expected <= shared or
+                   (not phased and any("shared_"+side in shared for side in _HAPS))):
+        raise ValueError(f"{path}: incomplete shared-marker columns. Regenerate with pgs.py --robust")
+    return bool(shared), phased
+
+
+def _coverage(row, stats, axis):
+    try:
+        used, total = int(row["shared_n"]), int(row["shared_total"])
+        mass = float(row["shared_mass"])
+    except ValueError:
+        raise ValueError(f"{axis}: invalid shared marker counts or mass") from None
+    metric = row["shared_metric"]
+    if (not 0 <= used <= total or total < 1 or not 0 <= mass <= 1 + 1e-12
+            or metric not in ("weight", "loading")
+            or stats.setdefault("total_markers", total) != total
+            or stats.setdefault("metric", metric) != metric):
+        raise ValueError(f"{axis}: invalid or inconsistent shared-marker coverage")
+    stats["min_markers"] = min(stats.get("min_markers", total), used)
+    stats["min_fraction"] = min(stats.get("min_fraction", 1.), used / total)
+    stats["min_mass"] = min(stats.get("min_mass", 1.), mass)
+    return used, mass
+
+
+def _value(row, key):
+    raw = row[key]
+    if raw in ("", ".", "NA", "N/A", "nan"):
+        return np.nan
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"Invalid {key} score for {row['IID']}") from None
+    if not np.isfinite(value):
+        raise ValueError(f"Nonfinite {key} score for {row['IID']}")
+    return value
+
+
+def _pgs_scores(paths, index, home, ped, design, threshold):
+    """Align native family scores one axis at a time, preserving the GRDR sample."""
+    axes = [Path(p).name.removesuffix(".gz").removesuffix(".bgz").removesuffix(".pgs.txt")
+            for p in paths]
+    if not all(axes) or len(set(axes)) != len(axes):
+        raise ValueError("Use a distinct nonempty file prefix for each PC axis")
+    arrays = {k: np.full((len(index), len(paths)), np.nan) for k in ("x", "p1", "p2", "t1")}
+    trios = _trios(design, index)
+    explicit_threshold = threshold is not None
+    threshold = .98 if threshold is None else threshold
+    if not 0 < threshold <= 1:
+        raise ValueError("--min-pc-coverage must be in (0, 1]")
+    coverage, families = {}, {}
+    for j, (path, axis) in enumerate(zip(paths, axes)):
+        rows = _table(path)
+        shared, phased = _pgs_columns(next(rows), path)
+        if explicit_threshold and not shared:
+            raise ValueError(f"{axis}: --min-pc-coverage requires verified shared markers. "
+                             "Regenerate this file with pgs.py --robust")
+        prefix = "shared_" if shared else ""
+        stats = coverage[axis] = dict(verified=shared, threshold=threshold if shared else None)
+        seen = np.zeros(len(index), dtype=bool)
+        by_family = {}
+        for row in rows:
+            child = row["IID"]
+            if child not in index:
+                continue
+            i = index[child]
+            if seen[i]:
+                raise ValueError(f"{axis}: duplicate PGS IID {child}")
+            seen[i] = True
+            parents = _parents(row, child, "FATHER_ID", "MOTHER_ID")
+            # Parent IDs outside the genotyped roster are masked in .pgs.txt.
+            # Different sibships can therefore share both FID and missing parents.
+            label = (row["FID"], parents)
+            if not row["FID"] or families.setdefault(home[i], label) != label:
+                raise ValueError(f"{axis}: inconsistent PGS family or parent IDs for {child}")
+            if ped is not None and any(p and p != ped[child][k] for k, p in enumerate(parents)):
+                raise ValueError(f"{axis}: PGS parent disagrees with supplied pedigree for {child}")
+            # GRDR stores maternal ID first in the complete-trio cache.
+            if child in trios and parents[::-1] != trios[child]:
+                raise ValueError(f"{axis}: PGS parents disagree with cached trio for {child}")
+            if shared:
+                covered = _coverage(row, stats, axis)
+                if by_family.setdefault(home[i], covered) != covered:
+                    raise ValueError(f"{axis}: inconsistent shared-marker coverage within a sibship")
+
+            # Put the one observed parent first regardless of parental sex.
+            # For a trio only the two diploid scores are needed. Never downgrade
+            # a failed trio to a duo by using a single haplotype column.
+            arrays["x"][i, j] = _value(row, prefix+"proband")
+            for k, side in enumerate(("paternal", "maternal")):
+                parent = _value(row, prefix+side)
+                if not parents[k]:
+                    if np.isfinite(parent):
+                        raise ValueError(f"{axis}: {side} score without a parent ID for {child}")
+                    continue
+                key = "p2" if k and parents[0] else "p1"
+                arrays[key][i, j] = parent
+                if phased and not parents[1-k] and np.isfinite(parent):
+                    arrays["t1"][i, j] = _value(row, prefix+side+"_haplotype")
+        if not seen.all():
+            raise ValueError(f"{axis}: missing {(~seen).sum()} GRDR child IDs in robust PGS file")
+        if shared and min(stats["min_fraction"], stats["min_mass"]) + 1e-12 < threshold:
+            raise ValueError(
+                f"{axis}: shared marker coverage below --min-pc-coverage {threshold:g} "
+                f"(minimum count fraction {stats['min_fraction']:.5g}, "
+                f"minimum {stats['metric']} mass {stats['min_mass']:.5g}). "
+                "Check marker matching or use --keep to define a common measured roster.")
+        if not np.isfinite(arrays["x"][:, j]).all():
+            raise ValueError(f"{axis}: missing proband scores for GRDR children")
+    result = dict(arrays, axes=axes, baseline=None, format="pgs", pc_coverage=coverage)
+    legacy = [axis for axis, stats in coverage.items() if not stats["verified"]]
+    if legacy:
+        result["warning"] = ("Legacy robust PGS files lack shared-marker metadata for "
+                             + ", ".join(legacy) + ". Coverage cannot be verified for these axes. "
+                             "Regenerate with pgs.py --robust before interpreting the PC adjustment.")
+        warnings.warn(result["warning"], UserWarning, stacklevel=3)
+    return result
+
+
+def read_scores(path, ids, home, baseline=None, pedigree=None, pcs=False, *, design=None,
+                min_pc_coverage=None):
     """Align a score table to unique child IDs and their GRDR nuclear families.
+
+    For projected PCs, pass a list of robust .pgs.txt files, one per axis.
+    Shared scores use identical marker sets for relatives in each family.
+    Read legacy files with a warning when the marker mask cannot be checked.
 
     IID files contain one row per person, an optional FID and all K proportions.
     FID is ignored. With a cached trio or GRDR pedigree, two scores give a midparent.
@@ -154,8 +294,21 @@ def read_scores(path, ids, home, baseline=None, pedigree=None, pcs=False, *, des
             or any(i in MISSING for i in index)):
         raise ValueError("Need unique nonmissing child IDs and one family per child")
     ped = None if pedigree is None else _pedigree(pedigree, index, home)
-    rows = _table(path)
+    paths = list(path) if isinstance(path, (list, tuple)) else [path]
+    if not paths:
+        raise ValueError("Supply at least one score file")
+    if pcs and baseline is not None:
+        raise ValueError("A baseline only applies to ancestry proportions")
+    rows = _table(paths[0])
     names = next(rows)
+    if (len(paths) > 1 or _PGS_IDS <= set(names) or
+            "proband" in names or "shared_proband" in names):
+        if not pcs:
+            raise ValueError("Use --pc-scores for robust PGS files")
+        rows.close()
+        return _pgs_scores(paths, index, home, ped, design, min_pc_coverage)
+    if min_pc_coverage is not None:
+        raise ValueError("--min-pc-coverage applies only to robust PGS files")
     native = {"child", "family", "parent1", "parent2"} <= set(names)
     keys = ("x", "p1", "p2", "t1")
     if native:
@@ -172,8 +325,6 @@ def read_scores(path, ids, home, baseline=None, pedigree=None, pcs=False, *, des
         axes = [c for c in names if c not in iids and c.lstrip("#").lower() != "fid"]
     if len(axes) < (1 if pcs else 2) or not all(axes):
         raise ValueError("Supply at least two named ancestry proportions or one projected PC")
-    if pcs and baseline is not None:
-        raise ValueError("A baseline only applies to ancestry proportions")
     if not pcs:
         baseline = axes[-1] if baseline is None else baseline
         if baseline not in axes:

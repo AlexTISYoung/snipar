@@ -43,9 +43,12 @@ observed-only analyses can start directly from the unpacked genotypes.
    Compare unphased allele counts with phased transmissions in the same
    families. See :doc:`pgs` for model choices and score scaling.
 
-:doc:`Score ancestry and PC transmissions with pgs.py <wfadmix>`
-   Identify transmitted copies in trios and duos, use sibling differences
-   and estimate within-family associations. Reuse the scores in GRDR.
+:ref:`Project PCs with robust PGS weights <pgs_pc_scores>`
+   Score each PC in offspring and parents, then pass all axes to GRDR.
+
+:doc:`Estimate effects of inherited ancestry <wfadmix>`
+   Use haplotype-specific ancestry calls to measure transmissions in
+   trios and duos, and compare siblings with one another.
 
 :doc:`Binary traits in R <pgs_binary>`
    Fit case–control models, check the case counts and read the direct to
@@ -71,7 +74,7 @@ trait, continue to :doc:`heritability_analyses`.
    Family workflow and GWAS <tutorial>
    Reference panels and sibling HBD <ibd_hbd>
    Polygenic scores <pgs>
-   Ancestry and PC scores <wfadmix>
+   Inherited ancestry <wfadmix>
    Binary traits in R <pgs_binary>
    Correlations of SNP effects <correlate>
    Simulations and IBD checks <simulation>

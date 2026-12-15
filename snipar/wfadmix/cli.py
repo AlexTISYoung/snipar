@@ -1,4 +1,4 @@
-"""Ancestry and PC transmission options for pgs.py."""
+"""Local ancestry transmission options for pgs.py."""
 import argparse
 from importlib import import_module
 from pathlib import Path
@@ -7,7 +7,6 @@ from pathlib import Path
 # Keep specialised readers and phasing code out of ordinary PGS analyses.
 _COMMANDS = {
     "score": "Combine local ancestry and parental origin to write scores.tsv",
-    "pc": "Project fixed PC loadings onto offspring, parents and transmitted copies",
     "fit": "Estimate within-family effects from scores.tsv, optionally with --grm",
     "pgs-export": "Export a two-source contrast for pgs.py --robust",
     "phase": "Orient offspring haplotypes using the observed pedigree",
@@ -53,7 +52,7 @@ def transmission(argv):
     if not argv or argv[0] not in _COMMANDS:
         parser = argparse.ArgumentParser(
             prog="pgs.py --transmission",
-            description="Score inherited ancestry or PCs and analyse quantitative traits.",
+            description="Score inherited ancestry and analyse quantitative traits. Use pgs.py --robust with SNP weights for PCs.",
             epilog="Run pgs.py --transmission COMMAND --help for inputs and outputs.")
         sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
         for name, description in _COMMANDS.items():

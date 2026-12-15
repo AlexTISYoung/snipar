@@ -1,62 +1,67 @@
-"""Compare reference-centred PC projections with observed-only PGS scoring."""
+"""Validate ordinary robust PGS scoring against known synthetic transmissions."""
 import csv
 import json
-import math
-import subprocess
-import sys
 from pathlib import Path
 
-from snipar.wfadmix.pc import _compare, table
+from snipar.scripts.pgs import cli
 
-SNIPAR_SHA = "e2afa3c65e486503a97da92f01e18a90862a8e43"
+from .pc_reference import _compare, project, table
 
 
-def compare(projection, vcf, mapfile, out, checkout=None):
-    """Compare against this installation's phased robust PGS scorer, or a pinned replay."""
-    projection = Path(projection).resolve()
-    audit = json.loads((projection / "pc.json").read_text())["audit"]
-    rows = table(projection / "scores.tsv")
-    out = Path(out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
-    if checkout is not None:
-        checkout = Path(checkout).resolve()
-        sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
-        if sha != SNIPAR_SHA:
-            raise ValueError("Omit --checkout for this installation or replay commit " + SNIPAR_SHA)
-        subprocess.run(["git", "diff", "--exit-code", "--quiet", "HEAD", "--", "snipar"], cwd=checkout, check=True)
-        audit["snipar_sha"] = sha
-    else:
-        from importlib.metadata import version
-        audit["snipar_version"] = version("snipar")
-    map_flag = "--map" if checkout is None else "--parent-origin-map"
-    subprocess.run([sys.executable, "-m", "snipar.scripts.pgs", str(out / "snipar"),
-                    "--robust", "--vcf", str(Path(vcf).resolve()), "--vcf-pass-only",
-                    "--no-quality-filter", map_flag, str(Path(mapfile).resolve()),
-                    "--pedigree", str(projection / "pedigree.txt"), "--weights", str(projection / "weights.txt")],
-                   cwd=checkout, check=True)
-    pc, shift = audit["pc"], audit["snipar_center_shift"]
-    # Only compare complete rows. Raw snipar scores can have different
-    # masks for a child's dosage and transmission when calls are ambiguous.
-    complete = {r["family"] for r in table(projection / "coverage.tsv") if int(r["n_used"]) == audit["matched"]}
-    by_id = {r["child"]: r for r in rows}
+def _check(path, rows, pc, shift):
+    reference = {r["child"]: r for r in rows}
     checks = {k: ([], []) for k in ("child", "parent", "transmitted")}
-    with (out / "snipar.pgs.txt").open() as stream:
-        for s in csv.DictReader(stream, delimiter=" "):
-            r = by_id[s["IID"]]
-            if r["family"] not in complete or r["x_" + pc] == "":
-                continue
-            checks["child"][0].append(float(s["proband"]) + shift)
-            checks["child"][1].append(float(r["x_" + pc]))
+
+    def add(key, observed, expected):
+        checks[key][0].append(observed)
+        checks[key][1].append(expected)
+
+    with path.open() as stream:
+        reader = csv.DictReader(stream, delimiter=" ")
+        # The historical tabulation used the proband mean. A supplied A1_FREQ
+        # instead centres the jointly callable scores on the training panel.
+        shared = "shared_proband" in reader.fieldnames
+        prefix = "shared_" if shared else ""
+        if shared:
+            shift = 0.
+        for s in reader:
+            r = reference.pop(s["IID"])
+            add("child", float(s[prefix + "proband"]) + shift, r["x_" + pc])
             for j in "12":
-                if not r["parent"+j]:
+                if not r["parent" + j]:
                     continue
-                role = "paternal" if r["role"+j] == "father" else "maternal"
-                for key, col, term, delta in (("parent", role, "p", shift),
-                                              ("transmitted", role + "_haplotype", "t", shift/2)):
-                    if s[col] != "NA" and math.isfinite(float(s[col])):
-                        checks[key][0].append(float(s[col]) + delta)
-                        checks[key][1].append(float(r[f"{term}{j}_{pc}"]))
-    result = {key: _compare(a, b) for key, (a, b) in checks.items()}
-    report = {"audit": audit, "snipar": result}
+                side = "paternal" if r["role" + j] == "father" else "maternal"
+                add("parent", float(s[prefix + side]) + shift, r[f"p{j}_{pc}"])
+                add("transmitted", float(s[prefix + side + "_haplotype"]) + shift/2, r[f"t{j}_{pc}"])
+    if reference:
+        raise ValueError("Missing children in the robust score comparison")
+    return {key: _compare(a, b) for key, (a, b) in checks.items()}
+
+
+def compare(out, *, vcf=None):
+    """Run the two fixed toy PCs. Only the independent calculation sees the known origins."""
+    out = Path(out)
+    examples = Path(__file__).resolve().parents[1] / "examples"
+    panel = examples / "pc"
+    work = examples / "workbench"
+    if vcf is None:
+        vcf = work / "prepared/phased.vcf"
+    families = list(table(work / "prepared/families.tsv"))
+    # Workbench masks some parental roles. Restore the simulated roles to check
+    # every typed transmission, including single-mother and single-father duos.
+    for row in families:
+        for j in "12":
+            parent = row["parent" + j]
+            if parent:
+                row["role" + j] = "mother" if parent.endswith("_P1") else "father"
+
+    report = {}
+    for pc in ("PC1", "PC3"):
+        ref = out / "reference" / pc
+        rows, audit = project(vcf, families, work / "truth_origins.tsv", panel / "loadings.tsv", pc, ref)
+        cli([str(out / pc), "--robust", "--vcf", str(vcf), "--vcf-pass-only", "--no-quality-filter",
+             "--map", str(panel / "map_@.txt"), "--pedigree", str(ref / "pedigree.txt"),
+             "--weights", str(panel / f"{pc}.weights.txt")])
+        report[pc] = _check(out / f"{pc}.pgs.txt", rows, pc, audit["snipar_center_shift"])
     (out / "comparison.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
-    return result
+    return report

@@ -716,6 +716,9 @@ def main(argv=None, joint12=False):
         rdr_ancestry.arguments(p.add_argument_group("Population heritability from observed ancestry contrasts"))
     args=rdr_inputs.resolve_columns(p.parse_args(argv))
     ancestry_path = (args.ancestry_proportions or args.pc_scores) if joint12 else None
+    if joint12 and args.min_pc_coverage is not None:
+        if not args.pc_scores or not 0 < args.min_pc_coverage <= 1:
+            p.error("--min-pc-coverage requires --pc-scores and a fraction in (0, 1]")
     if joint12 and not ancestry_path and (args.ancestry_baseline or args.ancestry_pedigree):
         p.error("Specify --ancestry-proportions or --pc-scores to use ancestry options")
     if ancestry_path and (args.converged_components or args.ibd_working_weights or args.ibd_working_se
@@ -836,7 +839,8 @@ def main(argv=None, joint12=False):
             p.error("Use a quantitative phenotype retaining its population differences before ancestry standardization")
         try:
             scores = read_scores(ancestry_path, ids, fam, args.ancestry_baseline,
-                                 args.ancestry_pedigree, pcs=args.pc_scores is not None, design=args.design)
+                                 args.ancestry_pedigree, pcs=args.pc_scores is not None, design=args.design,
+                                 min_pc_coverage=args.min_pc_coverage)
         except (ValueError, OSError, csv.Error) as error:
             p.error(str(error))
     if joint12 and args.sibling_differences is True and not use_measured:

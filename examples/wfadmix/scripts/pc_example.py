@@ -1,8 +1,26 @@
 """Derive *synthetic* loading vectors from the independent toy reference."""
 import csv
+import math
 from pathlib import Path
 
 import numpy as np
+
+
+def write_weights(loadings, target):
+    """Use the external panel frequencies with the signed allele in each row."""
+    with loadings.open() as stream:
+        rows = list(csv.DictReader(stream, delimiter="\t"))
+    for pc in ("PC1", "PC3"):
+        with (target / f"{pc}.weights.txt").open("w") as out:
+            print("SNP b A1 A2 A1_FREQ", file=out)
+            for row in rows:
+                # The toy VCF IDs have this convention. Match actual IDs for other data.
+                sid = ":".join(row[k] for k in ("chrom", "pos", "ref", "alt"))
+                a1 = row["a1"]
+                a2 = row["alt"] if a1 == row["ref"] else row["ref"]
+                p = float(row["p"])
+                b = float(row[pc]) / math.sqrt(len(rows) * 2 * p * (1 - p))
+                print(sid, b, a1, a2, row["p"], file=out)
 
 
 def prepare(source, target):
@@ -35,6 +53,7 @@ def prepare(source, target):
             # Exercise both effect allele conventions.
             a1, freq, pair = (ref, 1 - p[j], -vectors[:, j]) if j % 2 else (alt, p[j], vectors[:, j])
             print(c, pos, ref, alt, a1, *(f"{x:.12g}" for x in (freq, *pair)), sep="\t", file=stream)
+    write_weights(target / "loadings.tsv", target)
     with (source / "samples.tsv").open() as inp, (target / "parent_phenotypes.tsv").open("w") as out:
         print("parent\ty", file=out)
         for row in csv.DictReader(inp, delimiter="\t"):

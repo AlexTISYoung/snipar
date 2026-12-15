@@ -147,6 +147,10 @@ requires the effects and sampling covariances for its chosen model.
 ``pgs.py`` can select a named weight column from text with matching SNP
 and allele columns. The score reader and writer live in ``snipar.pgs``.
 Saved scores start with ``FID IID`` and may include both parent IDs.
+For :ref:`projected PCs <pgs_pc_scores>`, pass the complete robust
+``.pgs.txt`` files directly to ``snipar-rdr joint12 --pc-scores``.
+For :doc:`local ancestry <wfadmix>`, pass the ``scores.tsv`` from
+``pgs.py --transmission score`` to ``--ancestry-proportions``.
 
 LD scores use gzip TSV with ``CHR SNP BP L2``. Older whitespace files
 with recognized column names remain readable. The NPZ cache produced by

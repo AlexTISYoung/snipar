@@ -217,7 +217,7 @@ class Guide:
         self.start("Release note   /   Statistical genetics", "Within-family admixture in SNIPar",
                    "Start with statistically phased VCFs and unknown ancestry. Estimate the association of a trait with inherited ancestry differences among relatives.")
         self.flow()
-        self.para("Run <b>pgs.py --transmission</b> followed by the command in the middle column. Supply --pedigree or --king with --agesex. Use one source model across batches. Direct projection skips steps 3 and 6.",size=9.7,lead=14)
+        self.para("Use <b>pgs.py --transmission</b> for local ancestry and <b>pgs.py --robust</b> for fixed PCs (guide, p. 26). Supply --pedigree or --king with --agesex. Use one source model across batches. Direct projection skips steps 3 and 6.",size=9.7,lead=14)
         self.para("<b>Read the scale.</b> With --scale_phen, each slope is in phenotype SDs per full source fraction replacing the baseline. The exposure stays on its original scale. Do not infer eligibility from tiny positive ancestry calls.",size=9.7,lead=14)
         self.note("Chromosome 22  /  150 simulated families from 1000 Genomes",
                   "With switch errors and donors grouped without source labels, FLARE correctly labeled 97.97% of haplotype length and Gnomix 97.50%. Gnomix had slightly smaller error in within-family contrasts. The paired comparison was inconclusive.")
@@ -247,7 +247,7 @@ cat runs/demo/estimates.json""")
             ["COMPLETE", "All requested stages finished"]], [171,338], row=22)
         self.para("The phenotype SD uses 88 scored offspring. Coverage and design checks leave 87 children in 47 families. This test includes synthetic switches. Page 12 starts the chromosome experiment.")
         self.h("Jump to a section")
-        for pg, desc in [(3,"File conventions and manual commands"),(4,"Parental origin, unknown sources and choice of local ancestry method"),(7,"Scores, joint contrasts, uncertainty and sparse relatedness"),(10,"When to reuse pgs.py and how to check its robust estimate"),(12,"Reproduce the 1000 Genomes experiment and compare callers"),(18,"Budget memory, disk and CPU time"),(19,"Track ancestry and phenotype assortment through generation 20"),(22,"Rehearse All of Us, run a private pilot and check donor transfer"),(26,"PC projections, transmission checks and negative controls"),(27,"Interpretation, safeguards and references")]:
+        for pg, desc in [(3,"File conventions and manual commands"),(4,"Parental origin, unknown sources and choice of local ancestry method"),(7,"Scores, joint contrasts, uncertainty and sparse relatedness"),(10,"When to reuse pgs.py and how to check its robust estimate"),(12,"Reproduce the 1000 Genomes experiment and compare callers"),(18,"Budget memory, disk and CPU time"),(19,"Track ancestry and phenotype assortment through generation 20"),(22,"Rehearse All of Us, run a private pilot and check donor transfer"),(26,"PC projections, marker coverage and GRDR"),(27,"Interpretation, safeguards and references")]:
             self.label(M+1,self.y+10,f"{pg:02d}","Bold",9.2,TEAL)
             self.label(M+30,self.y+10,desc,"Sans",9.4,NAVY)
             self.c.linkRect("", "p"+str(pg), (M,H-self.y-14,W-M,H-self.y+2), relative=0, thickness=0)
@@ -802,27 +802,27 @@ LAI=flare PILOT_MAX_PEOPLE=1000 PILOT_SEED=20261203 BATCH_PEOPLE=64 \
         self.end()
 
     def pc_checks(self):
-        self.start("Diagnostics   /   Alternative exposures", "Check what a PC transmits",
-                   "A projected principal component (PC) is an allele score. Related people can transmit different PC values even when their source fractions coincide.")
-        self.h("Repeat the known-path example on page 3")
-        self.code(r"""pgs.py --transmission pc --pedigree toy/pedigree.txt --vcf toy/prepared/phased.vcf \
-  --loadings examples/pc/loadings.tsv --pc PC1 \
-  --orientation toy/truth/orientation.tsv --ancestry toy/truth/scores.tsv \
-  --source A --phenofile toy/phenotype.txt --phen height --scale_phen \
-  --out toy/pc
-cat toy/pc/pc.json""")
-        self.para("Use fixed loadings from unrelated discovery samples. Match chrom, pos, ref, alt, effect allele a1, its frequency p and the chosen PC column. Use --map in place of --orientation to compute parental origin. Keep the same phased copy order throughout.")
-        self.h("Compare transmission contrasts before fitting outcomes")
-        self.para("In transmission_variation, squared alignment is (Σ D<sub>PC</sub> D<sub>A</sub>)² / (Σ D<sub>PC</sub>² Σ D<sub>A</sub>²). The last column gives the share of PC contrast sum of squares from families where every absolute A contrast is at most 0.01. Both diagnostics use raw contrasts before adjustment or phenotype selection.")
-        self.table(["Design", "Families", "Children", "Squared alignment", "PC share"],[
-            ["Trios","16","20","0.963","0.72%"],
-            ["Duos","16","20","0.934","0.18%"],
-            ["Siblings","16","48","0.976","0.00%"],
-            ["Pooled","48","88","0.966","0.33%"]],[103,77,78,151,100],align=(1,2,3,4),emph=(3,),row=21)
-        self.para("The child estimate is 1.087 SD per PC1 unit (SE 0.332). A small realized transmission difference can occur in a mixed family. Check single-source simulations separately. Within-source alleles may tag trait effects even when ancestry transmission is zero.")
-        self.h("Independent checks")
-        self.para("Use python run.py compare-pgs (docs/pc.md) to check ordinary PGS scoring. All 60 transmitted scores agreed within 10⁻¹⁵ here. Use --parent-phenofile and --parent-phen for a parental outcome measured before the child could affect it. If transmission predicts that outcome, examine phase, selection and residual family structure.")
-        self.note("Interpretation", "High correlation across individuals does not establish equivalence within families. Keep PC results in their own score units. A negative control can reveal problems but cannot prove causal identification.")
+        self.start("Diagnostics   /   Fixed PC loadings", "Project PCs with robust family scores",
+                   "A projected PC is a weighted sum of allele counts. Score each axis once, then give GRDR the files together to estimate their within-family effects.")
+        self.h("Use the synthetic families from page 3")
+        self.code(r"""for pc in PC1 PC3
+do
+  pgs.py "toy/$pc" --robust --weights "examples/pc/$pc.weights.txt" \
+    --pedigree toy/pedigree.txt --vcf toy/prepared/phased.vcf \
+    --vcf-pass-only --no-quality-filter --map 'examples/pc/map_@.txt'
+done""")
+        self.para("Use SNP, b, A1 and A2, preferably with A1_FREQ from an independent training sample. For standardized loadings, divide by the marker SD and retain the training scale (docs/pc.md). The toy VCF is already filtered. Apply study filters to real data.")
+        self.h("Check which markers contribute to each family")
+        self.para("If a mother has a missing genotype, scoring her transmitted copy at that site can create a spurious difference from half her score. The shared_ columns omit the site for the whole family. GRDR checks both the fraction of markers retained and their share of squared loading mass for every measured child and PC.")
+        self.table(["Axis", "Fewest markers", "Minimum mass", "Largest score error"],[
+            ["PC1","199 of 200","99.45%","4.44 × 10⁻¹⁶"],
+            ["PC3","199 of 200","98.86%","1.11 × 10⁻¹⁶"]],[69,133,128,179],align=(1,2,3),row=22)
+        self.para("We masked one call each in a sibling, a trio mother and a duo child. Seven of 88 children lost one marker. We checked child, parent and transmitted scores against known transmissions on the same markers. Both PCs passed the default 98% threshold and failed at 100%.")
+        self.h("Fit a quantitative trait in a study with a prepared IBD design")
+        self.code(r"""snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+  --trait height --covariates age sex \
+  --pc-scores PC1.pgs.txt PC3.pgs.txt --out height.pc""")
+        self.note("Check the analysis sample", "Use a phenotype that retains variation along the selected PCs. GRDR matches by child ID and reports coverage in ancestry.pc_coverage. For older files without coverage, rescore from the genotypes.")
         self.end()
 
     def report(self):
