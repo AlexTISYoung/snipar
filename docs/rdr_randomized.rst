@@ -123,14 +123,14 @@ This two-chromosome example requires the IBD calls, mask, origins and genetic
 map for exactly those chromosomes. Restrict every input together for a pilot.
 Use the full autosomal panel for genome-wide estimates. A reduced panel changes
 which variants or segments can explain the trait. The existing genotype quality
-filters and ``--family-ld``, ``--maf-ld``, ``--maf-breaks``, ``--reference-weights`` and
+filters and ``--study-ld``, ``--family-ld``, ``--maf-ld``, ``--maf-breaks``, ``--reference-weights`` and
 ``--phase-vcf`` or ``--phase-bgen`` options have the same meaning as in ``snp-grm``. Name the
 disjoint groups to sum with ``--rare-bins`` and ``--common-bins``. For a
 heterogeneous cohort in which residual variance could track marker distances,
 use ``--between-only`` for the marker equations. The joint analysis retains
 the within-sibship IBD contribution. See :doc:`rdr_snp` for adjustment of
 marker distances and residual variance in the exact analysis. With raw
-genotypes, ``--family-ld`` adds one annotation scan before fitting. A
+genotypes, either ``--study-ld`` or ``--family-ld`` adds one annotation scan before fitting. A
 fitted-covariance run therefore reads three times. The same bin assignments
 are used on both fit scans. Saved matrix input needs no annotation scan.
 

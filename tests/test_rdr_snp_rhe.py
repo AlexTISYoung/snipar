@@ -131,7 +131,8 @@ def test_invalid_inputs():
         f.finish()
 
 
-def test_family_ld_cli_panel_and_replay(tmp_path):
+@pytest.mark.parametrize("kind", ["family_ld", "study_ld"])
+def test_family_ld_cli_panel_and_replay(tmp_path, kind):
     import gzip
     import json
     from test_rdr import check
@@ -141,8 +142,8 @@ def test_family_ld_cli_panel_and_replay(tmp_path):
     check(tmp_path)
     simulate_panel(tmp_path)
     inputs = ["--vcf", str(tmp_path / "chip.vcf"), "--pedigree", str(tmp_path / "ped"),
-              "--origins", str(tmp_path / "orig.bp"), "--family-ld",
-              "--family-ld-radius", "200", "--maf-breaks", ".01"]
+              "--origins", str(tmp_path / "orig.bp"), "--" + kind.replace("_", "-"),
+              "--ld-radius", "200", "--maf-breaks", ".01"]
     exact = tmp_path / "exact"
     pilot = tmp_path / "pilot"
     main(["snp-grm", *inputs, "--out", str(exact)])
@@ -150,11 +151,14 @@ def test_family_ld_cli_panel_and_replay(tmp_path):
           "--block-size", "5", "--probes", "128", "--fitted-component-se",
           "--component-se-probes", "32", "--out", str(pilot)])
     def read(path):
-        with gzip.open(path / "family_ld.tsv.gz", "rt") as f:
+        with gzip.open(path / (kind + ".tsv.gz"), "rt") as f:
             return f.read()
     assert read(exact) == read(pilot)
     manifest = json.loads((exact / "manifest.json").read_text())
-    assert [b["markers"] for b in manifest["bins"]] == [24, 24]
+    if kind == "study_ld":
+        assert manifest[kind]["sample_size"] == 18
+        assert "ld_mac" in read(exact)
+    assert len(manifest["bins"]) == 2 and sum(b["markers"] for b in manifest["bins"]) == 48
     qc = json.loads((pilot / "fit.json").read_text())
     assert qc["marker_scans"] == 3
     assert qc["fitted_component_se"]["feature_replay_verified"]

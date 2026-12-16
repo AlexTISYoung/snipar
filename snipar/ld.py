@@ -1,3 +1,6 @@
+from collections import deque, namedtuple
+from operator import index
+
 from numba import get_num_threads, njit, prange, types
 from numba.extending import intrinsic
 import numpy as np
@@ -217,6 +220,104 @@ def _ld_partner_tile(center, partner, center_moments, partner_moments, center_ma
             if center_start + i != partner_start + j:
                 score += _packed_r2(first, partner[j], first_moments, partner_moments[j], samples)
         scores[i] = score
+
+
+_LDWindow = namedtuple("_LDWindow", "pos packed moments var valid scores mac")
+
+
+def _pack_window(pos, calls):
+    samples = calls.shape[1]
+    packed = np.empty((len(pos), 3, (samples + 63) // 64), dtype=np.uint64)
+    pack_ld_hardcalls(calls.T, packed)
+    moments, _ = _packed_moments(packed, np.arange(len(pos)))
+    # Only reuse cached moments when both markers have the full sample.
+    # Equal called counts in two tiles can refer to different individuals.
+    var = _packed_variances(moments, samples)
+    n, x, xx = moments.T
+    valid = (n >= 3) & (n * xx > x * x)
+    mac = np.minimum(x, 2*n - x)
+    return _LDWindow(pos.copy(), packed, moments, var, valid, np.where(valid, 1., np.nan), mac)
+
+
+@njit(cache=True, parallel=True)
+def _score_window(current, older, same, samples, radius, terms):
+    # Each ordered pair with i later than j supplies both scores. Separate
+    # the two updates to avoid races and preserve genomic summation order
+    # across different reader block sizes and thread counts.
+    x_pos, x_packed, x_moments, x_var, x_valid, x_scores, _ = current
+    y_pos, y_packed, y_moments, y_var, y_valid, y_scores, _ = older
+    for i in prange(len(x_pos)):
+        if not x_valid[i]:
+            continue
+        first = np.searchsorted(y_pos, x_pos[i] - radius)
+        score = x_scores[i]
+        for j in range(first, np.int64(i) if same else len(y_pos)):
+            if y_valid[j]:
+                term = _packed_r2(x_packed[i], y_packed[j],
+                                  x_moments[i], y_moments[j], samples,
+                                  x_var[i], y_var[j])
+                terms[i, j] = term
+                score += term
+        x_scores[i] = score
+    for j in range(len(y_pos)):
+        if not y_valid[j]:
+            continue
+        stop = np.searchsorted(x_pos, y_pos[j] + radius, side='right')
+        score = y_scores[j]
+        for i in range(j + 1 if same else 0, stop):
+            if x_valid[i]:
+                score += terms[i, j]
+        y_scores[j] = score
+
+
+def stream_study_ld(tiles, radius=500000):
+    """Yield (local LD score, minor allele count) in order on one chromosome.
+
+    Supply sorted (base-pair positions, markers x samples hard calls) tiles
+    with the same people throughout. Negative calls are missing. Scores start
+    at one and include signed, pairwise-complete, sample-size corrected r²
+    within the inclusive radius. Constant markers and markers with fewer than
+    three calls yield NaN and make no contribution to their neighbours.
+    """
+    radius = index(radius)
+    if radius < 0:
+        raise ValueError("LD radius must be nonnegative")
+    width = 256
+    terms = np.empty((width, width))
+    active = deque()
+    samples = last = None
+    for positions, calls in tiles:
+        pos = np.asarray(positions)
+        calls = np.asarray(calls)
+        if pos.ndim != 1 or calls.ndim != 2 or len(pos) != len(calls):
+            raise ValueError("Expected one position per row of marker-by-sample hard calls")
+        if samples is None:
+            samples = calls.shape[1]
+        if calls.shape[1] != samples:
+            raise ValueError("LD sample count changed between tiles")
+        if not len(pos):
+            continue
+        if calls.dtype.kind not in "iu" or np.any(calls > 2):
+            raise ValueError("Expected integer 0/1/2 hard calls or negative missing values")
+        if pos.dtype.kind == "f" and (not np.isfinite(pos).all() or np.any(pos != np.floor(pos))):
+            raise ValueError("LD positions must be finite base-pair coordinates")
+        pos = pos.astype(np.int64, copy=False)
+        if (last is not None and pos[0] < last) or np.any(pos[1:] < pos[:-1]):
+            raise ValueError("LD positions must be sorted across tiles")
+        last = int(pos[-1])
+        for start in range(0, len(pos), width):
+            while active and active[0].pos[-1] < pos[start] - radius:
+                done = active.popleft()
+                yield from zip(done.scores, done.mac)
+            sl = slice(start, start + width)
+            current = _pack_window(pos[sl], calls[sl])
+            for older in active:
+                _score_window(current, older, False, samples, radius, terms)
+            _score_window(current, current, True, samples, radius, terms)
+            active.append(current)
+    while active:
+        done = active.popleft()
+        yield from zip(done.scores, done.mac)
 
 
 def _read_packed_ld(source, markers, words):

@@ -324,7 +324,7 @@ a single row. The original ``.estimates.tsv`` includes each individual
 Frequency and LD bins for WGS
 -----------------------------
 
-For an all-ancestry family sample, use ``--family-ld`` to define a single
+For an all-ancestry family sample, use ``--study-ld`` to define a single
 panel before selecting on any phenotype. Retain genotyped relatives without
 phenotypes. Supply only the intended study samples in the genotype files.
 SNIPar counts **all called alleles in those files** for MAF, including parents
@@ -339,7 +339,7 @@ sums at 1%::
 
    snipar-rdr snp-grm --vcf autosomes.vcf.gz --pedigree pedigree.tsv \
        --genotyped genotyped.tsv --origins origins.tsv --map autosomes.map \
-       --mask mask.tsv --family-ld --maf-breaks .001 .01 .10 \
+       --mask mask.tsv --study-ld --maf-breaks .001 .01 .10 \
        --min-maf .0001 --min-call-rate .99 --transmission-qc --out wgs.matrices
 
    snipar-rdr snp-fit --matrices wgs.matrices --phenotypes traits.tsv \
@@ -356,8 +356,52 @@ be positive even if no variant in that bin has a direct effect. The fitted
 covariance addresses sampling uncertainty under a model. It cannot correct
 a change of estimand caused by heterogeneous effects or tagging.
 
-How the family LD score works
+Estimating LD in a subsample
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Only the split into low and high LD uses the subsample. The full pedigree
+contributes to both genotype and transmission matrices, and phenotype
+selection takes place at fit time. With ``--study-ld``, SNIPar shuffles
+eligible offspring and takes the first child in each distinct pedigree
+block up to ``--ld-sample-size 3000``. Put connected families in the same
+``block_id``. Use a common roster and ``--ld-seed 87131`` across analyses.
+Increasing the cap at the same seed keeps the original panel. If there are
+fewer than 3,000 blocks all available blocks contribute one child.
+
+In one additional scan, the packed hard-call routines in ``snipar.ld``
+compute each pair once. The score starts at one and adds
+:math:`r^2-(1-r^2)/(n-2)` for other polymorphic SNPs within 500 kb on either
+side. The correlation and :math:`n` use jointly called genotypes. Pairs
+with fewer than three observations or zero variance contribute zero.
+Specify ``--ld-radius BP`` to change the physical radius. The scan skips
+parental phasing. It uses at most eight threads by default, subject to the
+available CPU and Numba limits. Set ``--threads`` for a different limit.
+
+The MAF boundaries apply to the full input. A site on a boundary enters
+the higher frequency band. Divide each band at the median supported LD
+score across the supplied chromosomes. Retain negative contributions.
+Ties and markers without LD scores enter LD-low. A constant SNP in the
+panel can still segregate in other families.
+
+* Inspect ``study_ld`` in ``manifest.json`` for sample size, seed, median
+  score, number without a score and number with fewer than five minor
+  alleles per band. A warning above 5% unsupported is a diagnostic.
+  Consider increasing the LD sample if the rarest band has many such SNPs.
+* The file ``study_ld.tsv.gz`` records
+  ``variant_id maf ld_score ld_mac bin``. MAF is for the full study, and
+  ``ld_mac`` is the panel minor allele count. Undefined scores are ``NA``
+  and are excluded from medians and neighbours' sums. Keep this file in
+  the cohort environment. Use ``--bins study_ld.tsv.gz`` to reuse labels on
+  exactly the same input panel, or reuse the saved matrices across traits.
+* The LD panel is a computational approximation for grouping SNPs. In
+  a mixed population dosage LD also reflects ancestry differences. These
+  scores are not calibrated for summary-statistic LD score regression.
+
+Optional transmission LD
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Use ``--family-ld`` to rank SNPs by LD between observable transmissions
+across the full roster. This option uses the same frequency and QC rules.
 
 Two nearby variants often travel together when a parent transmits one
 chromosome to a child. For two siblings with neither parent typed, their
@@ -407,7 +451,7 @@ numbers of transmitting families can affect which variants enter each group.
 If fixed labels are available, ``--bins`` accepts ``variant_id bin``.
 For replication of earlier analyses, ``--maf-ld`` accepts a nonnegative
 external ``variant_id maf ld_score`` table. Both options are mutually
-exclusive with ``--family-ld``. External weighting and the research
+exclusive with ``--study-ld`` and ``--family-ld``. External weighting and the research
 heterozygosity contrast still require independent frequencies.
 
 Residual variance and marker distances

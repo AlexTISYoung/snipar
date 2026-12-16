@@ -33,7 +33,8 @@ def test_complete_components_survive_order_and_id_reversal(tmp_path):
 
 @pytest.mark.parametrize("map_arg", ["default", "autosomes.map", "my maps/chr@.txt"])
 @pytest.mark.parametrize("pilot, command", [("0", "snp-grm"), ("1", "snp-rhe")])
-def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command):
+@pytest.mark.parametrize("ld_options", [{}, {"LD_SAMPLE_SIZE": "1500", "LD_SEED": "0"}])
+def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command, ld_options):
     driver = EXAMPLES / "wgs_ldms.sh"
     for name in ("design.sqlite", "diploid.npz", "origins", "panel.vcf", "pheno", "autosomes.map"):
         (tmp_path / name).write_text("fixture\n")
@@ -41,11 +42,12 @@ def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command):
     capture = tmp_path / "record-args"
     capture.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$1.args"\n')
     capture.chmod(0o755)
-    env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), WGS_ORIGINS="origins", RHE_PILOT_ONLY=pilot)
+    env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), WGS_ORIGINS="origins",
+               RHE_PILOT_ONLY=pilot, **ld_options)
     subprocess.run(["bash", driver, ".", ".", "vcfs", map_arg, "out", "pheno", "height"],
                    check=True, cwd=tmp_path, env=env)
     args = (tmp_path / f"{command}.args").read_text().splitlines()
-    check_family_ld(args)
+    check_study_ld(args, ld_options)
     if map_arg == "default":
         assert "--map" not in args
     else:
@@ -53,11 +55,13 @@ def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command):
         assert args[args.index("--map") + 1] == map_arg
 
 
-def check_family_ld(args):
+def check_study_ld(args, options):
     assert "--maf-ld" not in args and "--reference-weights" not in args
     assert "--duo-het-below" not in args and "--transmission-qc" in args
-    start = args.index("--family-ld")
-    assert args[start + 1:start + 9] == [
+    assert "--family-ld" not in args
+    start = args.index("--study-ld")
+    assert args[start + 1:start + 13] == [
+        "--ld-sample-size", options.get("LD_SAMPLE_SIZE", "3000"), "--ld-seed", options.get("LD_SEED", "87131"),
         "--maf-breaks", ".001", ".01", ".10", "--min-maf", "0.0001", "--min-call-rate", ".99"
     ]
 
@@ -81,12 +85,13 @@ def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path):
         'if [ "$1" = design ]; then echo fixture > out/matched/design.sqlite; fi\n'
     )
     capture.chmod(0o755)
+    ld_options = {"LD_SAMPLE_SIZE": "2000", "LD_SEED": "900"}
     env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), PYTHON=str(join),
-               PHASE_SCAFFOLD_LIST="select-from-saved-run", VARIANCE_COVARIATES="pc1 pc2")
+               PHASE_SCAFFOLD_LIST="select-from-saved-run", VARIANCE_COVARIATES="pc1 pc2", **ld_options)
     subprocess.run(["bash", EXAMPLES / "wgs_chromosome_pilot.sh", ".", "chr22", "2", "panel.vcf",
                     "out", "pheno", "height", "age", "pc1", "pc2"], check=True, cwd=tmp_path, env=env)
     args = (tmp_path / "snp-grm.args").read_text().splitlines()
-    check_family_ld(args)
+    check_study_ld(args, ld_options)
     assert args[args.index("--vcf") + 1] == "panel.vcf"
     assert args[args.index("--phase-vcf") + 1] == str(scaffold.resolve())
     assert args[args.index("--map") + 1] == "chr22.map"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Compute pooled MAF and local transmission LD in the supplied family VCFs.
+# Estimate MAF in the family VCFs and dosage LD in a random subset of offspring.
 set -euo pipefail
 [[ $# -ge 7 ]] || { echo "Usage: $0 RUN CHROM CUTOFF CHROM_WGS_VCF NEW_DIR PHENOTYPES TRAIT [COVARIATES...]" >&2; exit 2; }
 if [[ -n "${WGS_REFERENCE_WEIGHTS+x}${DUO_HET_BELOW+x}" ]]; then
-  echo "Unset WGS_REFERENCE_WEIGHTS and DUO_HET_BELOW. This workflow uses family VCF frequencies and transmission LD." >&2
+  echo "Unset WGS_REFERENCE_WEIGHTS and DUO_HET_BELOW. This workflow uses family VCF frequencies and study LD." >&2
   exit 2
 fi
 if [[ ! -s "$6" || ! -f "$6" ]]; then

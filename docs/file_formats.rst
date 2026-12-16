@@ -157,7 +157,13 @@ For :doc:`local ancestry <wfadmix>`, pass the ``scores.tsv`` from
 LD scores use gzip TSV with ``CHR SNP BP L2``. Older whitespace files
 with recognized column names remain readable. The NPZ cache produced by
 ``snipar.family_ld_reference`` holds family-specific reference statistics.
-For WGS, ``snipar-rdr snp-grm --family-ld`` writes ``family_ld.tsv.gz``
+For WGS, ``snipar-rdr snp-grm --study-ld`` writes ``study_ld.tsv.gz``
+with ``variant_id maf ld_score ld_mac bin``. MAF uses the full study.
+The minor allele count and dosage LD score use a random panel with one
+child per sampled pedigree block. A constant marker or fewer than three
+calls in this panel gives an ``NA`` score.
+
+Alternatively ``snipar-rdr snp-grm --family-ld`` writes ``family_ld.tsv.gz``
 with ``variant_id maf ld_score informative_blocks bin``. Here ``NA`` means
 fewer than two informative pedigree blocks. This file can be read with
 ``--bins`` on the same panel. The historical ``--maf-ld`` input is a separate

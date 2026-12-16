@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Compute pooled MAF and local transmission LD in the supplied family VCFs.
+# Estimate MAF in the family VCFs and dosage LD in a random subset of offspring.
 set -euo pipefail
 [[ $# -ge 7 ]] || { echo "Usage: $0 RUN CUTOFF_DIR VCF_LIST MAP NEW_DIR PHENOTYPES TRAIT [COVARIATES...]" >&2; exit 2; }
 if [[ -n "${WGS_REFERENCE_WEIGHTS+x}${DUO_HET_BELOW+x}" ]]; then
-  echo "Unset WGS_REFERENCE_WEIGHTS and DUO_HET_BELOW. This workflow uses family VCF frequencies and transmission LD." >&2
+  echo "Unset WGS_REFERENCE_WEIGHTS and DUO_HET_BELOW. This workflow uses family VCF frequencies and study LD." >&2
   exit 2
 fi
 if [[ ! -s "$6" || ! -f "$6" ]]; then
@@ -50,7 +50,8 @@ bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
   --origins "$run/joined/origins.tsv" --bins 8 --tile-mib "${SNP_TILE_MIB:-512}" --out "$out/plan.json"
 inputs=(--vcf "${vcfs[@]}" --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
   ${phase[@]+"${phase[@]}"} --origins "$origins" ${map_args[@]+"${map_args[@]}"} --mask "$run/joined/mask.tsv" \
-  --family-ld --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc)
+  --study-ld --ld-sample-size "${LD_SAMPLE_SIZE:-3000}" --ld-seed "${LD_SEED:-87131}" \
+  --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc)
 if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
   if [[ -n "${DISTANCE_COVARIATES:-}${VARIANCE_COVARIATES:-}" ]]; then
     echo "The randomized pilot uses between-family marker scores only. Use the exact pipeline for variance or distance adjustment." >&2

@@ -9,6 +9,8 @@ import pytest
 
 from snipar.rdr_snp_matrices import (
     SNPBlock,
+    FamilyRoster,
+    _ld_panel,
     build_snp_grms,
     excluded_family_pairs,
     maf_ld_groups,
@@ -49,6 +51,56 @@ def inputs():
     side[1, [3, 5]] = [1, 0]  # b0 unsupported, so b siblings use whole-dosage contrast
     side[2, [2, 3]] = [0, 1]  # Directly typed parent pb is missing: b fallback
     return ids, g, hp, side
+
+
+def test_ld_sample_is_nested_stable_and_one_child_per_block(tmp_path):
+    ids, g, hp, side = inputs()
+    path = pedigree(tmp_path)
+    # Two distinct nuclear families in the same connected pedigree.
+    path.write_text(path.read_text().replace("\tw\ty\n", "\tw\tx\n"))
+    r = FamilyRoster(ids, path)
+    sample = _ld_panel(r, 100, 29)
+    assert len(sample) == 3
+    assert len(set(np.asarray(ids)[sample]).intersection(ids[:4])) == 1
+    r2 = FamilyRoster(ids[::-1], path)
+    np.testing.assert_array_equal(r.samples[sample], r2.samples[_ld_panel(r2, 3, 29)])
+    with pytest.raises(ValueError, match="at least three"):
+        _ld_panel(r, 2, 23)
+    with pytest.raises(ValueError, match="seed"):
+        _ld_panel(r, 3, -1)
+
+
+def test_study_ld_full_maf_and_panel_qc(tmp_path):
+    ids, g, hp, side = inputs()
+    path = pedigree(tmp_path)
+    r = FamilyRoster(ids, path)
+    pick = _ld_panel(r, 3, 55)
+    np.testing.assert_array_equal(pick, _ld_panel(r, 100, 55)[:3])
+    calls = np.zeros((5, len(ids)), np.int8)
+    calls[:, pick] = [[0, 1, 2], [0, 1, 2], [1, 1, 0], [0, 0, 0], [-1, 0, 1]]
+    calls[3, -1] = 1  # polymorphic only in a parent
+    block = SNPBlock(list("abcde"), ["1"]*5, [1,2,3,4,5], calls)
+    out = tmp_path / "sample"
+    kwargs = dict(min_call_rate=.8, min_maf=0)
+    m = build_snp_grms([block], ids, path, out, study_ld=True, ld_sample_size=3, ld_seed=55,
+                        maf_breaks=[.1], **kwargs)
+    with gzip.open(out / "study_ld.tsv.gz", "rt") as f:
+        table = {r["variant_id"]:r for r in csv.DictReader(f, delimiter="\t")}
+    assert float(table["a"]["maf"]) == pytest.approx(3/20)
+    assert float(table["d"]["maf"]) == pytest.approx(1/20)
+    assert table["d"]["bin"] == "maf1_ld_low" and table["d"]["ld_score"] == "NA"
+    assert table["e"]["ld_score"] == "NA" and table["e"]["ld_mac"] == "1"
+    assert table["a"]["ld_mac"] == "3" and float(table["a"]["ld_score"]) == pytest.approx(2.5)
+    assert m["study_ld"]["bands"]["maf1"]["unsupported"] == 2
+    assert m["study_ld"]["sample_size"] == 3 and m["study_ld"]["seed"] == 55
+    assert m["children"] == 6 and m["samples"] == 10
+    manual = tmp_path / "manual"
+    build_snp_grms([block], ids, path, manual, bins_file=out / "study_ld.tsv.gz", **kwargs)
+    for b in m["bins"]:
+        for k in ("K","Q"):
+            np.testing.assert_array_equal(np.load(out / b[k]), np.load(manual / b[k]))
+    with pytest.raises(ValueError, match="only one"):
+        build_snp_grms([block], ids, path, tmp_path / "conflict", study_ld=True, family_ld=True)
 
 
 def test_in_sample_ld_mixed_pedigree_and_reuse(tmp_path):
