@@ -50,7 +50,7 @@ bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
   --origins "$run/joined/origins.tsv" --bins 8 --tile-mib "${SNP_TILE_MIB:-512}" --out "$out/plan.json"
 inputs=(--vcf "${vcfs[@]}" --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
   ${phase[@]+"${phase[@]}"} --origins "$origins" ${map_args[@]+"${map_args[@]}"} --mask "$run/joined/mask.tsv" \
-  --study-ld --ld-sample-size "${LD_SAMPLE_SIZE:-3000}" --ld-seed "${LD_SEED:-87131}" \
+  --study-ld --ld-sample-size "${LD_SAMPLE_SIZE:-20000}" --ld-seed "${LD_SEED:-87131}" \
   --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc)
 if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
   if [[ -n "${DISTANCE_COVARIATES:-}${VARIANCE_COVARIATES:-}" ]]; then

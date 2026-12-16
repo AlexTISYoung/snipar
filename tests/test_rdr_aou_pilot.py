@@ -61,12 +61,13 @@ def check_study_ld(args, options):
     assert "--family-ld" not in args
     start = args.index("--study-ld")
     assert args[start + 1:start + 13] == [
-        "--ld-sample-size", options.get("LD_SAMPLE_SIZE", "3000"), "--ld-seed", options.get("LD_SEED", "87131"),
+        "--ld-sample-size", options.get("LD_SAMPLE_SIZE", "20000"), "--ld-seed", options.get("LD_SEED", "87131"),
         "--maf-breaks", ".001", ".01", ".10", "--min-maf", "0.0001", "--min-call-rate", ".99"
     ]
 
 
-def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path):
+@pytest.mark.parametrize("ld_options", [{}, {"LD_SAMPLE_SIZE": "2000", "LD_SEED": "900"}])
+def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path, ld_options):
     # Stub rejoining and snipar-rdr to exercise the shell scripts together.
     (tmp_path / "inputs").mkdir()
     (tmp_path / "inputs/manifest.tsv").write_text(
@@ -85,7 +86,6 @@ def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path):
         'if [ "$1" = design ]; then echo fixture > out/matched/design.sqlite; fi\n'
     )
     capture.chmod(0o755)
-    ld_options = {"LD_SAMPLE_SIZE": "2000", "LD_SEED": "900"}
     env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), PYTHON=str(join),
                PHASE_SCAFFOLD_LIST="select-from-saved-run", VARIANCE_COVARIATES="pc1 pc2", **ld_options)
     subprocess.run(["bash", EXAMPLES / "wgs_chromosome_pilot.sh", ".", "chr22", "2", "panel.vcf",

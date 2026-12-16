@@ -156,6 +156,7 @@ def test_family_ld_cli_panel_and_replay(tmp_path, kind):
     assert read(exact) == read(pilot)
     manifest = json.loads((exact / "manifest.json").read_text())
     if kind == "study_ld":
+        assert manifest[kind]["requested_size"] == 20_000
         assert manifest[kind]["sample_size"] == 18
         assert "ld_mac" in read(exact)
     assert len(manifest["bins"]) == 2 and sum(b["markers"] for b in manifest["bins"]) == 48

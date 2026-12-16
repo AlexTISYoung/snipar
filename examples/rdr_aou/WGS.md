@@ -4,7 +4,7 @@ This example uses a quantitative trait. For a 0/1 endpoint, first follow the [ph
 
 Fit height on the same family roster using segment IBD alone, eight WGS SNP kernels alone, and all eight kernels jointly with residual IBD. A family contributes through its observed transmissions. Within each bin the genetic kernel uses standardized child allele counts and the transmission kernel uses the corresponding deviations from parental expectation or the sibling mean. All included kernels enter the response of every score. The joint total is the sum of the eight direct variance fractions and the residual IBD fraction. Residual IBD can tag unmeasured variation at any frequency. [Estimator and assumptions](../../docs/rdr_snp.rst)
 
-The WGS drivers calculate minor allele frequency (MAF) in the full genotyped family sample and estimate dosage LD in a **random subset of up to 3,000 offspring**. No external SNP annotation or unrelated LD panel is needed. The optional calibration of the sibling IBD caller is a separate step. If updating a previous analysis, keep the matched IBD inputs, remove the MAF/LD table argument, unset `WGS_REFERENCE_WEIGHTS` and `DUO_HET_BELOW`, and build new WGS matrices in a fresh directory. Refitting old matrices preserves their old bin assignments.
+The WGS drivers calculate minor allele frequency (MAF) in the full genotyped family sample and estimate dosage LD in a **random subset of up to 20,000 offspring**. No external SNP annotation or unrelated LD panel is needed. The optional calibration of the sibling IBD caller is a separate step. If updating a previous analysis, keep the matched IBD inputs, remove the MAF/LD table argument, unset `WGS_REFERENCE_WEIGHTS` and `DUO_HET_BELOW`, and build new WGS matrices in a fresh directory. Refitting old matrices preserves their old bin assignments.
 
 ### Prepare the families and WGS calls
 
@@ -17,15 +17,15 @@ The WGS drivers calculate minor allele frequency (MAF) in the full genotyped fam
 
 ### How the eight WGS bins are defined
 
-The drivers pass `--study-ld --ld-sample-size 3000 --ld-seed 87131 --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc`. Keep each chromosome together and sort records by position. The program applies the callable mask, requires at least 99% called genotypes and estimates MAF from all called alleles in the family VCF columns. Relatives count individually. These frequencies describe the genotyped sample and can differ from population frequencies when family sizes or ancestry proportions differ.
+The drivers pass `--study-ld --ld-sample-size 20000 --ld-seed 87131 --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc`. Keep each chromosome together and sort records by position. The program applies the callable mask, requires at least 99% called genotypes and estimates MAF from all called alleles in the family VCF columns. Relatives count individually. These frequencies describe the genotyped sample and can differ from population frequencies when family sizes or ancestry proportions differ.
 
-Only the low/high LD split uses a subsample. SNIPar shuffles the eligible offspring, keeps the first child per pedigree block and takes up to 3,000. It uses the same people across chromosomes. Keep connected pedigrees together in `block_id`. This limits close relatives in the panel without an additional KING run. Sampling takes place before checking for a measured phenotype. Unmeasured relatives still contribute to frequencies and transmission contrasts.
+Only the low/high LD split uses a subsample. SNIPar shuffles the eligible offspring, keeps the first child per pedigree block and takes up to 20,000. If fewer blocks are available, each contributes one child. It uses the same people across chromosomes. Keep connected pedigrees together in `block_id`. This limits close relatives in the panel without an additional KING run. Sampling takes place before checking for a measured phenotype. Unmeasured relatives still contribute to frequencies and transmission contrasts.
 
 The existing packed LD routines sum sample-size-corrected squared dosage correlations over **500 kb on either side** of each SNP. Each pair uses jointly called samples. The score includes the SNP itself. This annotation scan skips parental-origin inference. The matrix scan then uses every eligible family and its usual transmissions. The LD sample size does not reduce the GRDR sample size.
 
 The frequency bands are 0.01% to <0.1%, 0.1% to <1%, 1% to <10% and 10% to 50%. Each is split at the median of supported scores in that band, with ties in LD-low. A SNP with constant dosage or fewer than three calls in the LD panel has no score. It contributes to neither the neighbouring scores nor the median and is placed in LD-low by convention. **An unsupported SNP provides no evidence of low LD.**
 
-Use the defaults for the chr22 pilot. For each band, inspect `unsupported`, `mac_lt5` and `variants` under `study_ld.bands` in `manifest.json`. The program flags a band if more than 5% have no LD estimate. This is a practical warning threshold. At 0.01% MAF, even 3,000 independent diploid samples can miss every copy with probability about 55%. If the pilot shows many unsupported sites, increase the panel for the full run where the pedigree count allows. For example, `export LD_SAMPLE_SIZE=5000` keeps the first 3,000 and adds up to 2,000 new pedigrees at the same seed. A site already failing family-wide QC cannot be rescued by this change. Keep the same seed and panel across traits. The full run recalculates LD medians across all autosomes.
+Use the same seed and cap for the chr22 pilot and genome-wide run. In `manifest.json`, check `study_ld.requested_size`, `study_ld.sample_size` and `study_ld.blocks`. For each MAF band, compare `unsupported` and `mac_lt5` with `variants` under `study_ld.bands`. The program flags a band if more than 5% have no LD estimate. If this happens, check the actual panel size and allele counts before scaling up. Where more pedigree blocks are available, you can increase `LD_SAMPLE_SIZE` at the same seed and repeat the pilot in a fresh directory. The full run recalculates LD medians across all autosomes.
 
 ### Run one chromosome, then all 22 autosomes
 
@@ -36,6 +36,8 @@ List the oriented family VCF paths in `vcfs.txt`, one per line in chromosome ord
 ```bash
 # Set run to the saved all-ancestry IBD run.
 phen="$run/height_pc_adjusted.tsv"
+# Reset any earlier LD overrides to the defaults for both runs.
+export LD_SAMPLE_SIZE=20000 LD_SEED=87131
 export WGS_ORIGINS=/workspace/phase/origins_in_wgs_copy_order.tsv
 
 # One chromosome of WGS and IBD. LD medians use chr22 alone.
@@ -97,6 +99,8 @@ We ran the one-chromosome driver on a synthetic VCF with 1,080 people, 648 eligi
 On the 22-autosome Workbench fixture there were 120 genotyped offspring and 95 measured offspring. The matched-cutoff driver retained the same 8,563 within-family haplotype segments in all three designs. It retained 5,406, 5,205 and 4,991 cross-family records at 2, 3 and 4 cM. The paired driver fitted both models using eight bins on the 95 measured children with no deletion refits. The fixture used assigned frequency-band labels to exercise all eight kernels. It tests input alignment, fitting and uncertainty output. It supplies no evidence about rare-variant accuracy, interval coverage or runtime at AoU scale.
 
 ### Choosing an LD panel size
+
+The default of 20,000 gives more support near the 0.01% MAF cutoff. At that frequency the probability of observing no minor allele in a random sample of independent diploid individuals falls from about 55% at 3,000 to 1.8% at 20,000. Even at 20,000 the expected count is only four. Check the actual counts in the pilot. This choice is based on allele sampling. The simulations below tested panels up to 5,000.
 
 In 24 mixed-ancestry gene drops with 10,000 offspring, we compared nested LD panels of 500, 1,000, 2,000, 3,000, 4,000 and 5,000 children. Averaging over four random seeds, the share of markers below 0.1% MAF with undefined LD was 52.1%, 26.1%, 6.9%, 1.7%, 0.5% and 0.1%, respectively. At 3,000, 94.1% of all SNPs and 83.7% of the rarest SNPs had the same high/low assignment as in the nested 5,000 panel. These are measures of agreement. The simulated rarest variants were mostly near 0.07% MAF. A real WGS panel can have many more sites near the 0.01% cutoff.
 

@@ -35,6 +35,7 @@ from snipar.rdr_ibd import Intervals, mask_and_origins
 from snipar.tables import MISSING, records, table_rows
 
 PED_FIELDS = rdr_inputs.PED_FIELDS
+DEFAULT_LD_SAMPLE_SIZE = 20_000
 
 
 def _ped_rows(pedigree):
@@ -673,7 +674,7 @@ def build_snp_grms(
     bins_file=None,
     maf_ld_file=None,
     study_ld=False,
-    ld_sample_size=3000,
+    ld_sample_size=DEFAULT_LD_SAMPLE_SIZE,
     ld_seed=87131,
     ld_threads=None,
     family_ld=False,
@@ -1218,7 +1219,7 @@ def main(argv=None, *, randomized=False):
              "at most one per pedigree block. Adds one genotype scan without parental phasing",
     )
     parser.add_argument("--ld-sample-size", type=int, metavar="N",
-                        help="Maximum offspring sampled for --study-ld (default 3000)")
+                        help=f"Maximum offspring sampled for --study-ld (default {DEFAULT_LD_SAMPLE_SIZE})")
     parser.add_argument("--ld-seed", type=int, metavar="SEED",
                         help="Random seed for --study-ld (default 87131)")
     groups.add_argument(
@@ -1351,7 +1352,7 @@ def main(argv=None, *, randomized=False):
         bins_file=args.bins,
         maf_ld_file=args.maf_ld,
         study_ld=args.study_ld,
-        ld_sample_size=3000 if args.ld_sample_size is None else args.ld_sample_size,
+        ld_sample_size=DEFAULT_LD_SAMPLE_SIZE if args.ld_sample_size is None else args.ld_sample_size,
         ld_seed=87131 if args.ld_seed is None else args.ld_seed,
         ld_threads=ld_threads,
         family_ld=args.family_ld,

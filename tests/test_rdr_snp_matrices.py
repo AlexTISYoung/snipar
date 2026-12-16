@@ -70,6 +70,16 @@ def test_ld_sample_is_nested_stable_and_one_child_per_block(tmp_path):
         _ld_panel(r, 3, -1)
 
 
+def test_study_ld_default_uses_all_available_blocks_below_cap(tmp_path):
+    ids, calls, haplotypes, side = inputs()
+    block = SNPBlock(["a", "b", "c"], ["1"] * 3, [1, 2, 3], calls, haplotypes, side)
+    m = build_snp_grms([block], ids, pedigree(tmp_path), tmp_path / "default",
+                       study_ld=True, min_call_rate=.2, min_maf=0, maf_breaks=[])
+    assert m["study_ld"]["requested_size"] == 20_000
+    assert m["study_ld"]["sample_size"] == m["study_ld"]["blocks"] == 4
+    assert m["children"] == 6 and m["samples"] == 10
+
+
 def test_study_ld_full_maf_and_panel_qc(tmp_path):
     ids, g, hp, side = inputs()
     path = pedigree(tmp_path)

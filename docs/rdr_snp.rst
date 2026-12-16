@@ -363,10 +363,13 @@ Only the split into low and high LD uses the subsample. The full pedigree
 contributes to both genotype and transmission matrices, and phenotype
 selection takes place at fit time. With ``--study-ld``, SNIPar shuffles
 eligible offspring and takes the first child in each distinct pedigree
-block up to ``--ld-sample-size 3000``. Put connected families in the same
+block up to ``--ld-sample-size 20000`` by default. Put connected families in the same
 ``block_id``. Use a common roster and ``--ld-seed 87131`` across analyses.
 Increasing the cap at the same seed keeps the original panel. If there are
-fewer than 3,000 blocks all available blocks contribute one child.
+fewer than 20,000 blocks, each available block contributes one child.
+For an allele at frequency 0.01%, 20,000 independent diploid samples have
+about a 1.8% chance of missing every copy. The expected count is still
+only four. Check the observed support in each frequency band.
 
 In one additional scan, the packed hard-call routines in ``snipar.ld``
 compute each pair once. The score starts at one and adds
