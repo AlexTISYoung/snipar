@@ -331,10 +331,19 @@ def test_disjoint_trio_regression_and_marker_anchor(tmp_path):
     assert qr["pair_counts"]["trio_trio_adjusted"] == info["pairs"] > 0
     assert qr["derivatives"]["trio_trio_adjusted"] == info["sum_squares"] > 0
     w = ref["joint12"]["weights"]
-    assert "trio_trio_adjusted" in w and "trio_trio" not in w
+    # The adjusted disjoint pairs enter only the between-family comparison.
+    # Both complete-trio estimators still contribute to the marker anchor.
+    assert {"trio_rdr", "rdr_fisher"} <= w.keys()
+    assert not {"trio_trio", "trio_trio_adjusted", "trio_trio_disjoint"}.intersection(w)
+    assert qr["sharing_test"]["available"]
+    between = qr["sharing_test"]["weights"]["between"]
+    assert between["trio_trio_adjusted"] != 0
+    assert not {"trio_rdr", "rdr_fisher", "trio_trio"}.intersection(between)
+    assert ref["joint12_no_raw_tt"]["weights"] == pytest.approx(w)
     for use_external in (False, True):
         row = fit(a, tmp_path, True, use_external, "qr", True, anchor=True, native=True)
         same_fit(row, (ref, qr))
+        assert row[1]["sharing_test"]["weights"]["between"] == pytest.approx(between)
         np.testing.assert_allclose(row[1]["fixed_anchor"], qr["fixed_anchor"], atol=1.e-10)
     direct = fit(a, tmp_path, True, True, "qr", True, anchor=True, native=True, action=True)
     same_fit(direct, (ref, qr))

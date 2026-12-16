@@ -230,16 +230,16 @@ kernel. Treating the GRDR estimate as unexplained variance and adding it
 to SNP heritability would count much of the same signal twice.
 
 Earlier versions used the same pilot equation for every phenotype.
-Specify ``--ibd-anchor joint12`` to reproduce those comparisons. It uses an additive fraction of 0.4, sibling
+Specify ``--ibd-anchor joint12`` for that weighting method. It uses an additive fraction of 0.4, sibling
 correlation of 0.2 and a fixed derivative for the sibling contrast. Both
 choices follow the complete-trio policy of the current pooled estimator.
-An informative additional disjoint-trio equation uses the residual of
-child sharing on the two parental terms. Single-child duos and trios
+Neither adds a second regression restricted to distinct complete families.
+The :doc:`sharing test <rdr_sharing>` uses that regression. Single-child duos and trios
 use the reduced score set. Both choices report the same separate,
 phenotype-specific IBD estimate on the measured roster. Rebuild old
 analysis comparisons with the same release before checking agreement.
 
-In 1,024 matched simulated outcomes on one mixed family design with equal
+In an earlier 12-component analysis of 1,024 matched simulated outcomes on one mixed family design with equal
 fractions of 0.4 on common markers and residual IBD, carrying the pooled
 GRDR equation into the fit reduced the standard deviation of the total
 from 0.179 to 0.165. Keeping all 12 IBD equations separate gave 0.164.

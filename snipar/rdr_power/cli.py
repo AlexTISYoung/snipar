@@ -180,28 +180,30 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             if not converged_components or rdr is None:
                 del trio_design
     kernels.append(rdr)
-    # Between complete trios, conditioning away the realized parental
-    # component must precede rather than follow working GLS weighting.
+    # Ordinary RDR and its covariance score already use complete trios.
+    # Keep the disjoint regression for the within/between test only. Retain
+    # both historical labels so that saved component summaries can be replayed.
     component_names = list(NAMES)
     # A failed likelihood or rank-deficient trio regression must not silently
     # restore the unadjusted moment. A streamed raw score can be discovered
     # after the trio kernels have been built.
     guarded = trio_score != "raw"
     singleton = bool((joint12 or grm is not None) and edges.get("singleton_parent_design", False))
-    if guarded and trio_score == "adjusted" and not singleton:
+    if trio_score == "adjusted" and not singleton and (joint12 or grm is not None):
         adjusted, report = adjusted_score(trios, ids, families, len(si))
         notes["between_trios"] = report
         if adjusted is not None:
             kernels.append(adjusted)
             component_names.append(ADJUSTED_TT)
     elif guarded:
-        notes["between_trios"] = dict(used=False, reason="singleton design" if singleton else "requested omission")
+        notes["between_trios"] = dict(used=False, reason="singleton design" if singleton else
+                                      "requested omission" if trio_score == "omit" else "no sharing test")
     elif trio_score == "raw":
         notes["between_trios"] = dict(used=False, reason="legacy raw score, vulnerable to parental imbalance")
     reduced = None
     # Preserve a pure between-trio score for the within/between comparison.
     # It is deliberately excluded from every original fitting group and pilot.
-    if (joint12 and trio_score == "adjusted" and trios and ADJUSTED_TT not in component_names
+    if ((joint12 or grm is not None) and trio_score == "adjusted" and trios and ADJUSTED_TT not in component_names
             and notes["between_trios"].get("reason") in {
                 "singleton design", "no measured sibships or complete trios",
                 "no measured complete-trio sibling pairs", "all measured sibling pairs are complete trios"}):
@@ -225,7 +227,9 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     else:
         available=[i for i,z in enumerate(kernels) if z is not None]
     labels=[component_names[i] for i in available]; scored=[kernels[i] for i in available]
-    baseline_count = len(scored) - int(DISJOINT in labels)
+    # Sharing diagnostics need the full covariance, including cross-terms
+    # with the comparison score. Restrict only the pooling indices and pilot.
+    baseline = [i for i, name in enumerate(labels) if name not in (ADJUSTED_TT, DISJOINT)]
     response = np.ones(len(scored))
     origin_stages = {}
     if origin_resolved:
@@ -300,7 +304,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             g = g[:, keep][:, :, keep]
             del ops, extended, extra
     rho=float(np.clip((e[si]@e[sj]/len(si))/vp,0,.95)) if len(si) else 0.
-    pilot_value = values[labels.index('within')] if 'within' in labels else (np.median(pilot_values[:baseline_count]) if baseline_count else 0.)
+    pilot_value = values[labels.index('within')] if 'within' in labels else (np.median(pilot_values[baseline]) if baseline else 0.)
     h0=float(np.clip(pilot_value,0,1))
     group={m:[k for k,s in enumerate(labels) if s in eligible] for m,eligible in
            [('joint',NAMES),('existing',EXISTING),('sibling',('within','within_sum','sibship_fisher')),
@@ -309,11 +313,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     # In singleton-only designs the historical joint row is the explicit
     # comparator for joint12_raw. Neither enters the reduced primary row.
     if guarded and not singleton:
-        group["joint"] = [j for j in range(baseline_count) if labels[j] != "trio_trio"]
+        group["joint"] = [j for j in baseline if labels[j] != "trio_trio"]
     if joint12 and grm is None and not singleton and reduced is None:
         raise ValueError("joint12 needs the observed --grm on designs with typed sibships")
     if joint12:
-        group["joint12"] = list(range(baseline_count))
+        group["joint12"] = baseline.copy()
     contrast = None
     fixed_gram = g if return_fixed_anchor else None
     fixed_contrast = None
@@ -402,9 +406,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             group["joint12_no_raw_tt"] = [j for j in full if labels[j] not in {"trio_trio", ADJUSTED_TT}]
         if guarded:
             group["joint12"] = [j for j in full if labels[j] != "trio_trio"]
-            if ADJUSTED_TT in labels:
-                strategy = "adjusted_between_trios"
-            elif {"trio_rdr", "rdr_fisher"}.intersection(labels):
+            if {"trio_rdr", "rdr_fisher"}.intersection(labels):
                 strategy = "adjusted_rdr_without_extra_trio_score"
             elif "trio_trio" in labels:
                 strategy = "no_informative_adjusted_trio_score"
@@ -687,9 +689,9 @@ def main(argv=None, joint12=False):
         p.add_argument('--origin-resolved', action='store_true',
                        help='Jointly weight the PP, PM, MP, MM and unresolved cross-family transmission scores. Requires a design built with --origin-resolved.')
         p.add_argument('--trio-score', choices=('adjusted', 'omit', 'raw'), default='adjusted',
-                       help='Disjoint complete trios: adjust for parent and child-parent sharing when '
-                            'informative (default), omit the extra score, or reproduce the legacy raw '
-                            'fit. The raw fit can be biased in trio-rich samples.')
+                       help='Use the adjusted disjoint-trio regression only in the within-versus-between '
+                            'test (default). Omit skips it there too. Raw reproduces the historical '
+                            'pooled fit, which can be biased in trio-rich samples.')
         p.add_argument('--duo-trio-denominator', choices=('qr', 'q2'), default='qr',
                        help='Duo–trio score only: sum Q*R (qr, default) or sum Q squared (q2). '
                             'For q2, check transmission IBD scale and parent-of-origin calibration.')

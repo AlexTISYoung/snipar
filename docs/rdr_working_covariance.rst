@@ -149,8 +149,9 @@ The optional historical ``_all_between`` comparison explicitly requests
 the six original raw equations, including unadjusted trio–trio sharing.
 This subset can amplify parental covariance. It is retained for reproduction
 of the original weight experiment only. Use the ``joint12`` row for the
-analysis with the disjoint-trio parental adjustment, including when using
-fitted working weights.
+primary analysis. It retains the complete-trio RDR components and reserves
+the adjusted comparison between distinct complete families for the
+:doc:`sharing test <rdr_sharing>` even with fitted working weights.
 
 The estimate table prefixes these names with ``he_reml_``. Each row uses the
 same eligible phenotype variance and covariates as the main joint estimator.

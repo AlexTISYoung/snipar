@@ -99,7 +99,9 @@ MAP_DIR=genome DESIGN=results/height/design.sqlite \
   bash run_site.sh genome STUDY EA-v1 data results/ea qualifications age age2 sex birth_year
 ```
 
-The default pooled fit uses up to twelve components. In mixed designs the extra comparison between different complete families adjusts for midparent and offspring–midparent sharing. Check `joint12_strategy` and `working_component_diagnostics.between_trios` for the reason when it is omitted. With only one genotyped child per family use the reduced `joint12` row. For such designs dominated by trios, add `--converged-components` in the panel run. It includes the available sibling comparisons and does not require pedigree deletions. Review `ibd.estimates.tsv` with `ibd.qc.json`. The `joint12` row is the main result, `existing` combines the earlier sibling and complete-trio comparisons when available, and `joint` is a historical comparison without the contrast likelihood. With a reduced family design some components may be absent. A negative estimate can be informative and should not be truncated.
+The default pooled fit uses up to 11 components. It keeps the complete-trio RDR estimates and reserves the regression between distinct complete families for the [within-versus-between test](../../docs/rdr_sharing.rst). Check `joint12_strategy` and `weights.joint12` in `ibd.qc.json`. With only one genotyped child per family, `joint12` automatically uses the reduced fit. For such designs dominated by trios, add `--converged-components` in the panel run. No pedigree deletions are required.
+
+In `ibd.estimates.tsv`, `joint12` is the main result. The `existing` row combines earlier sibling and complete-trio comparisons when available. The `joint` row omits the contrast likelihood. Retain signed estimates even when negative.
 
 For different between-family cutoffs, first use the [cutoff example](https://github.com/AlexTISYoung/snipar/blob/development/audit-performance/examples/rdr_aou/rerun_cutoff.sh) or equivalent relationship-aware filtering. Retain HBD, sibling, co-parent and other within-family calls at 2 cM throughout. A blanket length filter on all tracts changes the design.
 

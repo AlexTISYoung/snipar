@@ -1,4 +1,4 @@
-"""An additional, adjusted score on disjoint families of complete trios.
+"""Adjusted score on disjoint complete trios for the sharing comparison.
 
 Across complete trios Q=R-C+B for a common set of realized relationships.
 A raw Q score and an RDR regression can have almost the same sampling
@@ -144,9 +144,8 @@ def adjusted_score(trios, ids, families, sibling_pairs, *, batch=128, comparison
     temporary storage. The fitted constant on eligible entries is stored as
     a rank-one correction with exceptions on the diagonal and blocked pairs.
     """
-    # The primary pooled estimator avoids a near-duplicate of ordinary RDR.
-    # A pure between-family estimate still needs disjoint trios when every
-    # measured sibship (or none of them) has both parents genotyped.
+    # Both labels now serve only the sharing comparison. Preserve the
+    # historical distinction for replay of saved mixed and unmixed designs.
     info = {"score": DISJOINT if comparison_only else LABEL, "used": False}
     if not trios or (not comparison_only and not sibling_pairs):
         return None, {**info, "reason": "no measured sibships or complete trios"}

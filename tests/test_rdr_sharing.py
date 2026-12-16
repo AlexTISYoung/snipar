@@ -59,9 +59,9 @@ def test_absent_and_invalid_scores_do_not_break_heritability():
         sharing.from_qc({"components": {"within": 0.2, "sib_sib": 0.4}})
 
 
-@pytest.mark.parametrize("option", ["standard", "q2", "converged", "fitted", "omit"])
+@pytest.mark.parametrize("option", ["standard", "q2", "converged", "fitted", "omit", "mixed"])
 def test_sharing_replay_and_cache(tmp_path, option):
-    d = design_at(tmp_path)
+    d = design_at(tmp_path, complete_pairs=option == "mixed")
     args = [
         "--design",
         str(d.out),
@@ -95,6 +95,22 @@ def test_sharing_replay_and_cache(tmp_path, option):
     np.testing.assert_allclose(np.diag(matrix), [float(p["working_se"]) ** 2 for p in parts])
     with (tmp_path / "input.estimates.tsv").open() as f:
         joint = next(r for r in csv.DictReader(f, delimiter="\t") if r["method"] == "joint12")
+    if option == "mixed":
+        # The disjoint BPG--BPG score contributes to the saved contrast,
+        # with zero weight in the main fit, even in a mixed design.
+        score = next(row for row in parts if row["component"] == sharing.ADJUSTED_TT)
+        assert float(score["joint12_weight"]) == float(score["within_weight"]) == 0
+        assert float(score["between_weight"]) != 0
+        omit_args = [*args, "--trio-score", "omit"]
+        omit_args[omit_args.index("--out") + 1] = str(tmp_path / "omit")
+        cli.main(omit_args, joint12=True)
+        omit = json.loads((tmp_path / "omit.qc.json").read_text())
+        assert qc["weights"]["joint12"] == pytest.approx(omit["weights"]["joint12"])
+        assert sharing.ADJUSTED_TT not in omit["sharing_test"]["weights"]["between"]
+        with (tmp_path / "omit.estimates.tsv").open() as f:
+            omitted = next(row for row in csv.DictReader(f, delimiter="\t") if row["method"] == "joint12")
+        for field in ("h2", "working_se"):
+            assert float(joint[field]) == pytest.approx(float(omitted[field]), abs=1e-10)
     h = np.array([float(p["h2"]) for p in parts])
     w = np.array([float(p["joint12_weight"]) for p in parts])
     contrast = np.array([float(p["within_weight"]) - float(p["between_weight"]) for p in parts])

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="980" height="560" viewBox="0 0 980 560" role="img" aria-labelledby="t2 d2">
-  <title id="t2">From observed family segregation genotypes Z_i to the 12-component joint12 estimator</title>
-  <desc id="d2">Shows how nuclear families with 0, 1, or 2 genotyped parents define segregation deviations Z_i, how inner products form four blocks of 12 quadratic/likelihood components (3 within-sibship, 2 complete-trio RDR, 6 between-family transmission classes including orthogonalized trio_trio_adjusted, and 12th iterated sibling-contrast REML), and how generalized least squares combines them on the shared full-roster phenotype variance V_P.</desc>
+  <title id="t2">From observed segregation to pooled IBD heritability</title>
+  <desc id="d2">Families with zero, one or two genotyped parents contribute up to 11 estimates. The joint12 command combines three within-sibship estimates, two complete-trio RDR estimates, five between-family transmission regressions and sibling-contrast REML. A separate test compares sharing within sibships and between families.</desc>
   <defs>
     <marker id="arr2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L9 5 L0 10 Z" fill="#3a5266"/>
@@ -24,7 +24,7 @@
   <rect width="980" height="560" fill="#ffffff"/>
 
   <text x="18" y="24" class="hdr">1. OBSERVED SEGREGATION</text>
-  <text x="336" y="24" class="hdr">2. UP TO 12 ESTIMATES OF ADDITIVE VARIANCE</text>
+  <text x="336" y="24" class="hdr">2. UP TO 11 ESTIMATES OF ADDITIVE VARIANCE</text>
   <text x="774" y="24" class="hdr">3. COMBINATION</text>
 
   <!-- Family types -->
@@ -66,17 +66,17 @@
   <text x="348" y="243" class="txt">   Both use complete families with measured offspring.</text>
 
   <rect class="blk3" x="334" y="272" width="414" height="140" rx="8"/>
-  <text x="348" y="295" class="ttl" style="fill:#9a5011">C. Between-family signed IBD (6 pair classes)</text>
+  <text x="348" y="295" class="ttl" style="fill:#9a5011">C. Between-family signed IBD (5 pair classes)</text>
   <text x="348" y="316" class="txt">6–10. Sib–sib, sib–duo, sib–trio, duo–duo, duo–trio</text>
   <text x="362" y="335" class="math">For each class, divide Σ Q(i,j) e(i) e(j) by Σ Q(i,j) R(i,j).</text>
 
-  <text x="348" y="356" class="txt">11. For different complete families, residualize child IBD</text>
-  <text x="362" y="374" class="txt">on a constant, parental and child–parent IBD. Include</text>
-  <text x="362" y="392" class="txt">pairs with no detected sharing in the regression.</text>
+  <text x="348" y="356" class="txt">RDR in block B already uses pairs of complete families.</text>
+  <text x="348" y="374" class="txt">Only the within-versus-between test adds a regression</text>
+  <text x="348" y="392" class="txt">restricted to pairs from distinct complete families.</text>
 
   <rect class="blk4" x="334" y="426" width="414" height="108" rx="8"/>
   <text x="348" y="449" class="ttl" style="fill:#433270">D. Genomic sibling contrasts</text>
-  <text x="348" y="470" class="txt">12. Compare within-sibship contrasts across families.</text>
+  <text x="348" y="470" class="txt">11. Compare within-sibship contrasts across families.</text>
   <text x="348" y="489" class="txt">Choose the exact or controlled Lanczos solver</text>
   <text x="348" y="507" class="txt">automatically and fit REML to convergence.</text>
 

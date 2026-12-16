@@ -61,6 +61,10 @@ Earlier analyses
 
 Try ``sharing-test`` with the saved prefix first. A current QC file or an
 older fit that saved the complete ``--ibd-working-weights`` traces suffices.
+Replaying a test preserves the original pooled estimate. To obtain the
+current pooled estimate from a run that gave ``trio_trio_adjusted`` a
+nonzero weight, rerun ``joint12`` with the saved design and phenotypes.
+You can reuse the original segment calls.
 A table of point estimates and marginal SEs alone does not determine the SE
 of the difference. For an older standard fit, use the original design and
 phenotypes. Supply ``--trio-grms`` if you used it in the original analysis.
@@ -85,12 +89,14 @@ Which scores enter?
 The within-sibship estimate pools the squared sibling difference, the
 squared sum and the whole-sibship covariance score. The second estimate pools
 the available combinations of families with zero, one or two genotyped
-parents. With all three types there are six combinations. For two
-complete families we adjust for parental and child–parent
-sharing *on eligible pairs of distinct families*. Only one such complete-trio
-score enters. A mixed design can call this ``trio_trio_adjusted``. When this
-score would be redundant in the pooled estimator, ``trio_trio_disjoint``
-retains it solely for the comparison if the trio matrices support it.
+parents. With all three types there are six combinations. For two complete
+families we adjust for parental and child–parent sharing *on eligible
+pairs of distinct families*. The score can appear as ``trio_trio_adjusted``
+or ``trio_trio_disjoint`` depending on the design. Only one enters the
+between-family estimate. In a current default fit, check the corresponding
+row of ``*.components.tsv``. Its ``joint12_weight`` is zero even when
+``between_weight`` is nonzero. Keep the default ``--trio-score adjusted``
+to retain this comparison when there is information to estimate it.
 The :ref:`comparison of sibling differences <rdr_sibling_differences>`
 can add a seventh equation.
 

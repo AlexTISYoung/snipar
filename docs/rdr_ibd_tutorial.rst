@@ -70,7 +70,7 @@ estimate. A small mean imbalance alone cannot validate segment calling.
    :end-before: # 6.
 
 Read the ``joint12`` row of ``ibd_fit.estimates.tsv``. For the supplied
-seed, the estimated heritability is about 0.086 (working SE 0.390).
+seed, the estimated heritability is about 0.051 (working SE 0.393).
 A wide interval is expected here. The simulation is deliberately small.
 
 In ``ibd_fit.qc.json``, look at ``weights.joint12``. A sibling comparison
@@ -78,6 +78,11 @@ and a between-family comparison can involve the same child. The weights
 allow for that overlap. Inspect the actual algorithm in
 ``working_component_diagnostics.pair_evaluation.contrast_solver``.
 The 144 contrasts in this example use the exact solver.
+
+The command name stays the same across releases. In this example,
+``weights.joint12`` has 11 entries, including ``trio_rdr`` and ``rdr_fisher``.
+The regression between distinct complete families is reserved for the
+comparison in step 5.
 
 4. Prepare a local summary
 ---------------------------

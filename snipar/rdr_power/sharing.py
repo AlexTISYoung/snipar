@@ -535,14 +535,14 @@ def sharing_diagnostics(labels, values, gram, pilot, fit, model, addition, rho, 
 
 
 def component_summary(labels, values, traces, fit, model):
-    """Preserve the covariance of every component in the pooled joint12 row.
+    """Preserve the covariance of the pooled and comparison-only components.
 
     An arbitrary fixed linear contrast then needs no new phenotype fit.
     Component-specific ratio gradients reproduce the pooled SE because
     the derivative with respect to V_P is linear in the point estimate.
     """
     names = list(fit["weights"])
-    for item in (DISJOINT, MEASURED):
+    for item in (ADJUSTED_TT, DISJOINT, MEASURED):
         if item in labels and item not in names:
             names.append(item)
     labels = list(labels)

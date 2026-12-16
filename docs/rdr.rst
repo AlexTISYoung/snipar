@@ -47,7 +47,7 @@ Analysis workflow and choosing an estimator
      - Notes & paired evidence
    * - Mixed 0-, 1-, and 2-parent nuclear families (unknown trait architecture)
      - ``snipar-rdr joint12`` (default ``--trio-score adjusted``)
-     - Combines up to 12 estimates. The sibling solver is automatic. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
+     - Combines up to 11 estimates. The sibling solver is automatic. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
      - ``snipar-rdr joint12`` with sibling means
      - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
@@ -68,10 +68,10 @@ For the full set of commands and output checks, see the
 :doc:`simulated IBD tutorial <rdr_ibd_tutorial>`.
 
 .. figure:: figures/grdr_segregation_and_joint12.svg
-   :alt: Construction of segregation genotypes Z_i across 0, 1, and 2 parents and combination of all 12 components in joint12
+   :alt: How families with zero, one or two genotyped parents contribute to the 11 possible components of pooled GRDR.
    :width: 100%
 
-   **Architecture of the 12-component IBD GRDR estimator.** Observed segregation deviations :math:`Z_i` define four blocks of quadratic and likelihood components combined by generalized least squares on the shared full-roster residual variance :math:`\widehat{V}_P`.
+   **How GRDR combines information from relatives.** We divide the available estimates of direct additive variance by the same phenotype variance :math:`\widehat{V}_P` and combine them by generalized least squares.
 
 Summary of ``snipar-rdr`` subcommands
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -224,16 +224,23 @@ record the number of these one-parent sibships, their genotyped children and
 the child-weighted fraction of the callable map using the split under
 ``one_parent_sibship_split`` in SQLite ``metadata``.
 
-The twelve possible components are two sibling IBD regressions (phenotype sum and
-difference), six between-family transmission regressions (sib–sib, sib–duo,
-sib–trio, duo–duo, duo–trio and trio–trio), a partial RDR slope, two
-working-likelihood scores (whole sibship and complete trio), and REML on
-all observed sibling differences. The last likelihood includes the covariance
-between differences from different homes. The software weights the available
-components for one phenotype, accounting for reuse of the same people and the
-common phenotype variance. In a pure full-sibling-pair cohort, five components
-can contribute. Check the actual names, weights and unavailable components in
-the QC file for your phenotype.
+The default pooled estimate uses up to **11 components**. The command and
+output row keep the name ``joint12`` so existing scripts keep working.
+
+* Within sibships, two regressions use squared phenotype differences and
+  sums. A third estimate fits the covariance of the whole sibship.
+* For offspring with both parents genotyped, GRDR fits the partial RDR
+  regression and the complete-trio covariance model.
+* Five transmission regressions compare children in different families
+  when at least one family lacks a parental genotype. These are sib–sib,
+  sib–duo, sib–trio, duo–duo and duo–trio.
+* Sibling-contrast REML uses the covariance of sibling differences within
+  and across families.
+
+The software accounts for reuse of the same people and the common phenotype
+variance. In a cohort of full-sibling pairs without genotyped parents, five
+components can contribute. Check ``weights.joint12`` in the QC JSON for the
+components used for your phenotype.
 
 For the separate :doc:`test of equality <rdr_sharing>`, the quantitative
 fit also uses measured sibling differences between eligible families.
@@ -273,35 +280,33 @@ in 128 independent gene drops.
 Choosing the complete-trio scores
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Use the default ``--trio-score adjusted`` for mixed rosters. Fair
-segregation gives zero association with parental sharing **in expectation**.
-In one sample, almost identical scores can get large weights of opposite
-sign. Their difference then amplifies chance imbalance in parental sharing.
+For mixed rosters keep the default ``--trio-score adjusted``. The complete-trio
+regression (``trio_rdr``) and covariance model (``rdr_fisher``) already use
+comparisons across complete families. They can also use siblings with
+both parents genotyped. Fitting another regression restricted to distinct
+complete families gave little extra precision in a simulation with 9,518
+offspring and additive heritability 0.40. The gain in inverse sampling
+variance was 0.39% (95% simulation interval −1.05% to 1.84%).
 
-The additional ``trio_trio_adjusted`` equation is available when there are
-measured sibling pairs both with and without two genotyped parents. On
-eligible pairs in different complete families, the program regresses child
-sharing on a constant, midparent sharing and the sum of both directed
-child–midparent relationships. It includes pairs with zero child sharing.
-The slope of the phenotype product on the residual has unit genetic response
-and zero response to the two fitted parental terms before mean adjustment.
-This equation excludes shared family members and direct ancestral links.
-The complete-trio RDR equations on the full eligible trio subset still
-include siblings. No missing parent is imputed.
+The :doc:`within-versus-between test <rdr_sharing>` needs a comparison that
+excludes siblings. For this test the program regresses child sharing on a
+constant, midparent sharing and the sum of both directed child–midparent
+relationships using only eligible pairs from distinct complete families.
+It includes pairs with zero child sharing and excludes shared family members
+and direct ancestral links. The slope of the phenotype product on the
+residual contributes to the between-family estimate. Its ``joint12_weight``
+in ``*.components.tsv`` is zero.
 
-Check ``joint12_strategy``, the weights for ``joint12``, and
-``working_component_diagnostics.between_trios`` in the QC JSON. The latter
-gives the pair count, nuisance rank, coefficients and residual sum of squares
-or the reason for omission. A missing overlap mask in an old design, no
-independent residual sharing, or a redundant observation pattern can remove
-the extra equation. The raw component can appear in the QC bank even though
-it has no weight in the main estimate.
+Check ``joint12_strategy`` and ``weights.joint12`` in the QC JSON for the
+pooled fit. The entries under ``working_component_diagnostics`` describe
+the adjusted complete-family comparison or explain why it was unavailable.
 
-* ``--trio-score omit`` omits that additional comparison and recomputes the
-  weights. Where available the ``joint12_no_raw_tt`` diagnostic row uses
-  neither version of the extra equation at the same pilot.
+* ``--trio-score omit`` skips this comparison even in the test. It leaves
+  the default pooled estimate unchanged.
 * ``--trio-score raw`` restores the historical mixed-family score for
-  reproducibility. The one-child design retains its reduced primary row.
+  reproducibility. Nearly cancelling weights on raw and adjusted comparisons
+  can amplify chance associations with parental sharing. The one-child
+  design retains its reduced primary row.
   There the historical ``joint`` and ``joint12_raw`` rows are comparisons
   only. Do not select a score by the size of the resulting estimate.
 * In a study consisting entirely of single-child trios, use converged
@@ -795,8 +800,8 @@ the length threshold, or a few closely connected pedigrees. Check the
 individual terms and their first stage. Sign standard deviations assume
 independent, complementary transmissions and are descriptive. They are
 unsuitable as calibrated association tests in overlapping pedigrees.
-Repeat the fit with the extra disjoint-trio equation omitted and with a
-different cutoff for between-family IBD. Keep within-family IBD fixed.
+For a sensitivity analysis, vary the cutoff for between-family IBD while
+keeping within-family IBD fixed.
 
 Reading the result
 ------------------
@@ -805,7 +810,7 @@ Read the ``joint12`` row in ``height_joint12.estimates.tsv``.
 ``additive_variance`` is on the residualized trait's squared scale.
 ``h2`` divides it by the mean squared, covariate-adjusted phenotype residual
 over the eligible measured offspring. Signed estimates can lie outside [0, 1].
-The ``joint`` row is the eleven-component predecessor. The ``existing`` row
+The ``joint`` row omits sibling-contrast REML. The ``existing`` row
 combines the sibling and trio regression and working-likelihood components.
 It is distinct from the benchmark that combined independently iterated sibling
 and trio REML fits.
@@ -1206,7 +1211,7 @@ complete-trio levels, use ``snipar-rdr reml-prepare`` and ``snipar-rdr reml``.
 On a fixed 9,518-offspring pedigree with 768 matched outcomes per architecture,
 convergence increased standalone whole-sibship and complete-trio inverse
 sampling variance by 15% and 42% under genetic nurture. Substituting both
-maximizers into the 12-component combination at the pilot weights changed
+maximizers into the earlier 12-component combination at the pilot weights changed
 inverse sampling variance by -2.4% (95% panel-deletion interval -4.1% to
 -0.6%). For common additive traits the corresponding change was +0.3%
 (-0.4% to +1.0%). The two fully iterated constituent fits are available as
@@ -1252,10 +1257,10 @@ of the comparison. Otherwise its contribution enters the unresolved score.
 The signed contributions sum to the pooled score even when opposing terms
 cancel. Rebuild from haplotype segments to obtain this design.
 
-The primary origin fit keeps the same adjusted complete-trio comparison
-as the pooled analysis when available. It does not split the legacy raw
-trio–trio channel into additional origin scores. Single-child duos and
-trios split the duo–duo and duo–trio equations only.
+The default origin fit keeps the complete-trio RDR estimates in the
+pooled analysis. It reserves the regression between distinct complete
+families for the sharing test. Single-child duos and trios split the
+duo–duo and duo–trio equations only.
 
 Read ``joint12_origin`` and ``joint12`` in the estimates table for the
 resolved and pooled fits on the same phenotypes. The sibling and complete-trio
@@ -1278,15 +1283,15 @@ The pooled signed score already gives larger deviations more leverage.
 Compare the two estimate rows on the same trait and assess their covariance
 before translating differences in sharing into precision gains.
 
-In a pedigree-based experiment with 9,518 measured offspring and 768 outcomes
-per architecture, joint12 gained 27% information over combined conventional
+In an earlier pedigree-based experiment with 9,518 measured offspring and
+768 outcomes per architecture, the 12-component fit gained 27% information over combined conventional
 sibling and complete-trio REML for common additive traits, 42% for rare
 additive traits and 26% under aligned genetic nurture. In an independent recruitment design with 5,000
 full-sibling pairs and no typed parents the corresponding gains over the
 whole-pair REML were 27% and 31%. These percentages compare inverse empirical
 variances conditional on the simulated pedigrees.
 
-Across the five mixed-family architectures, the 12-component mean was
+Across the five mixed-family architectures, that fit's mean was
 approximately 0.394–0.402 at a target of 0.40. Nominal 95% normal intervals
 using its local working SE covered the target in 94.8–96.1% of the simulated
 outcomes. These figures evaluate the working SE. The grouped refit interval is
