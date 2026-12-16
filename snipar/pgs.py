@@ -203,6 +203,91 @@ def read_weight_columns(weights, beta_cols, SNP='SNP', A1='A1', A2='A2', sep=Non
     return [pgs(ids, b, alleles, a1_freq=freq, _snp_dict=index) for b in effects]
 
 
+def _plink_pca_table(path, columns, sep, *, numeric=(), chunksize=None):
+    """Read only the requested PLINK 2 fields. The first name may start with #."""
+    from snipar.sumstats import read_columns, read_text_header
+    names = read_text_header(path, sep)
+    if names:
+        names[0] = names[0].removeprefix('#')
+    if len(set(names)) != len(names) or not set(columns).issubset(names):
+        raise ValueError(f'{path} needs unique PLINK 2 columns including ' + ', '.join(columns))
+    dtype = dict.fromkeys(columns, str)
+    dtype.update(dict.fromkeys(numeric, float))
+    return read_columns(path, columns, dtype=dtype, delimiter=sep, header=0, names=names,
+                        keep_default_na=False, float_precision='round_trip', chunksize=chunksize)
+
+
+def _plink_pca_frequencies(path, markers, sep):
+    """Match by ID and both alleles, even for a larger, reordered reference panel."""
+    freq = np.full(len(markers), np.nan)
+    columns = ['ID', 'REF', 'ALT', 'ALT_FREQS']
+    with _plink_pca_table(path, columns, sep, chunksize=100_000) as chunks:
+        for frame in chunks:
+            positions = markers.index.get_indexer(frame['ID'])
+            rows = frame.loc[positions >= 0]
+            positions = positions[positions >= 0]
+            if rows.empty:
+                continue
+            if rows['ID'].duplicated().any() or np.isfinite(freq[positions]).any():
+                raise ValueError('Duplicate SNP ID in --plink-freq for a selected marker')
+            pair = rows[['REF', 'ALT']].to_numpy()
+            if not np.array_equal(pair, markers.iloc[positions][['REF', 'ALT']].to_numpy()):
+                raise ValueError('REF and ALT must match between --weights and --plink-freq')
+            try:
+                p = rows['ALT_FREQS'].to_numpy(dtype=float)
+            except ValueError as error:
+                raise ValueError('Expected a numeric ALT_FREQS per selected SNP in --plink-freq') from error
+            if not ((p > 0) & (p < 1)).all():
+                raise ValueError('Selected ALT_FREQS in --plink-freq must be strictly between 0 and 1')
+            freq[positions] = p
+    missing = np.flatnonzero(np.isnan(freq))
+    if missing.size:
+        raise ValueError(f'--plink-freq lacks {len(missing)} loading SNPs, including {markers.index[missing[0]]}')
+    return freq
+
+
+def read_plink_pca_weights(weights, frequencies, beta_cols, sep=None):
+    """Convert PLINK 2 allele-wts loadings to coefficients on centered ALT dosages.
+
+    For ALT dosage g and reference ALT frequency p, the standardized REF
+    dosage is the negative of (g - 2p)/sqrt(2p(1-p)). Thus the coefficient
+    uses the difference of the two allele loadings, once per SNP.
+    """
+    beta_cols = list(beta_cols)
+    keys = ['ID', 'REF', 'ALT', 'A1']
+    if not beta_cols or len(set(keys + beta_cols)) != len(keys) + len(beta_cols):
+        raise ValueError('Specify distinct PC loading columns with --beta_col PC1 PC2 ...')
+    rows = _plink_pca_table(weights, keys + beta_cols, sep, numeric=beta_cols)
+    if (rows.empty or rows[keys].isin(['', '.']).any().any() or
+            rows['ALT'].str.contains(',').any() or rows['REF'].str.contains(',').any() or
+            (rows['REF'] == rows['ALT']).any()):
+        raise ValueError('PLINK PCA requires nonmissing IDs and distinct biallelic REF and ALT')
+    ref = rows['A1'] == rows['REF']
+    alt = rows['A1'] == rows['ALT']
+    if not (ref | alt).all():
+        raise ValueError('PLINK PCA A1 must equal REF or ALT')
+    a = rows.loc[alt].set_index('ID')
+    r = rows.loc[ref].set_index('ID')
+    del rows, ref, alt
+    if not a.index.is_unique or not r.index.is_unique or len(a) != len(r):
+        raise ValueError('Expected one REF and one ALT loading per unique SNP ID')
+    r = r.reindex(a.index)
+    markers = a[['REF', 'ALT']]
+    if not markers.equals(r[['REF', 'ALT']]):
+        raise ValueError('PLINK PCA loading rows must have matching ID, REF and ALT')
+    effects = a[beta_cols].to_numpy(dtype=float) - r[beta_cols].to_numpy(dtype=float)
+    if not np.isfinite(effects).all():
+        raise ValueError('PLINK PCA loadings must be finite')
+    del a, r
+    freq = _plink_pca_frequencies(frequencies, markers, sep)
+    effects /= np.sqrt(2 * freq * (1 - freq))[:, None]
+    ids = markers.index.to_numpy(dtype=str)
+    alleles = markers[['ALT', 'REF']].to_numpy(dtype=str)
+    index = make_id_dict(ids)
+    print(f'Read PLINK 2 allele loadings and reference frequencies for {len(ids)} variants')
+    return [pgs(ids, b, alleles, a1_freq=freq, _snp_dict=index) for b in effects.T]
+
+
 def read_pgs(pgs_file):
     table = np.loadtxt(pgs_file, dtype=str, comments=None, ndmin=2)
     if not table.size or not np.array_equal(table[0, :2], ['FID', 'IID']):

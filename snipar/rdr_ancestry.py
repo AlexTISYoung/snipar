@@ -23,6 +23,9 @@ def arguments(group):
                        help='Minimum shared marker and weight coverage for every measured child in '
                             'each robust PGS file (default 0.98).')
     group.add_argument('--ancestry-baseline', help='Reference source for proportions (last by default).')
+    group.add_argument('--ancestry-groups', type=Path, metavar='FILE',
+                       help='Optional id and group table for --pc-scores or --ancestry-proportions. '
+                            'Report the variance of predicted group means in .group_means.tsv.')
     group.add_argument('--ancestry-pedigree', type=Path,
                        help='Original pedigree for parent lookup in IID tables or validation of supplied parent IDs.')
 
@@ -90,6 +93,36 @@ def _regression(scores, y, q, home, block):
     return v, F, covariance, diagnostics
 
 
+def _group_means(x, codes, delta, covariance):
+    """Summarize predicted differences on the residual unit-variance scale.
+
+    All measured participants enter, even those without a transmission
+    contrast. Conditional on the scores, labels and phenotype variance,
+    slope estimation contributes trace(B Cov(delta)) to the squared signal.
+    """
+    from scipy.stats import chi2
+
+    counts = np.bincount(codes)
+    means = np.zeros((len(counts), x.shape[1]))
+    np.add.at(means, codes, x)
+    means = means / counts[:, None] - x.mean(axis=0)
+    B = means.T @ (counts[:, None] * means) / len(x)
+    plugin = float(delta @ B @ delta)
+    noise = float(np.trace(B @ covariance))
+
+    # Bound the change in ||sqrt(B) delta|| over the joint 95% slope
+    # ellipsoid. This also works at zero, where the linear gradient vanishes.
+    eig, vec = np.linalg.eigh((covariance + covariance.T) / 2)
+    L = vec * np.sqrt(np.maximum(0., eig))
+    top = max(0., np.linalg.eigvalsh(L.T @ B @ L)[-1])
+    radius = np.sqrt(chi2.ppf(.95, len(delta)) * top)
+    centre = np.sqrt(max(0., plugin))
+    return dict(n=len(x), groups=len(counts), plugin_fraction=plugin, noise_fraction=noise,
+                predicted_between_fraction=plugin - noise,
+                conditional_lower95=float(max(0., centre - radius)**2),
+                conditional_upper95=float((centre + radius)**2))
+
+
 def adjust(scores, y, q, home, block, apply, gram, rho, *, scale=1.):
     """y is the projected, unit-variance trait. q is orthonormal, intercept first.
 
@@ -109,6 +142,8 @@ def adjust(scores, y, q, home, block, apply, gram, rho, *, scale=1.):
     raw = float(y @ actions[:, 0])
     kx = actions[:, 1:]
     delta = F.T @ y
+    if 'group_codes' in scores:
+        info['group_means'] = _group_means(x, scores['group_codes'], delta, sandwich)
     B = np.column_stack((F, kx))
     # Two low rank quadratic forms for the restored variance and change
     # in the segregation variance after removing the fitted predictor.
@@ -190,3 +225,9 @@ def write(out, trait, info):
             writer.writerow([trait, key, '', '', info[key], info[key+'_se']])
         for name, value, se in zip(info['axes'], info['slope'], info['slope_se']):
             writer.writerow([trait, 'slope', name, info['baseline'], value, se])
+    if 'group_means' in info:
+        summary = info['group_means']
+        with Path(str(out)+'.group_means.tsv').open('w', newline='') as f:
+            writer = csv.DictWriter(f, summary.keys(), delimiter='\t', lineterminator='\n')
+            writer.writeheader()
+            writer.writerow(summary)

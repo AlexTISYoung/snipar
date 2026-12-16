@@ -27,7 +27,15 @@ pgs.py study --robust --pedigree pedigree.txt --vcf phased.vcf.gz \
     --weights loadings.txt --beta_col PC1 PC3
 ```
 
+For [PLINK 2 allele loadings](../../../docs/pgs.rst#project-pcs-for-grdr), replace
+`--weights loadings.txt` with `--weights ref.eigenvec.allele --plink-freq ref.afreq`.
+Use the allele frequencies from the independent sample in which you computed the PCs.
+SNIPar converts the loadings and scores the selected axes in one pass.
+
 Pass the complete score files to GRDR to estimate the slopes jointly. Adding `--phenofile` to `pgs.py` fits a separate model for each score.
+For the optional [variance of predicted group means](../../../docs/rdr.rst#how-much-variation-lies-between-group-means),
+add `--ancestry-groups groups.tsv` to the GRDR command below. The table needs
+`id` and `group` columns. Labels leave the continuous prediction and heritability fit unchanged.
 
 ```sh
 snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \

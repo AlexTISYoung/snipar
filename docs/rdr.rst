@@ -970,7 +970,8 @@ and the heritability adjustment unchanged.
 
 **Option 3. Projected PCs.** :ref:`Score all selected PCs together
 <pgs_pc_scores>` using per-allele coefficients from an independent sample.
-For example, use a weights table headed ``SNP A1 A2 A1_FREQ PC1 PC2``.
+Use the PLINK 2 ``.eigenvec.allele`` and ``.afreq`` files from the same
+independent reference panel, or supply per-allele weights.
 A single scoring command shares genotype reads and parental origin
 inference across PCs. Supply the resulting files after one ``--pc-scores``
 flag. GRDR fits the slopes jointly. PC projections are signed, so keep
@@ -978,7 +979,8 @@ every selected axis and omit ``--ancestry-baseline``.
 
 .. code-block:: bash
 
-   pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 \
+   pgs.py study --robust --weights p.eigenvec.allele --plink-freq p.afreq \
+     --beta_col PC1 PC2 \
      --pedigree pedigree.txt --vcf phased.vcf.gz
 
    snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
@@ -1058,6 +1060,66 @@ selection and ancestry inference error can violate these conditions.
 Inspect within-family information even when the ancestry axes agree
 closely across people. Singular designs and contrasts determined by a
 single pedigree cannot support this analysis.
+
+.. _rdr_ancestry_groups:
+
+How much variation lies between group means?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two participants in the same group can have different PC predictions.
+``restored`` includes this variation. To isolate variation in predicted
+means across prespecified groups, add ``--ancestry-groups`` to either a
+PC or an ancestry-proportion fit. Labels only define the summary.
+They do not enter the slope regression, select participants or change
+the heritability estimate.
+
+Use a tab- or space-delimited file with ``id`` (or ``IID``) and ``group``
+columns, optionally compressed with gzip. Include exactly one label per
+measured participant retained in the fit and at least two represented
+groups. Any additional people are ignored. Keep admixed participants.
+An explicit label such as ``Unassigned`` defines a group of its own.
+If there is no useful grouping, omit this option and retain the continuous
+analysis.
+
+.. code-block:: text
+
+   id       group
+   kid1     A
+   kid2     B
+   kid3     Admixed
+
+.. code-block:: bash
+
+   snipar-rdr joint12 --design design.sqlite --phenotypes traits.tsv \
+     --trait height --covariates age sex \
+     --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt \
+     --ancestry-groups groups.tsv --out height.pc
+
+``height.pc.group_means.tsv`` contains one aggregate row. The same values
+appear in ``ancestry.group_means`` in the QC JSON. For each group, average
+the fitted predictions after adjustment for the specified covariates.
+Weight each mean by its fraction of measured participants. For example,
+if the two group means differ by 2 cm and their frequencies are 0.75 and
+0.25, the variance is :math:`0.75 \times 0.25 \times 2^2 = 0.75`
+square centimetres. Divide by the original covariate-adjusted height
+variance to obtain ``plugin_fraction``.
+
+Write :math:`B` for the participant-weighted covariance of the group
+mean score vectors and :math:`V` for the pedigree-clustered sampling
+covariance of the slopes. ``noise_fraction`` is
+:math:`\mathrm{tr}(BV)/V_P`. Subtract it from the plug-in fraction to
+obtain ``predicted_between_fraction``. This estimate can be negative.
+The group diagnostic uses the slope covariance, whereas ``restored``
+uses the GRDR working covariance. **Do not add this diagnostic to
+adjusted.** The predictor already contributes to that estimate.
+
+``conditional_lower95`` and ``conditional_upper95`` conservatively bound
+the nonnegative fraction using the approximate joint 95% confidence
+ellipsoid for the slopes, holding scores, labels and phenotype variance
+fixed. Check slope information and pedigree leverage in the QC file.
+The calculation describes the selected axes and groups. Interpreting
+it as genetic variation between group means requires the effects
+inferred from transmissions to apply to differences between groups.
 
 Simulation results and a runnable example
 -----------------------------------------

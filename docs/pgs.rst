@@ -271,21 +271,55 @@ Project PCs for GRDR
 A projected PC is a weighted allele count. Fit the PCs in an independent
 sample, then use the same weights, allele coding and reference frequencies
 for all parents and offspring. A phenotype is unnecessary at this step.
-For example, prepare a table of per-allele weights with columns
-``SNP A1 A2 A1_FREQ PC1 PC2``, then score both PCs together.
+
+**From PLINK 2.** Start with unrelated reference participants independent
+of the study families. Use autosomal biallelic SNPs with unique IDs on
+the same build and strand as the phased family genotypes. In this
+example ``ref`` contains QC-passing sites common to both data sets
+after exclusion of long-range LD regions.
 
 .. code-block:: sh
 
-   pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 \
+   plink2 --bfile ref --autosome --maf .05 --geno .01 \
+       --indep-pairwise 200 50 .1 --out ld
+   plink2 --bfile ref --extract ld.prune.in --freq cols=chrom,ref,alt,altfreq \
+       --pca allele-wts 2 approx vcols=chrom,ref,alt --seed 2026 --out p
+   pgs.py study --robust --weights p.eigenvec.allele --plink-freq p.afreq \
+       --beta_col PC1 PC2 \
        --pedigree pedigree.txt --vcf phased.vcf.gz --map 'map_@.txt'
 
    snipar-rdr joint12 --design design.sqlite --phenofile traits.txt \
        --pheno height --pc-scores study.PC1.pgs.txt study.PC2.pgs.txt \
        --out height
 
-If you already have :ref:`separate weight files <pgs_multiple>`, replace
-``--weights loadings.txt --beta_col PC1 PC2`` with
-``--weights PC1.weights.txt --weights PC2.weights.txt``.
+Both PCs use the same genotype reads and parental origin inference.
+Only the independent reference sample enters PCA. Keep the full family
+scaffold for phasing. Set a seed for approximate PCA and save the
+loadings and allele frequencies for reuse. For a small reference, omit
+``approx``.
+To report the :ref:`variance of predicted group means <rdr_ancestry_groups>`
+as well, add ``--ancestry-groups groups.tsv`` to ``snipar-rdr joint12``.
+
+``--plink-freq`` pairs each SNP's REF and ALT loadings in the PLINK 2
+``.eigenvec.allele`` file with its reference ALT frequency in the
+``.afreq`` file. Both can be gzip-compressed. The loading table needs
+``ID REF ALT A1`` and the selected PC columns. The frequency table needs
+``ID REF ALT ALT_FREQS``. The order can differ and extra frequency rows
+are ignored. Each selected ID must have one row per allele, matching REF
+and ALT and one frequency strictly between 0 and 1.
+
+For ALT frequency :math:`p` the coefficient on centered ALT dosage is
+:math:`(w_{\rm ALT}-w_{\rm REF})/\sqrt{2p(1-p)}`. The two standardized
+allele counts have opposite signs. Scores can differ from the training
+eigenvectors by a scale factor or sign on each axis. The jointly fitted
+prediction is invariant to these changes if everyone uses the same weights.
+
+**From per-allele weights.** For a table with columns
+``SNP A1 A2 A1_FREQ PC1 PC2`` use ``--weights loadings.txt --beta_col PC1 PC2``
+in place of both PLINK file arguments and the column selection above.
+For :ref:`separate weight files <pgs_multiple>`, use
+``--weights PC1.weights.txt --weights PC2.weights.txt``. Omit
+``--plink-freq`` in both cases.
 
 This example assumes a :ref:`prepared IBD design <rdr_design_fit>`.
 Use phased genotypes for singleton duos. The PGS map files use
@@ -295,7 +329,7 @@ calls from ``family.py``, replace the map argument with
 The :download:`two-PC example <../examples/wfadmix/docs/pc.md>` includes
 the input weights and a check on simulated families.
 
-**Convert the loadings once.** Let :math:`p_j` be the frequency of
+**Other PCA software.** Let :math:`p_j` be the frequency of
 the counted allele ``A1`` in the training sample. If :math:`v_j` is
 the right singular vector coefficient for a marker standardized by
 :math:`\sqrt{2p_j(1-p_j)}`, use the per-allele weight

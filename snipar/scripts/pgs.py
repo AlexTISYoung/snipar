@@ -14,6 +14,8 @@ the direct/population coefficient ratio with its standard error.
 
     ``pgs.py study --robust --weights loadings.txt --beta_col PC1 PC2 --pedigree ped.txt --vcf phased.vcf.gz``
 
+    ``pgs.py study --robust --weights ref.eigenvec.allele --plink-freq ref.afreq --beta_col PC1 PC2 --pedigree ped.txt --vcf phased.vcf.gz``
+
     With several weight columns or repeated ``--weights``, each score gets its own
     prefix, for example ``study.PC1`` and ``study.PC2``. The scores share genotype
     reads and parent-of-origin inference. A supplied phenotype is fitted separately
@@ -103,6 +105,10 @@ score_input = parser.add_mutually_exclusive_group(required=True)
 score_input.add_argument('--weights', type=str, action=_WeightFiles, metavar='FILE',
                          help='Allele weights. Repeat for robust scores in separate files. '
                               'Each filename supplies the score name.')
+parser.add_argument('--plink-freq', type=Path, metavar='FILE',
+                    help='PLINK 2 .afreq from the PCA reference. Read --weights as PLINK 2 --pca allele-wts '
+                         'and convert both allele rows per SNP to robust dosage weights. Select PCs '
+                         'with --beta_col PC1 PC2 ...')
 parser.add_argument('--SNP',type=str,help='Name of column in weights file with SNP IDs',default='SNP')
 parser.add_argument('--beta_col', type=str, nargs='+', metavar='COLUMN', default='b',
                     help='Allele weight column. Provide several names to compute robust scores '
@@ -179,10 +185,19 @@ def _read_score_weights(args, *, robust=False):
     else:
         prefixes = [args.out]
 
-    panel = []
-    for path in paths:
-        panel.extend(pgs.read_weight_columns(path, columns, SNP=args.SNP, A1=args.A1, A2=args.A2,
-                                             sep=args.sep, read_frequency=robust))
+    if getattr(args, 'plink_freq', None) is not None:
+        if not robust or len(paths) != 1:
+            raise ValueError('--plink-freq requires robust scoring with one --weights file')
+        if (args.SNP, args.A1, args.A2) != ('SNP', 'A1', 'A2'):
+            raise ValueError('--plink-freq uses PLINK 2 columns ID, REF, ALT and A1. Omit --SNP, --A1 and --A2.')
+        if isinstance(args.beta_col, str):
+            raise ValueError('Select PLINK PCA loadings with --beta_col PC1 PC2 ...')
+        panel = pgs.read_plink_pca_weights(paths[0], args.plink_freq, columns, sep=args.sep)
+    else:
+        panel = []
+        for path in paths:
+            panel.extend(pgs.read_weight_columns(path, columns, SNP=args.SNP, A1=args.A1, A2=args.A2,
+                                                 sep=args.sep, read_frequency=robust))
     for prefix, weights in zip(prefixes, panel):
         weights.remove_zeros()
         if not len(weights.weights):
@@ -199,6 +214,8 @@ def main(args):
     explicit_robust = getattr(args, 'robust', False)
     generation_model = _explicit_generation_model(args)
     robust = explicit_robust or (args.weights is not None and args.imp is None and not generation_model)
+    if getattr(args, 'plink_freq', None) is not None and args.weights is None:
+        raise ValueError('--plink-freq requires --weights with PLINK 2 allele loadings')
     if args.weights is None and isinstance(args.beta_col, list) and len(args.beta_col) > 1:
         raise ValueError('Multiple weight columns require --weights')
     supplied_origin = getattr(args, 'parent_origin', None) or getattr(args, 'map', None)

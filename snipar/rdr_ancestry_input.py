@@ -33,6 +33,38 @@ def _table(path):
             yield dict(zip(names, row))
 
 
+def read_groups(path, ids):
+    """Encode prespecified labels in analysis order. Never subset the fit."""
+    rows = _table(path)
+    names = next(rows)
+    keys = [s for s in names if s.lstrip("#").lower() in ("id", "iid")]
+    labels = [s for s in names if s.lower() == "group"]
+    if len(keys) != 1 or len(labels) != 1:
+        raise ValueError("--ancestry-groups needs an id or IID column and a group column")
+    key, label = keys[0], labels[0]
+    index = {child: i for i, child in enumerate(ids)}
+    codes = np.full(len(ids), -1, dtype=np.intp)
+    levels = {}
+    for row in rows:
+        i = index.get(row[key].strip())
+        if i is None:
+            continue
+        if codes[i] != -1:
+            raise ValueError("Duplicate measured participant in --ancestry-groups")
+        value = row[label].strip()
+        # Numeric zero is a valid group, including for zero-based clusters.
+        if value.lower() not in {"", ".", "na", "n/a", "nan", "null", "-9"}:
+            codes[i] = levels.setdefault(value, len(levels))
+        else:
+            codes[i] = -2
+    if np.any(codes < 0):
+        raise ValueError("--ancestry-groups needs one label per measured participant. "
+                         "Use an explicit Unassigned label where appropriate.")
+    if len(levels) < 2:
+        raise ValueError("--ancestry-groups needs at least two groups in the measured sample")
+    return codes
+
+
 def _parents(row, child, a, b):
     pair = tuple(None if row[k] in MISSING else row[k] for k in (a, b))
     if child in pair or (pair[0] and pair[0] == pair[1]):

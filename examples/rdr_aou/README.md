@@ -124,6 +124,60 @@ Inspect held-out residual variance and predicted SDs across the PC range. The me
 
 In a matched simulation with common direct heritability and a twofold variance gradient, child-PC standardization gained about 3% information. With an elevenfold gradient it gained 51%. The size of the gradient and the effect of scaling should be checked in the AoU data.
 
+### Estimate the PC contribution on the original quantitative scale
+
+This analysis asks how much of the trait variation the transmitted PCs predict.
+Start with the quantitative phenotype before PC or SD adjustment. Retain all
+ancestries, including admixed participants. Reuse the existing IBD design and
+diploid matrix. Score the family panel once and reuse the scores across traits.
+
+Set `run` to the original run directory, `fit` to the directory with the matched
+IBD files and `ref` to a PLINK BED prefix for unrelated reference participants
+independent of all analysis families. Use a common GRCh38 biallelic SNP scaffold
+with matching unique IDs and alleles after site QC and exclusion of long-range
+LD regions. The example projects two PCs from a large reference panel.
+
+```bash
+o="$fit/pc"
+mkdir -p "$o"
+plink2 --bfile "$ref" --autosome --maf .05 --geno .01 \
+  --indep-pairwise 200 50 .1 --out "$o/ld"
+plink2 --bfile "$ref" --extract "$o/ld.prune.in" \
+  --freq cols=chrom,ref,alt,altfreq \
+  --pca allele-wts 2 approx vcols=chrom,ref,alt --seed 2026 --out "$o/p"
+pgs.py "$o/axes" --robust \
+  --weights "$o/p.eigenvec.allele" --plink-freq "$o/p.afreq" \
+  --beta_col PC1 PC2 \
+  --pedigree "$run/families.tsv" --vcf "$run/shards/chr@/chr@.vcf.gz" \
+  --chr_range 1-22 --threads 8 --no-quality-filter
+```
+
+The example uses the QC-filtered phased scaffold from the chromosome workflow.
+Check the shard pattern and the number of chromosomes read. Use
+`--no-quality-filter` only for inputs that have already passed QC.
+Check the allele matches and the coverage of both PCs.
+
+For the optional group summary, prepare a table with columns `id` and `group`.
+Include one prespecified label per measured participant. Omit `--ancestry-groups`
+if there is no meaningful grouping. The group table does not select the sample.
+
+```bash
+groups=/path/to/groups.tsv
+ph="$run/inputs/phenotypes.tsv"
+pc1="$o/axes.PC1.pgs.txt"
+pc2="$o/axes.PC2.pgs.txt"
+snipar-rdr joint12 --design "$fit/design.sqlite" --grm "$fit/diploid.npz" \
+  --phenotypes "$ph" --trait y --covariates age male \
+  --pc-scores "$pc1" "$pc2" --min-pc-coverage .98 \
+  --ancestry-groups "$groups" --out "$o/height"
+```
+
+Read `adjusted` and the paired `change` in `height.ancestry.tsv`. The
+`restored` row includes variation within groups. The [group summary](../../docs/rdr.rst#how-much-variation-lies-between-group-means)
+in `height.group_means.tsv` describes the variation between the predicted group
+means. Do not add it to `adjusted`. Review the transmission diagnostics in
+`height.qc.json`. Keep the individual scores and group labels on Workbench.
+
 ### Calibrate sibling IBD in a pilot or small cohort
 
 By default the caller estimates allele frequencies and LD from the sibling sample it actually reads. Expect a warning with fewer than 500 full-sib groups. In a small pilot use a larger, ancestry-matched reference where possible. Within the controlled workspace select unrelated people who are outside the study families. Use the same build and the same SNP scaffold as the caller. The reference preparation step does not infer relationships.

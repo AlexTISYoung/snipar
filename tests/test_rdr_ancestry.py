@@ -8,6 +8,7 @@ import pytest
 
 from snipar.rdr_power import cli
 from snipar import rdr_ancestry as anc
+from snipar.rdr_ancestry_input import read_groups
 from test_rdr_pooled_stream import design_at
 
 
@@ -46,6 +47,51 @@ def test_dense_moments_and_slope():
     expected = 2*np.einsum('aij,bji->ab',R@omega,R@omega)+4*u@omega@u.T
     np.testing.assert_allclose(out['paired_covariance'], expected, atol=1e-12)
     assert out['change_se'] == pytest.approx(np.sqrt(expected[2,2]))
+
+
+def test_predicted_group_means():
+    # Work directly with individual predictions, giving the three groups
+    # weights of 1/6, 2/6 and 3/6. Check the trace via the averaging matrix.
+    x = np.array([[2, 1], [2, 3], [0, 4], [6, 1], [2, 8], [6, 3]], float)
+    g = np.array([0, 2, 1, 1, 2, 2])
+    delta = np.array([.2, -.3])
+    cov = np.array([[.004, .001], [.001, .002]])
+    out = anc._group_means(x, g, delta, cov)
+    y = x @ delta
+    mu = np.array([y[g == k].mean() for k in g])
+    averaging = (g[:, None] == g) / np.bincount(g)[g, None]
+    M = averaging - 1 / len(g)
+    noise = np.trace(M @ x @ cov @ x.T @ M.T) / len(g)
+    assert out['plugin_fraction'] == pytest.approx(mu.var())
+    assert out['noise_fraction'] == pytest.approx(noise)
+    assert out['predicted_between_fraction'] == pytest.approx(mu.var() - noise)
+    assert 0 <= out['conditional_lower95'] < mu.var() < out['conditional_upper95']
+    # A change in score units and signs cannot change the predicted variance.
+    R = np.array([[1., -3.], [2., .25]])
+    inv = np.linalg.inv(R)
+    other = anc._group_means(x @ R + [8, -2], g, inv @ delta, inv @ cov @ inv.T)
+    assert other == pytest.approx(out)
+    null = anc._group_means(x, g, np.zeros(2), cov)
+    assert null['predicted_between_fraction'] < 0
+    assert null['conditional_lower95'] == 0 < null['conditional_upper95']
+
+
+def test_group_roster(tmp_path):
+    path = tmp_path/'groups.gz'
+    ids = ['03', '01', '02']
+    with gzip.open(path, 'wt') as f:
+        f.write('#IID GROUP\n01 A\n02 0\n04 NA\n03 A\n')
+    np.testing.assert_array_equal(read_groups(path, ids), [0, 0, 1])
+    for table, message in [
+        ('id value\n01 A', 'column'),
+        ('id group\n01 A\n01 A', 'Duplicate'),
+        ('id group\n01 A\n02 B', 'one label'),
+        ('id group\n01 A\n02 B\n03 NA', 'one label'),
+        ('id group\n01 A\n02 A\n03 A\n04 B', 'at least two')]:
+        with gzip.open(path, 'wt') as f:
+            f.write(table)
+        with pytest.raises(ValueError, match=message):
+            read_groups(path, ids)
 
 
 def test_weak_design():
@@ -127,6 +173,24 @@ def test_cli_native_global_and_pc(tmp_path):
     with (tmp_path/'fit.ancestry.tsv').open() as f:
         rows = list(csv.DictReader(f,delimiter='\t'))
         assert len(rows)==7 and float(rows[1]['estimate'])==pcs['adjusted']
+    groups = tmp_path/'groups.tsv'
+    with groups.open('w') as f:
+        f.write('id\tgroup\n')
+        for i, name in enumerate(reversed(scored)):
+            print(name, i % 3, sep='\t', file=f)
+    with pytest.raises(SystemExit):
+        run('--ancestry-groups',groups)
+    original = (tmp_path/'fit.ancestry.tsv').read_bytes()
+    grouped = run('--pc-scores',pc,'--ancestry-groups',groups)['ancestry']
+    summary = grouped.pop('group_means')
+    assert grouped == pcs
+    assert original == (tmp_path/'fit.ancestry.tsv').read_bytes()
+    assert summary['groups'] == 3 and summary['n'] == pcs['n']
+    with (tmp_path/'fit.group_means.tsv').open() as f:
+        row, = csv.DictReader(f, delimiter='\t')
+        assert {k: float(v) for k,v in row.items()} == summary
+    fractions = run('--ancestry-proportions',global_file,'--ancestry-groups',groups)['ancestry']
+    assert fractions['group_means'] == pytest.approx(summary)
     with pytest.raises(SystemExit):
         run('--pc-scores',pc,'--ancestry-baseline','A')
     with pytest.raises(SystemExit):
