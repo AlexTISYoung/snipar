@@ -157,8 +157,11 @@ For :doc:`local ancestry <wfadmix>`, pass the ``scores.tsv`` from
 LD scores use gzip TSV with ``CHR SNP BP L2``. Older whitespace files
 with recognized column names remain readable. The NPZ cache produced by
 ``snipar.family_ld_reference`` holds family-specific reference statistics.
-The WGS ``--maf-ld`` file annotates variants for kernel assignment.
-See :doc:`rdr_snp` for reference and bin definitions.
+For WGS, ``snipar-rdr snp-grm --family-ld`` writes ``family_ld.tsv.gz``
+with ``variant_id maf ld_score informative_blocks bin``. Here ``NA`` means
+fewer than two informative pedigree blocks. This file can be read with
+``--bins`` on the same panel. The historical ``--maf-ld`` input is a separate
+external annotation format. See :ref:`rdr_wgs_bins`.
 
 GRDR files
 ----------

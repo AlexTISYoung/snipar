@@ -9,7 +9,8 @@ sibling reference mean. Phenotype rosters can be aligned at fit time.
 import argparse
 from bisect import bisect_right
 from contextlib import closing
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
+import gzip
 import itertools
 import json
 import math
@@ -224,11 +225,11 @@ def _dosages(values):
 
 
 def _features(dosages, frequencies, roster, typed_copies, weight_freq=None, *,
-              het_frequency=None, het_qc=None, copy_tracks=None, chrom=None, cm=None):
+              het_frequency=None, het_qc=None, copy_tracks=None, chrom=None, cm=None,
+              deviations_only=False):
     """Return standardized X/Z marker rows and supported duo-family-locus count."""
     offspring_dosage = dosages[:, roster.child_columns]
     called = offspring_dosage >= 0
-    x = np.where(called, offspring_dosage - 2 * frequencies[:, None], 0).astype(np.float32)
     z = offspring_dosage.astype(np.float32)
     # Zero the entire nuclear-family segregation contribution if any sibling
     # reference is missing. Missing dosage in K contributes zero after centering.
@@ -287,6 +288,9 @@ def _features(dosages, frequencies, roster, typed_copies, weight_freq=None, *,
         copy_tracks.adjust(roster, z, offspring_dosage, complete, typed_copies, usable,
                            use_het, chrom, cm)
     z[~complete[:, roster.family_for_child]] = 0
+    if deviations_only:
+        return z
+    x = np.where(called, offspring_dosage - 2 * frequencies[:, None], 0).astype(np.float32)
     w = frequencies if weight_freq is None else weight_freq
     scale = np.sqrt(2 * w * (1 - w)).astype(np.float32)[:, None]
     return x / scale, z / scale, supported
@@ -406,13 +410,87 @@ def _normalize_symmetric(values, marker_count, tile_size=512):
     values.flush()
 
 
-def _snp_catalog(connection, bins_file, maf_ld_file, breaks, frequency_file=None, oriented=False):
+def _screen_block(b, roster, min_call_rate, min_maf, mask_ranges, coordinate_map,
+                  diagnostics, *, count_maf=False):
+    """Share the study marker panel between LD annotation and kernel scans."""
+    d = _dosages(b.dosage)
+    ids = np.asarray(b.variant_ids, dtype=str)
+    chrom = np.asarray(b.chrom, dtype=str)
+    pos = np.asarray(b.pos)
+    if d.shape[1] != len(roster.samples) or any(
+        arr.shape != (len(d),) for arr in (ids, chrom, pos)
+    ):
+        raise ValueError("marker or sample dimensions disagree")
+    valid = d >= 0
+    nc = valid.sum(axis=1)
+    ac = np.where(valid, d, 0).sum(axis=1)
+    an = 2 * np.maximum(nc, 1)
+    freq = ac / an
+    # Avoid placing REF-minor SNPs exactly on a frequency edge in the lower
+    # band due to cancellation in 1 - p. Preserve historical external filters.
+    maf = np.minimum(ac, an-ac) / an if count_maf else np.minimum(freq, 1-freq)
+    keep = (nc >= min_call_rate * d.shape[1]) & (maf > 0) & (maf >= min_maf)
+    diagnostics["failed_call_rate_or_maf"] += int((~keep).sum())
+    coordinates = None
+    if mask_ranges is not None:
+        coordinates = _cm_positions(b, chrom, pos, coordinate_map)
+        callable_sites = _mask_sites(chrom, coordinates, mask_ranges)
+        diagnostics["outside_mask_after_qc"] += int(np.count_nonzero(keep & ~callable_sites))
+        keep &= callable_sites
+    return d, ids, chrom, pos, nc, freq, maf, keep, coordinates
+
+
+def _family_annotations(source, roster, screen, origin, coordinate_map, copy_tracks, radius):
+    """Keep marker metadata only until the local LD window has closed."""
+    from .rdr_family_ld import stream_family_ld
+
+    def tiles():
+        qc = Counter()
+        for b in source:
+            d, ids, chrom, pos, nc, freq, maf, keep, cm = screen(b, qc)
+            if not keep.any():
+                continue
+            tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
+            # The LD normalization is invariant to per-marker scale.
+            z = _features(
+                d[keep], freq[keep].astype(np.float32), roster,
+                None if tc is None else tc[keep], copy_tracks=copy_tracks,
+                chrom=chrom[keep], cm=cm[keep] if copy_tracks is not None else None,
+                deviations_only=True,
+            )
+            chrom, ids, maf, pos = chrom[keep], ids[keep], maf[keep], pos[keep]
+            for sl in np.split(np.arange(len(z)), np.flatnonzero(chrom[1:] != chrom[:-1]) + 1):
+                yield str(chrom[sl[0]]).removeprefix("chr"), ids[sl], maf[sl], pos[sl], z[sl]
+
+    seen_chrom = set()
+    for chromosome, group in itertools.groupby(tiles(), key=lambda row: row[0]):
+        if chromosome in seen_chrom:
+            raise ValueError("Family LD requires contiguous, position-sorted chromosomes")
+        seen_chrom.add(chromosome)
+        pending = deque()
+
+        def windows():
+            for _, ids, maf, pos, z in group:
+                pending.extend(zip(ids.tolist(), maf.tolist()))
+                yield pos, z
+
+        for score, support in stream_family_ld(windows(), roster.block, radius):
+            marker, maf = pending.popleft()
+            if support >= 2 and not np.isfinite(score):
+                raise ValueError("Non-finite LD at a supported marker")
+            yield marker, maf, float(score) if support >= 2 else None, int(support)
+        if pending:
+            raise ValueError("Incomplete family LD window")
+
+
+def _snp_catalog(connection, bins_file, maf_ld_file, breaks, frequency_file=None, oriented=False,
+                 *, family_rows=None, family_summary=None, stage=None):
     """Index all streamed variant IDs and any reference annotations on disk."""
     connection.execute("PRAGMA cache_size=-8192")  # KiB
     connection.execute("PRAGMA temp_store=FILE")
     connection.execute("PRAGMA journal_mode=OFF")
     connection.execute("CREATE TABLE seen (id TEXT PRIMARY KEY) WITHOUT ROWID")
-    if not bins_file and not maf_ld_file and not frequency_file:
+    if not bins_file and not maf_ld_file and not frequency_file and family_rows is None:
         return []
     fields = "maf REAL, a1 TEXT, a2 TEXT, a1_freq REAL"
     connection.execute(
@@ -432,37 +510,57 @@ def _snp_catalog(connection, bins_file, maf_ld_file, breaks, frequency_file=None
         else:
             edges = _maf_breaks(breaks)
             connection.execute(
-                f"CREATE TABLE reference (id TEXT PRIMARY KEY, band INTEGER, ld REAL, {fields}) WITHOUT ROWID"
+                f"CREATE TABLE reference (id TEXT PRIMARY KEY, band INTEGER, ld REAL, {fields}, "
+                "support INTEGER) WITHOUT ROWID"
             )
             required = ["variant_id", "maf", "ld_score"]
             if oriented:
                 required += ["a1", "a2", "a1_freq"]
 
             def reference_rows():
+                if family_rows is not None:
+                    for marker, maf, ld, support in family_rows:
+                        yield marker, bisect_right(edges, maf) + 1, ld, maf, None, None, None, support
+                    return
                 for row in records(maf_ld_file, required):
                     maf, ld = float(row["maf"]), float(row["ld_score"])
                     if not (0 <= maf <= 0.5 and math.isfinite(ld) and ld >= 0):
                         raise ValueError("invalid MAF/LD reference annotation")
                     alleles = oriented_frequency(row, maf) if oriented else (None, None, None)
-                    yield row["variant_id"], bisect_right(edges, maf) + 1, ld, maf, *alleles
+                    yield row["variant_id"], bisect_right(edges, maf) + 1, ld, maf, *alleles, None
 
             connection.executemany(
-                "INSERT INTO reference VALUES (?, ?, ?, ?, ?, ?, ?)", reference_rows()
+                "INSERT INTO reference VALUES (?, ?, ?, ?, ?, ?, ?, ?)", reference_rows()
             )
             connection.execute("CREATE INDEX reference_order ON reference (band, ld)")
-            sizes = list(connection.execute("SELECT band, count(*) FROM reference GROUP BY band"))
-            for band, size in sizes:
+            sizes = list(connection.execute(
+                "SELECT band, count(ld), count(*) FROM reference GROUP BY band ORDER BY band"))
+            for band, size, total in sizes:
                 # Read one or two middle ordered values; median ties enter LD-low.
                 middle = connection.execute(
-                    "SELECT ld FROM reference WHERE band=? ORDER BY ld LIMIT ? OFFSET ?",
+                    "SELECT ld FROM reference WHERE band=? AND ld IS NOT NULL ORDER BY ld LIMIT ? OFFSET ?",
                     (band, 2 - size % 2, (size - 1) // 2),
                 )
-                median = np.mean([row[0] for row in middle])
+                median = float(np.mean([row[0] for row in middle])) if size else None
+                if family_rows is not None:
+                    family_summary["bands"][f"maf{band}"] = dict(
+                        variants=total, unsupported=total-size, median=median)
                 connection.execute(
-                    "INSERT INTO annotation SELECT id, CASE WHEN ld <= ? THEN ? ELSE ? END, "
+                    "INSERT INTO annotation SELECT id, CASE WHEN ld IS NULL OR ld <= ? THEN ? ELSE ? END, "
                     "maf, a1, a2, a1_freq FROM reference WHERE band=?",
                     (median, f"maf{band}_ld_low", f"maf{band}_ld_high", band),
                 )
+            if family_rows is not None:
+                if not any(size for _, size, _ in sizes):
+                    raise ValueError("No retained marker has two informative pedigree blocks for family LD")
+                with gzip.open(stage / family_summary["file"], "wt", compresslevel=2) as out:
+                    out.write("variant_id\tmaf\tld_score\tinformative_blocks\tbin\n")
+                    for marker, maf, ld, support, label in connection.execute(
+                        "SELECT id, r.maf, ld, support, label FROM reference r "
+                        "JOIN annotation USING (id) ORDER BY id"
+                    ):
+                        value = "NA" if ld is None else ld
+                        out.write(f"{marker}\t{maf}\t{value}\t{support}\t{label}\n")
             connection.execute("DROP TABLE reference")
     except sqlite3.IntegrityError as exc:
         raise ValueError("duplicate variant ID in SNP reference annotation") from exc
@@ -507,6 +605,8 @@ def build_snp_grms(
     variant_bins=None,
     bins_file=None,
     maf_ld_file=None,
+    family_ld=False,
+    family_ld_radius=500000,
     maf_breaks=(0.01, 0.10),
     origins=None,
     coordinate_map=None,
@@ -536,6 +636,8 @@ def build_snp_grms(
     are centered at 2p. Missing allele counts contribute zero to K after
     centering. Both kernels use an equal per-marker weight within the bin.
     Optional mask is a native callable-interval TSV (chrom, start_cm, end_cm).
+    Set family_ld=True to split study MAF bands by local transmission LD.
+    Supply a repeatable source or reopen() for the additional genotype scan.
     Use bins_file or maf_ld_file to stream large reference annotations to a
     temporary SQLite index. The Python variant_bins mapping is in memory.
     """
@@ -561,8 +663,9 @@ def build_snp_grms(
     elif not np.array_equal(roster.samples, sample_ids):
         raise ValueError("Family roster and genotype sample order differ")
     n = len(roster.ids)
-    mask_ranges = {}
+    mask_ranges = None
     if mask is not None:
+        mask_ranges = {}
         intervals, _, _ = mask_and_origins(mask, None)
         for chromosome, items in intervals.items():
             starts, ends, _ = zip(*items.ranges)
@@ -575,14 +678,44 @@ def build_snp_grms(
         from .rdr_copies import MarkerReferences
         copy_tracks = MarkerReferences(roster, sibling_states, intervals, hbd, tmpdir=out.parent)
     origin = OriginCalls(origins) if isinstance(origins, (str, os.PathLike)) else origins
-    if sum(item is not None for item in (variant_bins, bins_file, maf_ld_file, frequency_file)) > 1:
+    if family_ld + sum(item is not None for item in (variant_bins, bins_file, maf_ld_file, frequency_file)) > 1:
         raise ValueError("supply only one variant bin assignment")
+    if family_ld:
+        if reopen is None and iter(blocks) is blocks:
+            raise ValueError("Family LD needs repeatable blocks or a reopen function")
+        if roster.dependency_block_conflicts:
+            raise ValueError("Group overlapping families and direct ancestors in the same block_id for family LD")
+        if len(np.unique(roster.block)) < 2:
+            raise ValueError("Family LD requires at least two independent pedigree blocks")
+        if not isinstance(family_ld_radius, (int, np.integer)) or family_ld_radius < 0:
+            raise ValueError("Family LD radius must be a nonnegative number of base pairs")
+
+    def screen(b, diagnostics):
+        return _screen_block(b, roster, min_call_rate, min_maf, mask_ranges, coordinate_map,
+                             diagnostics, count_maf=family_ld)
+
     with tempfile.TemporaryDirectory(dir=out.parent) as td, closing(
         sqlite3.connect(Path(td) / "markers.sqlite")
     ) as catalog:
+        stage = Path(td) / "cache"
+        stage.mkdir()
+        family_rows, family_summary = None, None
+        if family_ld:
+            family_summary = dict(file="family_ld.tsv.gz", radius_bp=int(family_ld_radius),
+                                  maf_breaks=_maf_breaks(maf_breaks).tolist(), bands={},
+                                  blocks=len(np.unique(roster.block)), unsupported_assignment="ld_low")
+            family_rows = _family_annotations(blocks, roster, screen, origin, coordinate_map,
+                                               copy_tracks, family_ld_radius)
+            before = dict(copy_tracks.qc) if copy_tracks is not None else None
         indexed_names = _snp_catalog(catalog, bins_file, maf_ld_file, maf_breaks,
-                                     frequency_file, duo_het_below is not None)
-        if bins_file or maf_ld_file or frequency_file:
+                                     frequency_file, duo_het_below is not None,
+                                     family_rows=family_rows, family_summary=family_summary, stage=stage)
+        if family_ld:
+            if before is not None:
+                copy_tracks.qc.update(before)
+            if reopen is not None:
+                blocks = reopen()
+        if bins_file or maf_ld_file or frequency_file or family_ld:
             names = indexed_names
         else:
             names = sorted(set(variant_bins.values())) if variant_bins is not None else ["common"]
@@ -596,8 +729,6 @@ def build_snp_grms(
             from .rdr_compute import marker_updates
             buffer_mib, sparse_updates = marker_updates(n, len(names), min_maf, buffer_mib, sparse_updates)
             accumulator = Accumulator(n, len(names), buffer_mib*1024**2, sparse_updates)
-        stage = Path(td) / "cache"
-        stage.mkdir()
         mats = {}
         counts = Counter()
         support = Counter()
@@ -613,16 +744,10 @@ def build_snp_grms(
             second = callback is not None
             diagnostics = Counter() if second else qc
             heterozygosity = defaultdict(Counter) if second else het_support
+            retained = 0
             for b in source:
-                d = _dosages(b.dosage)
-                ids = np.asarray(b.variant_ids, dtype=str)
-                chrom = np.asarray(b.chrom, dtype=str)
-                pos = np.asarray(b.pos)
+                d, ids, chrom, pos, nc, freq, maf, keep, coordinates = screen(b, diagnostics)
                 m = len(d)
-                if d.shape[1] != len(roster.samples) or any(
-                    arr.shape != (m,) for arr in (ids, chrom, pos)
-                ):
-                    raise ValueError("marker or sample dimensions disagree")
                 if not second:
                     try:
                         catalog.executemany("INSERT INTO seen VALUES (?)", ((v,) for v in ids.tolist()))
@@ -630,16 +755,12 @@ def build_snp_grms(
                         raise ValueError("duplicate input variant IDs") from exc
                 if not second:
                     read += m
-                valid = d >= 0
-                nc = valid.sum(axis=1)
-                freq = np.where(valid, d, 0).sum(axis=1) / (2 * np.maximum(nc, 1))
-                keep = (
-                    (nc >= min_call_rate * d.shape[1])
-                    & (freq > 0)
-                    & (freq < 1)
-                    & (np.minimum(freq, 1 - freq) >= min_maf)
-                )
-                if duo_het_below is not None:
+                if family_ld:
+                    bin_ids, ref_maf = _labels_from_catalog(catalog, ids, with_maf=True)
+                    if not np.array_equal(keep, bin_ids != "") or not np.array_equal(maf[keep], ref_maf[keep]):
+                        raise ValueError("Retained markers or MAF changed between family LD and matrix scans")
+                    retained += int(keep.sum())
+                elif duo_het_below is not None:
                     bin_ids, ref_maf, oriented = _labels_from_catalog(catalog, ids, block=b)
                     use_het = ref_maf < duo_het_below
                 elif reference_weights:
@@ -650,12 +771,6 @@ def build_snp_grms(
                     bin_ids = np.asarray([variant_bins.get(v, "") for v in ids])
                 else:
                     bin_ids = np.repeat("common", m)
-                diagnostics["failed_call_rate_or_maf"] += int((~keep).sum())
-                if mask is not None:
-                    coordinates = _cm_positions(b, chrom, pos, coordinate_map)
-                    callable_sites = _mask_sites(chrom, coordinates, mask_ranges)
-                    diagnostics["outside_mask_after_qc"] += int(np.count_nonzero(keep & ~callable_sites))
-                    keep &= callable_sites
                 diagnostics["unassigned_after_qc"] += int(np.count_nonzero(keep & (bin_ids == "")))
                 tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
                 for name in np.unique(bin_ids[keep]):
@@ -704,6 +819,8 @@ def build_snp_grms(
                         accumulator.add((name, "Q"), mats[name][1], z)
                     counts[name] += int(sel.sum())
                     support[name] += contrib
+            if family_ld and retained != sum(b["variants"] for b in family_summary["bands"].values()):
+                raise ValueError("Retained marker count changed after family LD scan")
         consume(blocks)
 
         def replay(callback):
@@ -729,6 +846,8 @@ def build_snp_grms(
                 duo_het_below=duo_het_below, min_maf=min_maf, min_call_rate=min_call_rate,
                 callable_mask_applied=mask is not None, qc=dict(qc),
             )
+            if family_ld:
+                manifest["family_ld"] = family_summary
             if copy_tracks is not None:
                 manifest["copy_reference"] = copy_tracks.qc
             if check is not None:
@@ -774,6 +893,8 @@ def build_snp_grms(
             qc=dict(qc),
             scale="mean per-SNP allele-variance standardized",
         )
+        if family_ld:
+            manifest["family_ld"] = family_summary
         if copy_tracks is not None:
             manifest["copy_reference"] = copy_tracks.qc
         if check is not None:
@@ -1007,6 +1128,13 @@ def main(argv=None, *, randomized=False):
     groups = parser.add_mutually_exclusive_group()
     groups.add_argument("--bins", help="TSV variant_id, bin; selects and groups markers")
     groups.add_argument(
+        "--family-ld", action="store_true",
+        help="Split study MAF bands at median local transmission LD using the supplied families. "
+             "Requires sorted markers and one extra genotype scan",
+    )
+    parser.add_argument("--family-ld-radius", type=int, metavar="BP",
+                        help="Physical radius on each side for --family-ld (default 500000 bp)")
+    groups.add_argument(
         "--maf-ld",
         help="Reference TSV variant_id, maf, ld_score; splits LD at within-MAF-band median",
     )
@@ -1033,7 +1161,7 @@ def main(argv=None, *, randomized=False):
         type=float,
         nargs="+",
         default=[0.01, 0.10],
-        help="Reference MAF boundaries for --maf-ld",
+        help="MAF boundaries for --family-ld or --maf-ld",
     )
     parser.add_argument(
         "--min_maf", "--min-maf",
@@ -1057,6 +1185,8 @@ def main(argv=None, *, randomized=False):
         parser.error("Genotype input requires --pedigree or --king")
     if args.block_size < 1:
         parser.error("--block-size must be positive")
+    if args.family_ld_radius is not None and (not args.family_ld or args.family_ld_radius < 0):
+        parser.error("--family-ld-radius needs --family-ld and a nonnegative radius in bp")
     typed = list(rdr_inputs.participant_ids(args.genotyped)) if args.genotyped else None
 
     chromosomes = args.chr_range or list(range(1, 23))
@@ -1115,6 +1245,8 @@ def main(argv=None, *, randomized=False):
         genotyped=typed,
         bins_file=args.bins,
         maf_ld_file=args.maf_ld,
+        family_ld=args.family_ld,
+        family_ld_radius=500000 if args.family_ld_radius is None else args.family_ld_radius,
         maf_breaks=args.maf_breaks,
         origins=origin,
         coordinate_map=args.genetic_map,
@@ -1135,6 +1267,12 @@ def main(argv=None, *, randomized=False):
         origin_info=info,
         roster=roster,
     )
+    if args.family_ld:
+        summary = manifest["family_ld"]
+        unsupported = sum(b["unsupported"] for b in summary["bands"].values())
+        print(f"Family LD used {summary['blocks']} pedigree blocks. "
+              f"{unsupported} markers with fewer than two informative blocks assigned to LD-low. "
+              f"See {summary['file']} and manifest.json.")
     if info.get("unphased_chromosomes"):
         print("No consistent VCF phase for chromosome(s):", *info["unphased_chromosomes"])
     if info["duos"]:

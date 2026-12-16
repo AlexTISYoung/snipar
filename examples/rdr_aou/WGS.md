@@ -2,7 +2,11 @@
 
 This example uses a quantitative trait. For a 0/1 endpoint, first follow the [phenotype adjustment and prevalence example](../../docs/rdr_binary.rst). Pass the same adjusted outcome and prevalence settings to the direct `joint12` and `snp-fit` commands. The `rerun_cutoff.sh` and `wgs_fit.sh` wrappers accept `POPULATION_PREVALENCE=0.12`, `POPULATION_PREVALENCES=prevalences.tsv` or `NO_LIABILITY=1`. Use the fitted liability covariance for sums on that scale.
 
-Fit the same height phenotype three ways on the same family roster: segment IBD alone, eight WGS SNP kernels, and the eight kernels jointly with residual IBD. A family contributes through its observed transmissions. Within each bin the genetic kernel uses standardized child allele counts and the transmission kernel uses the corresponding deviations from parental expectation or the sibling mean. All included kernels enter the response of every score. The joint total is the sum of the eight direct variance fractions and the residual IBD fraction. Residual IBD can tag unmeasured variation at any frequency. [Estimator and assumptions](../../docs/rdr_snp.rst)
+Fit height on the same family roster using segment IBD alone, eight WGS SNP kernels alone, and all eight kernels jointly with residual IBD. A family contributes through its observed transmissions. Within each bin the genetic kernel uses standardized child allele counts and the transmission kernel uses the corresponding deviations from parental expectation or the sibling mean. All included kernels enter the response of every score. The joint total is the sum of the eight direct variance fractions and the residual IBD fraction. Residual IBD can tag unmeasured variation at any frequency. [Estimator and assumptions](../../docs/rdr_snp.rst)
+
+The WGS drivers calculate minor allele frequency (MAF) and local transmission LD **in the genotyped family sample**. No external SNP annotation or unrelated LD panel is needed. The optional calibration of the sibling IBD caller is a separate step. If updating a previous analysis, keep the matched IBD inputs, remove the MAF/LD table argument, unset `WGS_REFERENCE_WEIGHTS` and `DUO_HET_BELOW`, and build new WGS matrices in a fresh directory. Refitting old matrices preserves their old bin assignments.
+
+### Prepare the families and WGS calls
 
 1. **Use all eligible ancestry backgrounds for the primary analysis, including admixed families.** Freeze one family roster, height file, phenotype scale, covariates on shared ancestry-PC axes, callable mask, GRCh38 map and between-family cutoff. Keep genotyped relatives used to recover transmissions even when they lack a measured phenotype. The one-chromosome pilot uses this same roster. Record PC source, exclusions, and measured and genotyped counts by family design and ancestry background. The primary slope describes tagged variance on the pooled phenotype scale, with contributions weighted by the segregation information in the sample.
 2. Within Workbench extract directly called autosomal SNP GTs from the phased v9 release in family members, including unmeasured genotyped relatives. Split multiallelic records, keep biallelic SNPs passing variant QC and high-quality diploid calls, set failing genotypes missing, remove duplicate alleles, and use stable, matching build/chromosome/position/REF/ALT IDs throughout. Use identical sample columns per chromosome. This implementation covers SNVs. The UKB study also included short indels. [Wainschtein et al., Methods](https://www.nature.com/articles/s41586-025-09720-6)
@@ -10,32 +14,49 @@ Fit the same height phenotype three ways on the same family roster: segment IBD 
 
 3. Establish the copy order for **the WGS genotypes**. The driver expects phased GT in the same child copy order as the origin intervals. Either apply the family phase corrections to the WGS haplotypes or translate the intervals into the original WGS phase using shared heterozygous anchors and split at supported switches. Mask ambiguous spans and phase-set boundaries. Supply those validated intervals via `WGS_ORIGINS`. Test concordance and coverage by ancestry and MAF in held-out-parent trios. A lookup of an origin label from a corrected array scaffold alone cannot establish the WGS copy order at a newly sequenced site.
    For an immediately runnable conservative alternative using the original WGS copy order, set `PHASE_SCAFFOLD_LIST` to a one-path-per-line list of the corresponding `shards/chrN/chrN.family.vcf.gz` files in chromosome order, and unset `WGS_ORIGINS`. The pipeline reads the corrected scaffold separately and uses its called copies only at shared, concordant sites on supported intervals. All direct WGS calls still contribute to K, and trio deviations and sibling differences can contribute throughout. Expect reduced one-parent transmission information in rare bins. Compare supported duo family-loci per bin when validating extended WGS phase.
-4. Prepare one coordinate-sorted BED/BIM/FAM per chromosome from a QCed, unrelated, phenotype-independent pooled AoU reference spanning the ancestry backgrounds of the primary roster with those same variant IDs. Include every eligible SNP on each chromosome for LD. The reference script computes MAF and the sum of dosage correlations squared in a 1 Mb window centered on each retained SNP (including self), using mean imputation for missing calls. It retains reference MAF >0.0001 and call rate ≥0.99. The paper used frequencies from its larger European-ancestry panel and LD from unrelated individuals. For the primary fit both use the same pooled unrelated reference. Record its ancestry composition. Pooled allele correlations can include differences in allele frequencies between ancestry groups. Size it for adequate minor allele counts and report allele count distributions in the reference and study families. Parallelize by chromosome and benchmark a region first.
+
+### How the eight WGS bins are defined
+
+The drivers pass `--family-ld --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc`. Keep each chromosome together and sort records by position. The program applies the callable mask, requires at least 99% called genotypes and estimates MAF from all called alleles in the family VCF columns. Relatives count individually. These frequencies describe the genotyped sample and can differ from population frequencies when family sizes or ancestry proportions differ.
+
+For each SNP, GRDR measures how the observed transmission differs from its expectation given the typed parent or from the sibling mean on an untyped side. Two nearby SNPs can have correlated deviations when the same parental haplotype is transmitted at both. The LD score sums the estimated squared correlations of these deviations with all supported markers within **500 kb on either side**, including the SNP itself. This is a physical window. The genetic map is still used to place markers in the callable mask and parental-origin intervals.
+
+Squaring a sample correlation can give a positive value even when the true correlation is zero. To reduce that bias, the program forms each product of transmission covariances using different pedigree blocks. The estimates remain noisy, particularly at rare sites. Negative values are retained when ranking markers.
+
+The frequency bands are 0.01% to <0.1%, 0.1% to <1%, 1% to <10% and 10% to 50%. Each is divided at the median LD score among supported markers in that band. Ties enter the lower bin. A SNP with a nonzero deviation in fewer than two pedigree blocks has no estimable LD score. It contributes to neither the neighbouring scores nor the median. The program retains that SNP in the lower bin by convention. **An unsupported SNP provides no evidence of low LD.** Inspect the fraction of these assignments, particularly in the rarest band.
+
+### Run one chromosome, then all 22 autosomes
+
+Use the [mean and variance adjustment example](README.md#mean-and-variance-adjustment-in-a-mixed-ancestry-sample) to produce `height_pc_adjusted.tsv`. Use the same adjusted phenotype for the IBD-only and WGS fits. Omit the original covariates when supplying an already adjusted phenotype. For a mean-only analysis of raw height, replace `"$phen" mean_sd_adjusted` in all commands with `"$run/inputs/phenotypes.tsv" y age male pc{1..10}` or the corresponding columns of your analysis.
+
+List the oriented family VCF paths in `vcfs.txt`, one per line in chromosome order. Use the matched IBD fit directory and the same map that defined its cM intervals. The **fourth** argument of `wgs_ldms.sh` accepts `default` for the bundled GRCh38 deCODE map, a genome-wide four-column PLINK file (chromosome, marker ID, cM, bp), or a pattern such as `maps/chr@.txt` for files with `pposition gposition` columns (bp, cM).
 
 ```bash
-for c in {1..22}; do
-  python examples/rdr_aou/wgs_ld_reference.py "reference/chr$c.bed" > "reference/chr$c.tsv" || exit
-done
-awk 'FNR==1 && NR!=1 {next} {print}' reference/chr{1..22}.tsv > maf_ld.tsv
-```
-
-5. **Pilot one chromosome, then run all 22 autosomes.** List the oriented family VCF paths, one per line, in chromosome order in `vcfs.txt`. Use the matched IBD fit directory and the same map that defined its cM intervals. In the fifth argument to `wgs_ldms.sh`, pass `default` for the bundled GRCh38 deCODE map, a genome-wide four-column PLINK file (chromosome, marker ID, cM, bp), or a pattern such as `maps/chr@.txt` for files with `pposition gposition` columns (bp, cM). The kernel command splits reference MAF at 0.1%, 1% and 10%, then splits each frequency band at its genome-wide median LD. It standardizes dosages using the genotype columns in the analysis VCF. Bins are fixed before using height. Inspect all eight retained marker counts, informative transmissions and callable coverage.
-
-```bash
+# Set run to the saved all-ancestry IBD run.
+phen="$run/height_pc_adjusted.tsv"
 export WGS_ORIGINS=/workspace/phase/origins_in_wgs_copy_order.tsv
-# One chromosome of WGS and IBD, same all-ancestry families, pooled genome-wide bins.
-bash examples/rdr_aou/wgs_chromosome_pilot.sh "$run" chr22 3 /workspace/wgs/chr22.vcf.gz \
-  maf_ld.tsv /workspace/results/height_pilot_chr22 "$run/inputs/phenotypes.tsv" y age male pc{1..10}
 
-# Genome-wide primary fit. Use the same pooled annotation, covariates and cutoff.
-bash examples/rdr_aou/wgs_ldms.sh "$run" "$run/matched_3" vcfs.txt maf_ld.tsv \
-  default /workspace/results/wgs_height "$run/inputs/phenotypes.tsv" \
-  y age male pc{1..10}
+# One chromosome of WGS and IBD. LD medians use chr22 alone.
+bash examples/rdr_aou/wgs_chromosome_pilot.sh "$run" chr22 2 /workspace/wgs/chr22.vcf.gz \
+  /workspace/results/height_pilot_chr22 "$phen" mean_sd_adjusted
+
+# Use an existing matched 2 cM IBD fit or create it once with the same phenotype.
+if [[ ! -s "$run/matched_2/design.sqlite" ]]; then
+  bash examples/rdr_aou/rerun_cutoff.sh "$run" 2 "$run/matched_2" "$phen" mean_sd_adjusted
+fi
+
+# Genome-wide primary fit. LD medians use all 22 chromosomes.
+bash examples/rdr_aou/wgs_ldms.sh "$run" "$run/matched_2" vcfs.txt \
+  default /workspace/results/wgs_height "$phen" mean_sd_adjusted
 ```
 
-The pilot uses the indicated chromosome's saved hap-IBD, HBD, origins, sibling calls and map, and links the complete primary pedigree and genotype roster. Supply a WGS VCF containing the same family sample columns as its genome-wide counterpart. To use the separate corrected scaffold, set `PHASE_SCAFFOLD_LIST` as in step 3; the pilot selects its chromosome's corrected scaffold from the saved run. Pass the pooled **genome-wide** annotation even for the pilot so the LD medians and bin labels stay fixed. Record wall time, peak memory, bin counts and supported parental-origin fractions by MAF and ancestry. Compare retained IDs with the planned primary roster. A one-chromosome estimate serves as a workflow check; report the genome-wide estimate for height.
+The pilot reuses the indicated chromosome's saved hap-IBD, HBD, origins, sibling calls and map and links the complete primary pedigree and genotype roster. Supply the same family sample columns as for the genome-wide fit. For the corrected scaffold alternative, set `PHASE_SCAFFOLD_LIST` as in step 3 and unset `WGS_ORIGINS`. The pilot selects its chromosome's scaffold from the saved run. The pilot verifies the workflow. It can assign a marker to a different LD bin from the genome-wide analysis because the medians differ. Use the genome-wide fit for inference.
 
-6. **Check the matched analysis.** The primary driver fits one set of equations on a complete-case roster. It also solves the reduced sequence-only equations from those same products. The diploid matrix is prepared on demand from the matching cutoff. For the IBD equation we carry over the phenotype's pooled GRDR score (`--ibd-anchor joint12-native`), including the converged sibling contrast. This preserves the relative weight of the sibling difference and sum. Set `WGS_IBD_ANCHOR=joint12` to reproduce the fixed pilot. The IBD-only estimate always uses the ordinary phenotype-specific weights.
+### Check the matched analysis
+
+The exact pilot writes `height_pilot_chr22/wgs/kernels/` and the full run writes `wgs_height/kernels/`. In each, check the `family_ld` field of `manifest.json` for band counts, unsupported counts and LD medians. Read `family_ld.tsv.gz` for `variant_id`, `maf`, `ld_score`, `informative_blocks` and `bin`. The score is `NA` when fewer than two blocks contribute. Check all eight retained marker counts, `transmission_qc.tsv`, callable coverage and the distribution of support in each band. Record wall time, peak memory, retained family IDs and supported parental-origin fractions by MAF and ancestry. If bins are missing or poorly supported, revisit the panel and phase QC before fitting. A single chromosome can provide too little information for all eight bins.
+
+The primary driver fits one set of equations on a complete-case roster. It also solves the reduced sequence-only equations from those same products. The diploid matrix is prepared on demand from the matching cutoff. For the IBD equation we carry over the phenotype's pooled GRDR score (`--ibd-anchor joint12-native`), including the converged sibling contrast. This preserves the relative weight of the sibling difference and sum. Set `WGS_IBD_ANCHOR=joint12` to reproduce the fixed pilot. The IBD-only estimate always uses the ordinary phenotype-specific weights.
 
 The primary marker scores compare transmissions across families. The IBD equation retains within-family sharing. A sibling SNP distance can reflect parental heterozygosity. If the variance of sibling differences also varies with ancestry, that marker equation can be biased. Use the available [family-background adjustment options](../../docs/rdr_snp.rst) for a prespecified secondary analysis with marker distances. Setting `DISTANCE_COVARIATES` or `VARIANCE_COVARIATES` to a space-separated list of appropriate phenotype-table columns enables this route. Include those columns in the covariates. Routine fits use no pedigree deletions.
 
@@ -56,22 +77,34 @@ Use `joint.fitted_covariance.tsv` and `joint.fitted_correlation.tsv` for uncerta
 We fit a nonnegative auxiliary combination of genetic, sibship and residual kernels to phenotype products for the sampling covariance. We leave the genetic point estimates unconstrained. Compare `trace_mcse` with `fitted_se` to assess numerical uncertainty in each SE. The exact driver uses 256 probes above 128 measured offspring and an exact trace on smaller rosters. To refit another trait or increase the probe count without repeating LD calculation and marker processing, use a fresh output prefix.
 
 ```bash
-COMPONENT_SE_PROBES=512 bash examples/rdr_aou/wgs_fit.sh "$run/matched_3" \
+COMPONENT_SE_PROBES=512 bash examples/rdr_aou/wgs_fit.sh "$run/matched_2" \
   /workspace/results/wgs_height/kernels /workspace/results/height_more_probes \
-  "$run/inputs/phenotypes.tsv" y age male pc{1..10}
+  "$phen" mean_sd_adjusted
 ```
 
 ### Resources and optional randomized pilot
 
 At 34,878 **genotyped** offspring, eight pairs of float32 matrices occupy 77.9 GB in decimal units. One dense double matrix at 34,878 **measured** offspring needs 9.73 GB. These counts can differ. Inspect `plan.json` for the actual roster, budget scratch for SQLite and the markers, and measure peak memory. The defaults choose the marker-update buffers, sparse carrier updates and tile and trace workspaces from the family counts, marker settings and available memory. The environment variables `SNP_BUFFER_MIB`, `SPARSE_UPDATES`, `SNP_TILE_MIB` and `SNP_PROBE_MIB` allow overrides. The tiled fit reads family blocks and does not write a dense score per bin. Its tile budget excludes the IBD input, the weighted IBD matrix, dense sibling-contrast and trio workspaces, genotype buffers and trace vectors.
 
-For an experimental pilot add `RHE_PILOT_ONLY=1` before either WGS driver command. Choose a new empty output path for each run. This reads the marker data twice and applies the IBD score as an operator. It writes `randomized/estimates.tsv` and `randomized/fitted_components.tsv` without creating the 16 SNP matrices. For a one-scan check with working SEs, set `RHE_FITTED_SE=0`. Repeat with a different `RHE_SEED` and increase `RHE_PROBES` if `numerical_se` is material compared with the sampling SE. Change the fitted trace seed separately to confirm SE stability. Check the estimates and SEs against the exact one-chromosome fit before considering any large-scale use. The default still evaluates all marker cross-products exactly. See the [derivation, checks and limitations](../../docs/rdr_randomized.rst).
+For an experimental pilot add `RHE_PILOT_ONLY=1` before either WGS driver command. Choose a new empty output path for each run. This computes the same local LD annotation, then applies the IBD score as an operator during the randomized fit. Budget for the additional marker scan for LD and temporary on-disk variant tables. It writes `randomized/estimates.tsv` and `randomized/fitted_components.tsv` without creating the 16 SNP matrices. For a check with working SEs that skips the additional fitted covariance scan, set `RHE_FITTED_SE=0`. Repeat with a different `RHE_SEED` and increase `RHE_PROBES` if `numerical_se` is material compared with the sampling SE. Change the fitted trace seed separately to confirm SE stability. Check the estimates and SEs against the exact one-chromosome fit before considering any large-scale use. The default still evaluates all marker cross-products exactly. See the [derivation, checks and limitations](../../docs/rdr_randomized.rst).
 
 ### Synthetic integration check
 
+We ran the one-chromosome driver on a synthetic VCF with 1,080 people, 648 eligible offspring and 126 measured offspring. Supplied WGS origins and a separate phase scaffold produced identical K and Q in all eight bins. All 360 retained markers had the same assignments with exact and randomized fitting. Of these, 29 had fewer than two informative pedigree blocks. The fixture tests the interface, including missing calls, the callable mask and the low-support fallback.
+
 On the 22-autosome Workbench fixture there were 120 genotyped offspring and 95 measured offspring. The matched-cutoff driver retained the same 8,563 within-family haplotype segments in all three designs. It retained 5,406, 5,205 and 4,991 cross-family records at 2, 3 and 4 cM. The paired driver fitted both models using eight bins on the 95 measured children with no deletion refits. The fixture used assigned frequency-band labels to exercise all eight kernels. It tests input alignment, fitting and uncertainty output. It supplies no evidence about rare-variant accuracy, interval coverage or runtime at AoU scale.
 
-### Working-SE calibration in the 9,518-offspring simulations
+### Why use the study families for LD
+
+We compared the two LD definitions at fixed study MAF in 24 mixed-ancestry gene drops of 10,000 offspring each, with 48 outcomes per architecture per drop. The population comparison used dosage correlations in one child per family. Each family had two genotyped offspring. About a third had zero, one or two genotyped parents. The alternative used both children's observed transmissions. LD classification differed at 6.9% of sites.
+
+Using the between-family marker equations and a fixed within-sibship IBD score, the family-to-population sampling variance ratios for total heritability were 1.0004 (paired 95% Monte Carlo interval 0.9995–1.0012) with all causal alleles withheld and 1.0006 (0.9997–1.0014) with half the genetic variance at withheld sites. Coverage of the generating total was 95.1% and 94.7% with either approach. Family LD gave 91.8% and 93.6% coverage for the **tagged rare** coefficient and 96.7% and 93.1% for the common coefficient. Treat these intervals as approximate.
+
+The experiment used 88 small LD windows and retained all polymorphic measured sites for matching. It evaluated bin assignment and one choice of IBD score. Real WGS and the full native IBD analysis can behave differently. Estimating frequencies in study families can also move variants across the 1% threshold and change the tagged coefficient.
+
+### Previous calibration of the fitted uncertainty estimates
+
+The following simulations tested uncertainty estimation and ancestry pooling under earlier binning schemes. They do not validate the transmission LD scores described above.
 
 In 16 matched gene drops (48 phenotypes per architecture), fitting the component covariance increased coverage of the joint rare interval from 85.0% to 94.0% when observed rare alleles generated the trait’s genetic variance. With half the genetic variance from observed common sites and half from withheld rare sites, common-component coverage increased from 88.9% to 95.7%. When every causal variant was withheld, the rare interval covered its tagged target in 93.2% of draws in each of two architectures. Common-component coverage ranged from 94.9% to 96.5% across the four architectures. These results are for the joint model and the six-bin simulation design. These simulations used the original fixed IBD pilot with distances. They do not establish coverage in AoU. The original joint-total working intervals covered 95.4–96.1%.
 

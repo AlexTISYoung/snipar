@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples/rdr_aou"))
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples/rdr_aou"
+sys.path.insert(0, str(EXAMPLES))
 from v9_height import select_pilot
 
 
@@ -33,19 +34,81 @@ def test_complete_components_survive_order_and_id_reversal(tmp_path):
 @pytest.mark.parametrize("map_arg", ["default", "autosomes.map", "my maps/chr@.txt"])
 @pytest.mark.parametrize("pilot, command", [("0", "snp-grm"), ("1", "snp-rhe")])
 def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command):
-    driver = Path(__file__).resolve().parents[1] / "examples/rdr_aou/wgs_ldms.sh"
-    for name in ("design.sqlite", "diploid.npz", "origins", "panel.vcf", "maf_ld", "pheno", "autosomes.map"):
+    driver = EXAMPLES / "wgs_ldms.sh"
+    for name in ("design.sqlite", "diploid.npz", "origins", "panel.vcf", "pheno", "autosomes.map"):
         (tmp_path / name).write_text("fixture\n")
     (tmp_path / "vcfs").write_text("panel.vcf\n")
     capture = tmp_path / "record-args"
     capture.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$1.args"\n')
     capture.chmod(0o755)
     env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), WGS_ORIGINS="origins", RHE_PILOT_ONLY=pilot)
-    subprocess.run(["bash", driver, ".", ".", "vcfs", "maf_ld", map_arg, "out", "pheno", "height"],
+    subprocess.run(["bash", driver, ".", ".", "vcfs", map_arg, "out", "pheno", "height"],
                    check=True, cwd=tmp_path, env=env)
     args = (tmp_path / f"{command}.args").read_text().splitlines()
+    check_family_ld(args)
     if map_arg == "default":
         assert "--map" not in args
     else:
         assert args.count("--map") == 1
         assert args[args.index("--map") + 1] == map_arg
+
+
+def check_family_ld(args):
+    assert "--maf-ld" not in args and "--reference-weights" not in args
+    assert "--duo-het-below" not in args and "--transmission-qc" in args
+    start = args.index("--family-ld")
+    assert args[start + 1:start + 9] == [
+        "--maf-breaks", ".001", ".01", ".10", "--min-maf", "0.0001", "--min-call-rate", ".99"
+    ]
+
+
+def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path):
+    # Stub rejoining and snipar-rdr to exercise the shell scripts together.
+    (tmp_path / "inputs").mkdir()
+    (tmp_path / "inputs/manifest.tsv").write_text(
+        "chrom\tvcf\tmap\nchr1\tfirst\tunused.map\nchr22\tlast\tchr22.map\n"
+    )
+    scaffold = tmp_path / "shards/chr22/chr22.family.vcf.gz"
+    scaffold.parent.mkdir(parents=True)
+    for name in ("pheno", "panel.vcf", "chr22.map", "families.tsv", "genotyped.tsv", scaffold):
+        (tmp_path / name).write_text("fixture\n")
+    join = tmp_path / "stub-join"
+    join.write_text('#!/bin/sh\nmkdir out/joined\necho fixture > out/joined/origins.tsv\n')
+    join.chmod(0o755)
+    capture = tmp_path / "capture"
+    capture.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$@" > "$1.args"\n'
+        'if [ "$1" = design ]; then echo fixture > out/matched/design.sqlite; fi\n'
+    )
+    capture.chmod(0o755)
+    env = dict(PATH=os.environ["PATH"], SNIPAR_RDR=str(capture), PYTHON=str(join),
+               PHASE_SCAFFOLD_LIST="select-from-saved-run", VARIANCE_COVARIATES="pc1 pc2")
+    subprocess.run(["bash", EXAMPLES / "wgs_chromosome_pilot.sh", ".", "chr22", "2", "panel.vcf",
+                    "out", "pheno", "height", "age", "pc1", "pc2"], check=True, cwd=tmp_path, env=env)
+    args = (tmp_path / "snp-grm.args").read_text().splitlines()
+    check_family_ld(args)
+    assert args[args.index("--vcf") + 1] == "panel.vcf"
+    assert args[args.index("--phase-vcf") + 1] == str(scaffold.resolve())
+    assert args[args.index("--map") + 1] == "chr22.map"
+    assert args[args.index("--origins") + 1] == "out/joined/origins.tsv"
+    assert args[args.index("--mask") + 1] == "out/joined/mask.tsv"
+    fit = (tmp_path / "snp-fit.args").read_text().splitlines()
+    assert fit[fit.index("--pheno") + 1:fit.index("--design")] == ["height", "--covariates", "age", "pc1", "pc2"]
+    assert fit[fit.index("--variance-covariates") + 1:][:2] == ["pc1", "pc2"]
+
+
+@pytest.mark.parametrize("driver", ["wgs_ldms.sh", "wgs_chromosome_pilot.sh"])
+@pytest.mark.parametrize("setting", ["WGS_REFERENCE_WEIGHTS", "DUO_HET_BELOW", None])
+def test_wgs_rejects_obsolete_inputs_before_build(tmp_path, driver, setting):
+    args = [".", "chr22", "2", "panel.vcf", "out", "pheno", "height"]
+    env = {"PATH": os.environ["PATH"]}
+    if setting is not None:
+        env[setting] = "0"
+    else:
+        args.insert(4 if "pilot" in driver else 3, "old_maf_ld.tsv")
+    (tmp_path / "pheno").write_text("fixture\n")
+    proc = subprocess.run(["bash", EXAMPLES / driver, *args], env=env, cwd=tmp_path,
+                          text=True, capture_output=True)
+    assert proc.returncode == 2
+    assert (setting or "MAF/LD table") in proc.stderr
+    assert not (tmp_path / "out").exists()

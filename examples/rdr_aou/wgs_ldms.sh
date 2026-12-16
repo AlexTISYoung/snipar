@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
-# bash wgs_ldms.sh RUN CUTOFF_DIR VCF_LIST MAF_LD_TSV MAP NEW_DIR PHENOTYPES TRAIT [COVARIATES...]
+# Compute pooled MAF and local transmission LD in the supplied family VCFs.
 set -euo pipefail
-[[ $# -ge 8 ]] || { echo "See WGS.md for inputs" >&2; exit 2; }
-run=$1; fit=$2; list=$3; ref=$4; map=$5; out=$6; phen=$7; trait=$8; shift 8
+[[ $# -ge 7 ]] || { echo "Usage: $0 RUN CUTOFF_DIR VCF_LIST MAP NEW_DIR PHENOTYPES TRAIT [COVARIATES...]" >&2; exit 2; }
+if [[ -n "${WGS_REFERENCE_WEIGHTS+x}${DUO_HET_BELOW+x}" ]]; then
+  echo "Unset WGS_REFERENCE_WEIGHTS and DUO_HET_BELOW. This workflow uses family VCF frequencies and transmission LD." >&2
+  exit 2
+fi
+if [[ ! -s "$6" || ! -f "$6" ]]; then
+  echo "Expected a phenotype file as argument 6. Remove the old MAF/LD table argument." >&2
+  exit 2
+fi
+run=$1; fit=$2; list=$3; map=$4; out=$5; phen=$6; trait=$7; shift 7
 rdr=${SNIPAR_RDR:-snipar-rdr}
 phase=()
 if [[ -n "${PHASE_SCAFFOLD_LIST:-}" ]]; then
@@ -26,7 +34,7 @@ if [[ -n "${PHASE_SCAFFOLD_LIST:-}" && ${#phase[@]} -ne $((1+${#vcfs[@]})) ]]; t
   echo "Each WGS chromosome needs a corresponding phase scaffold" >&2
   exit 2
 fi
-for file in "$fit/design.sqlite" "$origins" "$ref" "$phen"; do
+for file in "$fit/design.sqlite" "$origins"; do
   [[ -s "$file" ]] || { echo "Missing required input $file" >&2; exit 2; }
 done
 map_args=()
@@ -40,13 +48,9 @@ bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
 "$rdr" plan --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
   --phenotypes "$phen" --traits "$trait" --covariates "$@" --mask "$run/joined/mask.tsv" \
   --origins "$run/joined/origins.tsv" --bins 8 --tile-mib "${SNP_TILE_MIB:-512}" --out "$out/plan.json"
-build=(--transmission-qc)
-if [[ "${WGS_REFERENCE_WEIGHTS:-0}" == 1 ]]; then build+=(--reference-weights); fi
-if [[ -n "${DUO_HET_BELOW:-}" ]]; then build+=(--duo-het-below "$DUO_HET_BELOW"); fi
 inputs=(--vcf "${vcfs[@]}" --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
   ${phase[@]+"${phase[@]}"} --origins "$origins" ${map_args[@]+"${map_args[@]}"} --mask "$run/joined/mask.tsv" \
-  --maf-ld "$ref" --maf-breaks .001 .01 .10 --min-maf 0 --min-call-rate .99 \
-  "${build[@]}")
+  --family-ld --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc)
 if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
   if [[ -n "${DISTANCE_COVARIATES:-}${VARIANCE_COVARIATES:-}" ]]; then
     echo "The randomized pilot uses between-family marker scores only. Use the exact pipeline for variance or distance adjustment." >&2

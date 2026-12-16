@@ -324,13 +324,12 @@ a single row. The original ``.estimates.tsv`` includes each individual
 Frequency and LD bins for WGS
 -----------------------------
 
-Use a single pooled reference representing the study population, with the
-same reference and bin boundaries for each trait. A tab-separated file
-``variant_id bin`` can specify disjoint groups directly with ``--bins``.
-Alternatively supply ``variant_id maf ld_score`` with ``--maf-ld``. Each
-frequency band is split at its reference median LD score. An exact MAF
-boundary enters the higher band. LD ties enter the lower group. Check
-``manifest.json`` for marker counts and typed-parent support.
+For an all-ancestry family sample, use ``--family-ld`` to define a single
+panel before selecting on any phenotype. Retain genotyped relatives without
+phenotypes. Supply only the intended study samples in the genotype files.
+SNIPar counts **all called alleles in those files** for MAF, including parents
+and siblings. ``--genotyped`` controls family availability and does not subset
+the columns for MAF. Reuse the saved matrices across traits.
 
 For example, ``autosomes.vcf.gz`` contains called GTs phased in the same
 copy order as the parental origin intervals. Supply all chromosome files
@@ -340,9 +339,8 @@ sums at 1%::
 
    snipar-rdr snp-grm --vcf autosomes.vcf.gz --pedigree pedigree.tsv \
        --genotyped genotyped.tsv --origins origins.tsv --map autosomes.map \
-       --mask mask.tsv --maf-ld reference.tsv --maf-breaks .001 .01 .10 \
-       --min-maf 0 --min-call-rate .99 --transmission-qc \
-       --sparse-updates --buffer-mib 512 --out wgs.matrices
+       --mask mask.tsv --family-ld --maf-breaks .001 .01 .10 \
+       --min-maf .0001 --min-call-rate .99 --transmission-qc --out wgs.matrices
 
    snipar-rdr snp-fit --matrices wgs.matrices --phenotypes traits.tsv \
        --pheno height --covariates age sex pc1 pc2 \
@@ -357,6 +355,60 @@ conditional on other kernels. If causal variants have been left out, it can
 be positive even if no variant in that bin has a direct effect. The fitted
 covariance addresses sampling uncertainty under a model. It cannot correct
 a change of estimand caused by heterogeneous effects or tagging.
+
+How the family LD score works
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two nearby variants often travel together when a parent transmits one
+chromosome to a child. For two siblings with neither parent typed, their
+genotype difference reveals one such comparison. Both children belong to the
+same pedigree and their deviations are negatives of one another. Squaring a
+noisy correlation or treating the two deviations as independent overstates LD.
+
+Let :math:`Z_{ij}` be the observed deviation used for the segregation
+matrix of marker :math:`j` in child :math:`i`. Sum products within each
+pedigree block :math:`f`, then multiply contributions from distinct blocks.
+
+.. math::
+
+   c_{f,jk}=\sum_{i\in f} Z_{ij}Z_{ik},\quad
+   U_{jk}=\sum_{f\ne g} c_{f,jk}c_{g,jk},\quad
+   \ell_j=\sum_{k\in W_j}\frac{U_{jk}}{\sqrt{U_{jj}U_{kk}}}.
+
+Set ``block_id`` to keep each connected pedigree together. The window
+:math:`W_j` includes the focal marker and supported variants within 500 kb
+on either side on the same chromosome. ``--family-ld-radius BP`` changes
+this distance. Scores from ``family_ld.py`` for FGWAS summary statistics
+have different scaling and use different windows. No separate score file
+or LD panel is needed here.
+
+* Supply position-sorted variants, keeping each chromosome together.
+  The extra scan applies the same callable mask, call-rate and MAF filters
+  and parental-origin rules as construction of the matrices. It keeps
+  sparse transmissions for a moving window and indexes annotations on disk.
+* The LD contribution of a supported SNP to its own score is one. Signed
+  estimates for neighbouring SNPs can be negative. A site with nonzero
+  deviations in fewer than two blocks has no score. It is excluded from
+  other scores and from the median and placed in LD-low by convention.
+  Inspect these counts before interpreting a rare group.
+* The median is computed across all chromosomes supplied, separately in
+  each MAF band. A marker on a MAF boundary enters the higher band.
+  Ties at the median enter LD-low. A chromosome pilot has its own medians.
+  Check that each requested bin is represented before fitting.
+* Inspect ``manifest.json`` under ``family_ld.bands`` and the tab-separated
+  ``family_ld.tsv.gz`` with ``variant_id maf ld_score informative_blocks bin``.
+  Keep variant-level outputs within the approved environment. Reuse
+  ``--bins family_ld.tsv.gz`` only with the same marker and sample inputs.
+
+Cross-block products remove the contribution from estimating both factors
+in the same pedigree. The normalization and the cutoffs are still estimated.
+Frequency differences between ancestries, sample ascertainment and limited
+numbers of transmitting families can affect which variants enter each group.
+If fixed labels are available, ``--bins`` accepts ``variant_id bin``.
+For replication of earlier analyses, ``--maf-ld`` accepts a nonnegative
+external ``variant_id maf ld_score`` table. Both options are mutually
+exclusive with ``--family-ld``. External weighting and the research
+heterozygosity contrast still require independent frequencies.
 
 Residual variance and marker distances
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

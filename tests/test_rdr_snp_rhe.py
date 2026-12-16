@@ -131,6 +131,35 @@ def test_invalid_inputs():
         f.finish()
 
 
+def test_family_ld_cli_panel_and_replay(tmp_path):
+    import gzip
+    import json
+    from test_rdr import check
+    from test_rdr_snp_pipeline import simulate_panel
+    from snipar.scripts.rdr import main
+
+    check(tmp_path)
+    simulate_panel(tmp_path)
+    inputs = ["--vcf", str(tmp_path / "chip.vcf"), "--pedigree", str(tmp_path / "ped"),
+              "--origins", str(tmp_path / "orig.bp"), "--family-ld",
+              "--family-ld-radius", "200", "--maf-breaks", ".01"]
+    exact = tmp_path / "exact"
+    pilot = tmp_path / "pilot"
+    main(["snp-grm", *inputs, "--out", str(exact)])
+    main(["snp-rhe", *inputs, "--phenotypes", str(tmp_path / "ph"), "--trait", "y",
+          "--block-size", "5", "--probes", "128", "--fitted-component-se",
+          "--component-se-probes", "32", "--out", str(pilot)])
+    def read(path):
+        with gzip.open(path / "family_ld.tsv.gz", "rt") as f:
+            return f.read()
+    assert read(exact) == read(pilot)
+    manifest = json.loads((exact / "manifest.json").read_text())
+    assert [b["markers"] for b in manifest["bins"]] == [24, 24]
+    qc = json.loads((pilot / "fit.json").read_text())
+    assert qc["marker_scans"] == 3
+    assert qc["fitted_component_se"]["feature_replay_verified"]
+
+
 def test_randomized_cli_uses_the_same_marker_panel(tmp_path):
     from test_rdr import check
     from test_rdr_snp_pipeline import simulate_panel, rows

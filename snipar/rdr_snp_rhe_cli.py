@@ -179,7 +179,7 @@ class Pilot:
         qc["estimates_sampling_model"] = "sibship_working"
         qc["requested_probes"] = a.probes
         if self.fit.matrices is None:
-            qc["marker_scans"] = 2 if self.fitted else 1
+            qc["marker_scans"] = 1 + int(self.fitted) + int(getattr(a, "family_ld", False))
         qc["max_numerical_over_sampling"] = max(
             (v["numerical_over_sampling"] or 0.0) for v in qc["working_rows"]
         )

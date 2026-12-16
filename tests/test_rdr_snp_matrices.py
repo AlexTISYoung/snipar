@@ -1,5 +1,6 @@
 """Direct allele-count examples, grouped relationships and end-to-end VCF/PLINK readers."""
 import csv
+import gzip
 import json
 from pathlib import Path
 
@@ -48,6 +49,61 @@ def inputs():
     side[1, [3, 5]] = [1, 0]  # b0 unsupported, so b siblings use whole-dosage contrast
     side[2, [2, 3]] = [0, 1]  # Directly typed parent pb is missing: b fallback
     return ids, g, hp, side
+
+
+def test_in_sample_ld_mixed_pedigree_and_reuse(tmp_path):
+    ids, g, hp, side = inputs()
+    # Two sites on one chromosome across two tiles, one unsupported marker,
+    # and an independent chromosome. Keep missing family calls in the test.
+    first = SNPBlock(["a"], ["1"], [10], g[:1], hp[:1], side[:1])
+    second = SNPBlock(["b", "c", "d"], ["1", "1", "2"], [20, 21, 10],
+                      g[[1, 2, 0]], hp[[1, 2, 0]], side[[1, 2, 0]])
+    source = [first, second]
+    path = tmp_path / "auto"
+    kw = dict(min_call_rate=.2, min_maf=0)
+    info = build_snp_grms(iter(source), ids, pedigree(tmp_path), path, family_ld=True,
+                          reopen=lambda: iter(source), family_ld_radius=10, maf_breaks=[], **kw)
+    with gzip.open(path / "family_ld.tsv.gz", "rt") as f:
+        rows = {r["variant_id"]: r for r in csv.DictReader(f, delimiter="\t")}
+    # c_f(ab) = (-1, -1/2, 0, 0) using sibling, duo-sibling, trio, duo
+    # deviations. c_f(aa) = (2,1,0,.25), c_f(bb) = (.5,.5,.25,0).
+    for marker in "ab":
+        assert float(rows[marker]["ld_score"]) == pytest.approx(1 + 1/np.sqrt(5.5))
+        assert int(rows[marker]["informative_blocks"]) == 3
+        assert rows[marker]["bin"] == "maf1_ld_low"
+    assert float(rows["a"]["maf"]) == pytest.approx(.45)
+    assert rows["c"]["ld_score"] == "NA"
+    assert rows["c"]["informative_blocks"] == "1"
+    assert rows["d"]["ld_score"] == "1.0"
+    assert info["family_ld"]["bands"]["maf1"]["unsupported"] == 1
+    assert info["variants_read"] == 4
+    other = tmp_path / "manual"
+    build_snp_grms(source, ids, pedigree(tmp_path), other,
+                   bins_file=path / "family_ld.tsv.gz", **kw)
+    for b in info["bins"]:
+        for m in ("K", "Q"):
+            np.testing.assert_array_equal(np.load(path / b[m]), np.load(other / b[m]))
+
+
+def test_family_ld_mask_boundaries_and_replay(tmp_path):
+    ids, g, hp, side = inputs()
+    block = SNPBlock(["a", "b", "c"], ["1"] * 3, [10, 20, 30], g, hp, side)
+    mask = tmp_path / "mask.tsv"
+    mask.write_text("chrom\tstart_cm\tend_cm\n1\t1\t2\n")
+    opts = dict(family_ld=True, mask=mask, coordinate_map={"1": ([10, 30], [0., 2.])})
+    path = tmp_path / "masked"
+    info = build_snp_grms([block], ids, pedigree(tmp_path), path, **opts)
+    assert info["qc"]["outside_mask_after_qc"] == 1
+    assert info["qc"]["failed_call_rate_or_maf"] == 1
+    with gzip.open(path / "family_ld.tsv.gz", "rt") as f:
+        row, = csv.DictReader(f, delimiter="\t")
+    assert row["variant_id"] == "b" and float(row["ld_score"]) == 1
+    with pytest.raises(ValueError, match="reopen"):
+        build_snp_grms(iter([block]), ids, pedigree(tmp_path), tmp_path / "once", **opts)
+    with pytest.raises(ValueError, match="marker count changed"):
+        build_snp_grms([block], ids, pedigree(tmp_path), tmp_path / "lost", reopen=lambda: [], **opts)
+    with pytest.raises(ValueError, match="only one"):
+        build_snp_grms([block], ids, pedigree(tmp_path), tmp_path / "both", bins_file="bins", **opts)
 
 
 def test_hand_enumeration_and_bins(tmp_path):
