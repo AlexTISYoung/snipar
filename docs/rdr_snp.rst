@@ -110,7 +110,9 @@ file or incompatible phase sets leave only genotype contrasts. Check
 ``parental_origin``, ``supported_duo_family_loci`` and ``possible_duo_family_loci``
 in ``manifest.json``. Allow temporary space on local scratch for the
 packed transmissions and, for VCF, genotype conversion. Use ``--threads``
-for the HMM. The second scan for fitted sampling SEs repeats inference.
+for the HMM. With a :ref:`temporary LD cache <rdr_ld_cache>`, fitted
+sampling SEs reuse the transmissions. Otherwise a second genotype scan
+for the SEs repeats inference.
 
 An explicit ``--origins`` file overrides inference, including at gaps.
 If family phasing changed the copy order, pass the corrected scaffold
@@ -376,8 +378,8 @@ compute each pair once. The score starts at one and adds
 :math:`r^2-(1-r^2)/(n-2)` for other polymorphic SNPs within 500 kb on either
 side. The correlation and :math:`n` use jointly called genotypes. Pairs
 with fewer than three observations or zero variance contribute zero.
-Specify ``--ld-radius BP`` to change the physical radius. The scan skips
-parental phasing. It uses at most eight threads by default, subject to the
+Specify ``--ld-radius BP`` to change the physical radius. Dosage LD uses
+no phase information. It uses at most eight threads by default, subject to the
 available CPU and Numba limits. Set ``--threads`` for a different limit.
 
 The MAF boundaries apply to the full input. A site on a boundary enters
@@ -399,6 +401,44 @@ panel can still segregate in other families.
 * The LD panel is a computational approximation for grouping SNPs. In
   a mixed population dosage LD also reflects ancestry differences. These
   scores are not calibrated for summary-statistic LD score regression.
+
+.. _rdr_ld_cache:
+
+Reading WGS genotypes once
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For ``--vcf`` with ``--study-ld`` or ``--family-ld``, both ``snp-grm`` and
+``snp-rhe`` cache passing sites while computing LD. The median score in each
+frequency band depends on the full set of sites. Once these medians are
+known, SNIPar reads the cache to construct the matrices or randomized
+products. A randomized fit with fitted SEs reads the cache a second time.
+
+The cache stores hard calls for **all genotype columns** and the transmitted
+allele from the observed parent for each one-parent child when available.
+Missing calls and unsupported transmissions have their own codes. The same
+phase, scaffold matching and origin rules apply before caching. Automatic
+duoHMM inference can use flanking markers that fail the final site filters.
+Calls are packed four per byte and compressed in blocks. Only the resulting
+matrices and analysis outputs are retained. Reuse the matrix directory for
+later traits.
+
+* By default the temporary file is beside ``--out``. Use
+  ``--ld-cache-dir DIR`` for an existing private directory on approved local
+  scratch. It contains individual-level data. The job closes and discards
+  the cache on exit. It cannot be used to resume an interrupted fit.
+* The software checks free space while writing and before fitting. On the
+  output volume it allows for both float32 matrices per possible bin, plus
+  1 GiB of headroom. Allow extra space for the marker index, VCF conversion
+  and other jobs. With insufficient space it warns, discards the temporary
+  calls and reopens the source. Force that route with ``--no-ld-cache``.
+* Check ``study_ld.cache`` or ``family_ld.cache`` in ``manifest.json``.
+  When ``used`` is true, ``bytes`` gives the size on disk and ``replays``
+  counts reads from scratch. Estimate the full cache from pilot bytes per
+  retained marker and the expected genome-wide retained count. Compression
+  depends on allele frequencies, missing calls and transmission support.
+* BED, BGEN and fixed-bin analyses keep their usual input paths. In Python,
+  pass ``ld_cache_dir`` to ``build_snp_grms`` to cache a fully resolved
+  marker stream. Supply a repeatable stream or ``reopen`` to allow fallback.
 
 Optional transmission LD
 ~~~~~~~~~~~~~~~~~~~~~~~~

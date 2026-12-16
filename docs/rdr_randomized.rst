@@ -14,10 +14,11 @@ are available exactly. Each probe group repeats the conversion when
 estimating numerical uncertainty. See ``liability_numerical_se`` and
 ``liability_numerical_covariance.tsv`` as well as ``liability_se``.
 
-With genotype input, ``snipar-rdr snp-rhe`` reads the markers twice by default. The first scan
+With genotype input, ``snipar-rdr snp-rhe`` uses two fit scans by default. The first scan
 estimates heritability and fits the genomic covariance. The second
 computes sampling SEs for the requested SNP sums and any joint total.
-With phased data this repeats parental-origin inference. For a quick
+A :ref:`temporary LD cache <rdr_ld_cache>` lets both scans reuse the resolved
+transmissions. Without caching, automatic inference runs on each fit scan. For a quick
 one-scan check, use ``--working-se``. This keeps the point estimates and
 numerical SEs and uses a fixed sibling correlation of 0.2 for sampling
 SEs. The older ``--fitted-component-se`` spelling remains valid.
@@ -130,9 +131,11 @@ heterogeneous cohort in which residual variance could track marker distances,
 use ``--between-only`` for the marker equations. The joint analysis retains
 the within-sibship IBD contribution. See :doc:`rdr_snp` for adjustment of
 marker distances and residual variance in the exact analysis. With raw
-genotypes, either ``--study-ld`` or ``--family-ld`` adds one annotation scan before fitting. A
-fitted-covariance run therefore reads three times. The same bin assignments
-are used on both fit scans. Saved matrix input needs no annotation scan.
+genotypes, either ``--study-ld`` or ``--family-ld`` adds one annotation scan.
+The ``marker_scans`` count of three for fitted SEs includes annotation and
+both fit scans. For VCF input with a successful cache this means one pass
+over the VCF records and two reads from scratch. Saved matrix input needs
+no annotation scan.
 
 Read the pilot
 --------------

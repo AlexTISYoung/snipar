@@ -517,7 +517,8 @@ def convert_vcf(source, destination, *, chromosomes=None, output='bed', sample_i
     phase_possible, saw_phase = output != 'bed', False
     phase_fallback = None
     n_variants = 0
-    reader = _VCFReader(_vcf_files(source, requested_chroms), requested_chroms, track_phase=phase_possible)
+    reader = _VCFReader(_vcf_files(source, requested_chroms), requested_chroms,
+                        track_phase=phase_possible, require_gt=snp_pass_or_dot)
     records = reader.records(sample_ids=sample_ids, select_samples=select_samples, variant_ids=variant_ids,
                              min_maf=min_maf, min_info_maf=min_info_maf, min_quality=min_quality,
                              pass_only=pass_only, snp_pass_or_dot=snp_pass_or_dot)

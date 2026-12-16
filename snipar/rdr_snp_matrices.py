@@ -8,7 +8,7 @@ sibling reference mean. Phenotype rosters can be aligned at fit time.
 """
 import argparse
 from bisect import bisect_right
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 from collections import Counter, defaultdict, deque
 import gzip
 import itertools
@@ -491,7 +491,7 @@ def _ld_panel(roster, size, seed):
 
 
 def _ld_annotations(source, roster, screen, origin, coordinate_map, copy_tracks, radius,
-                    panel=None):
+                    panel=None, cache=None):
     """Keep marker metadata only until the local LD window has closed."""
     if panel is None:
         from .rdr_family_ld import stream_family_ld
@@ -502,14 +502,18 @@ def _ld_annotations(source, roster, screen, origin, coordinate_map, copy_tracks,
         qc = Counter()
         for b in source:
             d, ids, chrom, pos, nc, freq, maf, keep, cm = screen(b, qc)
+            # Resolve transmissions against the original phase, before discarding
+            # haplotypes. Only dosages from the subsample enter study LD.
+            writing = cache is not None and cache.file is not None
+            if writing or (panel is None and keep.any()):
+                tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
             if not keep.any():
                 continue
+            if writing:
+                cache.write(d, tc, ids, chrom, nc, freq, maf, cm, keep)
             if panel is not None:
-                # Only the LD calculation is subsampled. No sibling means,
-                # parental origin or haplotypes are needed in this scan.
                 z = d[np.ix_(keep, panel)]
             else:
-                tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
                 # The LD normalization is invariant to per-marker scale.
                 z = _features(
                     d[keep], freq[keep].astype(np.float32), roster,
@@ -677,6 +681,7 @@ def build_snp_grms(
     ld_sample_size=DEFAULT_LD_SAMPLE_SIZE,
     ld_seed=87131,
     ld_threads=None,
+    ld_cache_dir=None,
     family_ld=False,
     family_ld_radius=500000,
     maf_breaks=(0.01, 0.10),
@@ -710,7 +715,10 @@ def build_snp_grms(
     Optional mask is a native callable-interval TSV (chrom, start_cm, end_cm).
     Set study_ld=True for local dosage LD in a seeded panel of offspring,
     or family_ld=True to split the same MAF bands by transmission LD.
-    Supply a repeatable source or reopen() for the additional genotype scan.
+    Set ld_cache_dir to a scratch directory to cache QC-passing hard calls
+    and resolved transmissions for the matrix and randomized SE scans. The
+    input must already include phase information needed for fitting. A
+    repeatable source or reopen() allows a fallback if scratch is exhausted.
     Use bins_file or maf_ld_file to stream large reference annotations to a
     temporary SQLite index. The Python variant_bins mapping is in memory.
     """
@@ -755,8 +763,11 @@ def build_snp_grms(
         raise ValueError("supply only one variant bin assignment")
     internal_ld = study_ld or family_ld
     ld_kind = "study_ld" if study_ld else "family_ld"
+    if ld_cache_dir is not None and not internal_ld:
+        raise ValueError("An LD cache requires study or family LD")
     if internal_ld:
-        if reopen is None and iter(blocks) is blocks:
+        repeatable = reopen is not None or iter(blocks) is not blocks
+        if ld_cache_dir is None and not repeatable:
             raise ValueError("Study or family LD needs repeatable blocks or a reopen function")
         if roster.dependency_block_conflicts:
             raise ValueError("Group overlapping families and direct ancestors in the same block_id for LD")
@@ -771,10 +782,31 @@ def build_snp_grms(
 
     with tempfile.TemporaryDirectory(dir=out.parent) as td, closing(
         sqlite3.connect(Path(td) / "markers.sqlite")
-    ) as catalog:
+    ) as catalog, ExitStack() as scratch:
         stage = Path(td) / "cache"
         stage.mkdir()
         ld_rows, ld_summary = None, None
+        cache = None
+        read = 0
+        qc = Counter()
+
+        def register(ids):
+            # Include rejected variants in both the duplicate check and the
+            # input count, even though they never enter the packed cache.
+            nonlocal read
+            try:
+                catalog.executemany("INSERT INTO seen VALUES (?)", ((v,) for v in ids.tolist()))
+            except sqlite3.IntegrityError as exc:
+                raise ValueError("duplicate input variant IDs") from exc
+            read += len(ids)
+
+        def screen_ld(b, diagnostics):
+            if cache is None:
+                return screen(b, diagnostics)
+            result = screen(b, qc)
+            register(result[1])
+            return result
+
         if internal_ld:
             ld_summary = dict(file=ld_kind+".tsv.gz", radius_bp=int(family_ld_radius),
                                   maf_breaks=_maf_breaks(maf_breaks).tolist(), bands={},
@@ -784,8 +816,15 @@ def build_snp_grms(
                 panel = _ld_panel(roster, ld_sample_size, ld_seed)
                 ld_summary.update(sample_size=len(panel), requested_size=int(ld_sample_size),
                                   seed=int(ld_seed), sampling="first_per_block_in_shuffled_offspring")
-            ld_rows = _ld_annotations(blocks, roster, screen, origin, coordinate_map,
-                                      copy_tracks, family_ld_radius, panel)
+            if ld_cache_dir is not None:
+                from .rdr_snp_cache import LDCache
+
+                max_bins = 2 * (1 + len(ld_summary["maf_breaks"]))
+                matrix_bytes = 0 if pilot is not None else 8 * n * n * max_bins
+                cache = scratch.enter_context(LDCache(ld_cache_dir, out.parent, matrix_bytes, repeatable))
+                ld_summary["cache"] = cache.stats
+            ld_rows = _ld_annotations(blocks, roster, screen_ld, origin, coordinate_map,
+                                      copy_tracks, family_ld_radius, panel, cache)
             before = dict(copy_tracks.qc) if copy_tracks is not None else None
         with _ld_workers(ld_summary, ld_threads):
             indexed_names = _snp_catalog(catalog, bins_file, maf_ld_file, maf_breaks,
@@ -793,11 +832,25 @@ def build_snp_grms(
                                          ld_rows=ld_rows, ld_summary=ld_summary, stage=stage)
         if study_ld and origin_info is not None:
             _report_study_ld(ld_summary, len(sample_ids))
+        cached = cache is not None and cache.ready()
+
+        def marker_source():
+            if cached:
+                return cache.replay(len(sample_ids), len(roster.one_parent_children))
+            return reopen() if reopen is not None else blocks
+
         if internal_ld:
             if before is not None:
                 copy_tracks.qc.update(before)
-            if reopen is not None:
-                blocks = reopen()
+            if cached and origin_info is not None:
+                print(f"Reusing {cache.stats['variants']:,} SNPs from "
+                      f"{cache.stats['bytes']:,} bytes of temporary LD cache.", flush=True)
+            if cache is not None and not cached:
+                # Discard preliminary counts. Validate the reopened input in
+                # the same way as an explicitly uncached analysis.
+                catalog.execute("DELETE FROM seen")
+                qc.clear()
+                read = 0
         if bins_file or maf_ld_file or frequency_file or internal_ld:
             names = indexed_names
         else:
@@ -817,27 +870,25 @@ def build_snp_grms(
         support = Counter()
         het_support = defaultdict(Counter)
         check = TransmissionQC(roster) if transmission_qc or duo_het_below is not None else None
-        read = 0
-        qc = Counter()
+
         def consume(source, callback=None):
             # A fitted randomized SE requires a second scan with the same
             # filtering, transmission coding and binning. Keep the annotation
             # index open and only count observations during the first scan.
-            nonlocal read
             second = callback is not None
             diagnostics = Counter() if second else qc
             heterozygosity = defaultdict(Counter) if second else het_support
             retained = 0
             for b in source:
-                d, ids, chrom, pos, nc, freq, maf, keep, coordinates = screen(b, diagnostics)
+                if cached:
+                    d, ids, chrom, nc, freq, maf, coordinates, tc = b
+                    keep = np.ones(len(d), dtype=bool)
+                else:
+                    d, ids, chrom, pos, nc, freq, maf, keep, coordinates = screen(b, diagnostics)
+                    if not second:
+                        register(ids)
+                    tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
                 m = len(d)
-                if not second:
-                    try:
-                        catalog.executemany("INSERT INTO seen VALUES (?)", ((v,) for v in ids.tolist()))
-                    except sqlite3.IntegrityError as exc:
-                        raise ValueError("duplicate input variant IDs") from exc
-                if not second:
-                    read += m
                 if internal_ld:
                     bin_ids, ref_maf = _labels_from_catalog(catalog, ids, with_maf=True)
                     if not np.array_equal(keep, bin_ids != "") or not np.array_equal(maf[keep], ref_maf[keep]):
@@ -855,7 +906,6 @@ def build_snp_grms(
                 else:
                     bin_ids = np.repeat("common", m)
                 diagnostics["unassigned_after_qc"] += int(np.count_nonzero(keep & (bin_ids == "")))
-                tc = _typed_copies(b, d, roster, origin, chrom, pos, coordinate_map)
                 for name in np.unique(bin_ids[keep]):
                     if not name:
                         continue
@@ -904,13 +954,14 @@ def build_snp_grms(
                     support[name] += contrib
             if internal_ld and retained != sum(b["variants"] for b in ld_summary["bands"].values()):
                 raise ValueError("Retained marker count changed after LD scan")
-        consume(blocks)
+
+        consume(marker_source() if internal_ld else blocks)
 
         def replay(callback):
-            if reopen is None:
+            if not cached and reopen is None and iter(blocks) is blocks:
                 raise ValueError("Provide a fresh marker iterator for fitted randomized SEs")
             before = dict(copy_tracks.qc) if copy_tracks is not None else None
-            consume(reopen(), callback)
+            consume(marker_source(), callback)
             if before is not None:
                 copy_tracks.qc.update(before)
 
@@ -1127,12 +1178,21 @@ def _phased_inputs(bgen, vcf, width, chromosomes, duos, args, info):
                 else:
                     unphased = set(info.get("unphased_chromosomes", []))
                     info["unphased_chromosomes"] = sorted(unphased.union(converted.chromosomes))
-                    ids, blocks = vcf_blocks([path], width, chromosomes)
+                    # Conversion already wrote a BED when phase was inconsistent.
+                    # BED counts REF here. Restore the original ALT dosage and
+                    # leave phase unsupported, including on a separate scaffold.
+                    from .read.bed import bed_blocks
+                    ids, blocks = bed_blocks(converted.bed, width, chromosomes)
                 if set(ids) != set(samples):
                     raise ValueError("VCF files have different sample sets")
                 lookup = {v: i for i, v in enumerate(ids)}
                 order = None if ids == samples else [lookup[v] for v in samples]
                 for block in blocks:
+                    if not converted.bgen:
+                        block.ref, block.alt = block.alt, block.ref
+                        d = block.dosage
+                        block.dosage = np.where(np.isfinite(d), 2 - d, -1).astype(np.int8)
+                        block.haplotypes = np.full((*d.shape, 2), -1, np.int8)
                     if order is not None:
                         block.dosage = block.dosage[:, order]
                         block.haplotypes = block.haplotypes[:, order]
@@ -1216,8 +1276,14 @@ def main(argv=None, *, randomized=False):
     groups.add_argument(
         "--study-ld", action="store_true",
         help="Split full-sample MAF bands by local dosage LD in a random subsample of offspring, "
-             "at most one per pedigree block. Adds one genotype scan without parental phasing",
+             "at most one per pedigree block. VCF input is cached during LD estimation by default",
     )
+    cache_options = parser.add_mutually_exclusive_group()
+    cache_options.add_argument("--ld-cache-dir", type=Path, metavar="DIR",
+                               help="Temporary packed genotype cache for VCF input with --study-ld or "
+                                    "--family-ld (default beside --out). Use approved local scratch")
+    cache_options.add_argument("--no-ld-cache", action="store_true",
+                               help="Reopen VCFs for fitting instead of caching during LD estimation")
     parser.add_argument("--ld-sample-size", type=int, metavar="N",
                         help=f"Maximum offspring sampled for --study-ld (default {DEFAULT_LD_SAMPLE_SIZE})")
     parser.add_argument("--ld-seed", type=int, metavar="SEED",
@@ -1288,6 +1354,13 @@ def main(argv=None, *, randomized=False):
         parser.error("--ld-sample-size must be at least 3")
     if args.ld_seed is not None and args.ld_seed < 0:
         parser.error("--ld-seed must be nonnegative")
+    cacheable = bool(args.vcf and (args.study_ld or args.family_ld))
+    if not cacheable and (args.ld_cache_dir is not None or args.no_ld_cache):
+        parser.error("LD cache options require --vcf with --study-ld or --family-ld")
+    if args.ld_cache_dir is not None and not args.ld_cache_dir.is_dir():
+        parser.error("--ld-cache-dir must be an existing scratch directory")
+    use_cache = cacheable and not args.no_ld_cache
+    cache_dir = (args.ld_cache_dir or Path(args.out).parent) if use_cache else None
     typed = list(rdr_inputs.participant_ids(args.genotyped)) if args.genotyped else None
 
     chromosomes = args.chr_range or list(range(1, 23))
@@ -1334,7 +1407,7 @@ def main(argv=None, *, randomized=False):
             sample, source = _phased_inputs(args.bgen, args.vcf, args.block_size, chromosomes, duos, args, info)
         return sample, source, roster
 
-    sample, blocks, roster = inputs(dosage_only=args.study_ld)
+    sample, blocks, roster = inputs(dosage_only=args.study_ld and not use_cache)
 
     def reopen():
         new_sample, fresh, _ = inputs(roster)
@@ -1355,6 +1428,7 @@ def main(argv=None, *, randomized=False):
         ld_sample_size=DEFAULT_LD_SAMPLE_SIZE if args.ld_sample_size is None else args.ld_sample_size,
         ld_seed=87131 if args.ld_seed is None else args.ld_seed,
         ld_threads=ld_threads,
+        ld_cache_dir=cache_dir,
         family_ld=args.family_ld,
         family_ld_radius=500000 if args.ld_radius is None else args.ld_radius,
         maf_breaks=args.maf_breaks,

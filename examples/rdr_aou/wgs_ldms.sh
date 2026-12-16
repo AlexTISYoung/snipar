@@ -43,6 +43,16 @@ if [[ "$map" != default && "$map" != . ]]; then
   [[ "$map" == *@* || -s "$map" ]] || { echo "Missing map $map" >&2; exit 2; }
   map_args=(--map "$map")
 fi
+cache=()
+case "${LD_CACHE:-1}" in
+  1)
+    if [[ -n "${LD_CACHE_DIR:-}" ]]; then
+      [[ -d "$LD_CACHE_DIR" && -w "$LD_CACHE_DIR" ]] || { echo "LD_CACHE_DIR must be a writable directory" >&2; exit 2; }
+      cache=(--ld-cache-dir "$LD_CACHE_DIR")
+    fi ;;
+  0) cache=(--no-ld-cache) ;;
+  *) echo "LD_CACHE must be 0 or 1" >&2; exit 2 ;;
+esac
 mkdir "$out"
 bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
 "$rdr" plan --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
@@ -50,7 +60,7 @@ bash "$(dirname "$0")/marker_grm.sh" "$run" "$fit"
   --origins "$run/joined/origins.tsv" --bins 8 --tile-mib "${SNP_TILE_MIB:-512}" --out "$out/plan.json"
 inputs=(--vcf "${vcfs[@]}" --pedigree "$run/families.tsv" --genotyped "$run/genotyped.tsv" \
   ${phase[@]+"${phase[@]}"} --origins "$origins" ${map_args[@]+"${map_args[@]}"} --mask "$run/joined/mask.tsv" \
-  --study-ld --ld-sample-size "${LD_SAMPLE_SIZE:-20000}" --ld-seed "${LD_SEED:-87131}" \
+  ${cache[@]+"${cache[@]}"} --study-ld --ld-sample-size "${LD_SAMPLE_SIZE:-20000}" --ld-seed "${LD_SEED:-87131}" \
   --maf-breaks .001 .01 .10 --min-maf 0.0001 --min-call-rate .99 --transmission-qc)
 if [[ "${RHE_PILOT_ONLY:-0}" == 1 ]]; then
   if [[ -n "${DISTANCE_COVARIATES:-}${VARIANCE_COVARIATES:-}" ]]; then

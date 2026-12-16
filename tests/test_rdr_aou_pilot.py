@@ -33,9 +33,13 @@ def test_complete_components_survive_order_and_id_reversal(tmp_path):
 
 @pytest.mark.parametrize("map_arg", ["default", "autosomes.map", "my maps/chr@.txt"])
 @pytest.mark.parametrize("pilot, command", [("0", "snp-grm"), ("1", "snp-rhe")])
-@pytest.mark.parametrize("ld_options", [{}, {"LD_SAMPLE_SIZE": "1500", "LD_SEED": "0"}])
+@pytest.mark.parametrize("ld_options", [
+    {}, {"LD_SAMPLE_SIZE": "1500", "LD_SEED": "0", "LD_CACHE_DIR": "scratch space"},
+    {"LD_CACHE": "0"},
+])
 def test_wgs_driver_passes_one_shared_map(tmp_path, map_arg, pilot, command, ld_options):
     driver = EXAMPLES / "wgs_ldms.sh"
+    (tmp_path / "scratch space").mkdir()
     for name in ("design.sqlite", "diploid.npz", "origins", "panel.vcf", "pheno", "autosomes.map"):
         (tmp_path / name).write_text("fixture\n")
     (tmp_path / "vcfs").write_text("panel.vcf\n")
@@ -59,6 +63,10 @@ def check_study_ld(args, options):
     assert "--maf-ld" not in args and "--reference-weights" not in args
     assert "--duo-het-below" not in args and "--transmission-qc" in args
     assert "--family-ld" not in args
+    assert ("--no-ld-cache" in args) == (options.get("LD_CACHE") == "0")
+    assert ("--ld-cache-dir" in args) == ("LD_CACHE_DIR" in options)
+    if "LD_CACHE_DIR" in options:
+        assert args[args.index("--ld-cache-dir")+1] == options["LD_CACHE_DIR"]
     start = args.index("--study-ld")
     assert args[start + 1:start + 13] == [
         "--ld-sample-size", options.get("LD_SAMPLE_SIZE", "20000"), "--ld-seed", options.get("LD_SEED", "87131"),
@@ -66,7 +74,7 @@ def check_study_ld(args, options):
     ]
 
 
-@pytest.mark.parametrize("ld_options", [{}, {"LD_SAMPLE_SIZE": "2000", "LD_SEED": "900"}])
+@pytest.mark.parametrize("ld_options", [{}, {"LD_SAMPLE_SIZE": "2000", "LD_SEED": "900", "LD_CACHE_DIR": "."}])
 def test_one_chromosome_derives_bins_from_selected_vcf(tmp_path, ld_options):
     # Stub rejoining and snipar-rdr to exercise the shell scripts together.
     (tmp_path / "inputs").mkdir()

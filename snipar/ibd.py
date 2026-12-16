@@ -7,6 +7,7 @@ from shutil import disk_usage
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
 from numba import get_num_threads, njit, prange
+from snipar.packed_calls import pack_calls as _pack_calls
 from snipar.ibd_output import SEGMENT_HEADER
 from snipar.map import GeneticMap
 from snipar.ld import compute_ld_scores_packed, pack_ld_hardcalls
@@ -438,18 +439,6 @@ def infer_ibd_posteriors(sibpairs, gts, freqs, genetic_map, weights, error_probs
         _infer_prepared(sibpairs, gts, np.arange(gts.shape[1]), transitions, emissions, 0,
                         posterior, rates, likelihoods)
     return posterior
-
-
-@njit(cache=True, parallel=True)
-def _pack_calls(values, out):
-    for row in prange(values.shape[0]):
-        for byte in range(out.shape[1]):
-            word = 0
-            for shift in range(min(4, values.shape[1] - 4 * byte)):
-                call = values[row, 4 * byte + shift]
-                code = int(call) if np.isfinite(call) and call >= 0 else 3
-                word |= code << (2 * shift)
-            out[row, byte] = word
 
 
 class segment(object):
