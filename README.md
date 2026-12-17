@@ -15,6 +15,9 @@
 <a href="https://twitter.com/intent/follow?screen_name=alextisyoung"> <img src="https://img.shields.io/twitter/follow/alextisyoung.svg?style=social" alt="follow on Twitter"></a>
 [![PyPI Downloads](https://static.pepy.tech/badge/snipar)](https://pepy.tech/projects/snipar)
 
+### Experimental imputation from siblings
+
+This branch adds [family haplotype copying and parental imputation](docs/sibling_imputation.md) to the Python API. It supports two to four phased full siblings, masked variants, an eight-state dosage for pairs, an optional first-cousin contrast and a local ancestry screen. The existing GWAS commands are unchanged. The new methods require calibration in families with withheld parents before cohort use.
 
 SNIPar (single nucleotide imputation of parents) uses the genotypes of relatives to infer sibling identity by descent (IBD), impute missing parental genotypes, and estimate direct and indirect genetic effects in family GWAS and polygenic score analyses.
 

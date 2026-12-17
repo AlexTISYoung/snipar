@@ -24,3 +24,4 @@ recursive-include snipar *.pyx *.pxd
 global-exclude __pycache__ *.py[cod] *.cpp .DS_Store
 # The forward simulation uses hand-written C++ sources, not Cython output.
 recursive-include examples/wfadmix/audits/transmission *.cpp *.tex
+include docs/sibling_imputation.md
