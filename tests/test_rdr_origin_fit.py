@@ -166,6 +166,9 @@ def test_origin_only_singleton_first_stage_can_survive_pooled_cancellation():
     args = (None,edge,ids,None,ids,y,np.empty((len(ids),0)),[.4,.1,.5],[.4,0,0,.6])
     fits,qc = estimate(*args,joint12=True,origin_resolved=True)
     assert "joint12" not in fits
+    primary, _ = estimate(*args, joint12=True, origin_resolved=True, primary_origin=True)
+    assert primary["joint12"]["h2"] == fits["joint12_origin"]["h2"]
+    assert "joint12_pooled" not in primary
     np.testing.assert_allclose(sum(fits["joint12_origin"]["response_weights"].values()),1.)
     assert qc["working_component_diagnostics"]["origin_resolved"]["working_covariance"]["covariance_rank"] == 1
 

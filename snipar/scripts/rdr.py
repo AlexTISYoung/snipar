@@ -77,7 +77,11 @@ def main(argv=None):
     d.add_argument("--origins",help="child-parent-copy intervals for the one-typed-parent contribution")
     d.add_argument("--origin-policy",choices=("partial","fallback","strict"),default="partial")
     d.add_argument("--origin-labels",help="biological paternal copy relative to IBD haplotypes (child_id,chrom,start_cm,end_cm,paternal_hap); also supplies typed parent calls")
-    d.add_argument("--origin-resolved",action="store_true",help="cache PP, PM, MP, MM and unresolved cross-family segregation channels")
+    from snipar.rdr_power.policy import DUO_THRESHOLD
+    d.add_argument("--origin-resolved", action=argparse.BooleanOptionalAction, default=None,
+                   help=f"Cache parental-origin sharing for joint12. Automatic when at least {100*DUO_THRESHOLD:g}%% of "
+                        "eligible children have one usable typed parent after origin filtering. "
+                        "Use --no-origin-resolved to save disk space.")
     d.add_argument("--tmpdir",help="disk for sorting normalized haplotype segments")
     h=commands.add_parser("add-hbd",help="attach measured autozygosity and recompute sibling and complete-trio self-relatedness")
     for k in ("design","hbd","segments","mask","out"):
@@ -130,6 +134,10 @@ def main(argv=None):
     elif a.command=="design":
         s=rdr.build_design(a)
         print(f"Cached {s['people']} genotyped children and {s['cross_pairs']} informative cross-family child pairs.")
+        policy = s["origin_cache_policy"]
+        if policy["enabled"] and policy["request"] == "auto":
+            print(f"Included parental-origin scores for a design with {policy['fraction']:.1%} "
+                  "effective duos. The final estimator depends on the measured sample.")
     elif a.command=="add-hbd":
         info=rdr.rdr_hbd.add_hbd(a)
         print(f"Prepared self-adjusted additive predictor in {info['sib_pairs']} full-sibling dyads.")

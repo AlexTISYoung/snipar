@@ -265,6 +265,37 @@ def _cached(db, index, t, columns, si, sj, sib, count, *, parts=None):
     return reduced
 
 
+def sibling_kinship(path, design, edges, valid):
+    """Recover only K needed for sibling contrasts of explicit origin scores.
+
+    Use the ordinary Q table and its raw-only complement exactly once.
+    Origin cancellation rows belong to the latter. This sparse matrix is
+    incomplete outside measured sibships and must never be used for fitted
+    IBD weights or for a joint marker analysis.
+    """
+    from .lanczos import SparseContrasts
+
+    n = int(valid.sum())
+    index = np.full(len(valid), -1, dtype=int)
+    index[valid] = np.arange(n)
+    left, right = edges["sib"][:, :2].astype(int).T
+    keep = valid[left] & valid[right]
+    si, sj = index[left[keep]], index[right[keep]]
+    identity = sparse.eye(n, format="csr")
+    parts = SparseContrasts(identity)
+    parts.use[:] = False
+    parts.use[si] = parts.use[sj] = True
+    with _read(path) as db:
+        k = _cached(db, index, identity, None, si, sj, edges["sib"][keep],
+                    design.metadata["contrast_extra_pairs"], parts=parts)
+    for first in range(0, len(edges["i"]), BATCH):
+        sl = slice(first, first + BATCH)
+        i, j = index[edges["i"][sl]], index[edges["j"][sl]]
+        use = (i >= 0) & (j >= 0)
+        parts.add(i[use], j[use], edges["r"][sl][use])
+    return k + parts.release(0), dict(zip(np.asarray(design.ids)[valid], range(n)))
+
+
 def _overlap(others, f, home):
     # Only complete-trio matrices have entries outside a nuclear family.
     # The global GLS corrections of other components are applied separately.

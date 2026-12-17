@@ -552,7 +552,10 @@ def component_summary(labels, values, traces, fit, model):
     # Keep scores for replay even when their coefficient in the primary
     # estimate is zero. In particular, the within test still uses the
     # sibling difference and the original pilot depends on it.
-    for item in ("within", "trio_rdr", ADJUSTED_TT, DISJOINT, MEASURED):
+    # The origin fit uses raw moments with signed derivatives. Retain
+    # the pooled terms as well for the separate within/between test.
+    between = BETWEEN if "response_weights" in fit else (ADJUSTED_TT,)
+    for item in ("within", "trio_rdr", *between, DISJOINT, MEASURED):
         if item in labels and item not in names:
             names.append(item)
     labels = list(labels)
@@ -585,6 +588,8 @@ def write_components(prefix, qc):
         out.writerow(["component", *names])
         for name, row in zip(names, bank["covariance"]):
             out.writerow([name, *row])
+    origin = qc.get("joint12_estimator") == "origin_resolved"
+    response = qc["working_component_diagnostics"]["origin_resolved"]["response"] if origin else {}
     with Path(str(prefix) + ".components.tsv").open("w", newline="") as f:
         out = csv.writer(f, delimiter="\t", lineterminator="\n")
         out.writerow(
@@ -597,6 +602,7 @@ def write_components(prefix, qc):
                 "between_weight",
                 "model",
                 "scale",
+                *(["score", "response"] if origin else []),
             ]
         )
         for i, name in enumerate(names):
@@ -604,13 +610,14 @@ def write_components(prefix, qc):
             out.writerow(
                 [
                     name,
-                    qc["components"][name],
+                    "" if origin and ":" in name else qc["components"][name],
                     math.sqrt(v) if v >= 0 else "",
                     weights.get(name, 0.0),
                     sub.get("within", {}).get(name, 0.0),
                     sub.get("between", {}).get(name, 0.0),
                     bank["model"],
-                    bank["scale"],
+                    "origin_moment" if origin and ":" in name else bank["scale"],
+                    *([qc["components"][name], response.get(name, 1.0)] if origin else []),
                 ]
             )
 

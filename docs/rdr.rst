@@ -47,15 +47,15 @@ Analysis workflow and choosing an estimator
      - Notes & paired evidence
    * - Mixed 0-, 1-, and 2-parent nuclear families (unknown trait architecture)
      - ``snipar-rdr joint12`` (default ``--trio-score adjusted``)
-     - Combines up to eleven estimates, including one Fisher scoring step each for sibships and complete trios and iterated sibling-contrast REML. The software selects the solvers automatically. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
+     - Uses the measured family composition to select trio convergence or separate parental-origin weights. Other mixtures use the one-step pool with iterated sibling-contrast REML. The software selects the solvers automatically. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
      - ``snipar-rdr joint12`` with sibling means
      - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
    * - Singleton parent–offspring duos + complete trios (one child per family)
-     - ``snipar-rdr joint12`` (add ``--converged-components`` when trios predominate)
-     - Automatically selects the reduced 3-component design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to avoid near cancellation of correlated estimates.
+     - ``snipar-rdr joint12`` (automatic selection)
+     - Uses the reduced design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to avoid near cancellation of correlated estimates.
    * - Complete trios with one child per family
-     - ``snipar-rdr reml --no-household`` with the pedigree and diploid GRM
+     - ``snipar-rdr joint12`` with a complete-trio design
      - Use the four-component RDR likelihood. In the single-child simulation with parental effects, convergence improved information by 9.8% over one step.
    * - Typed SNP array or WGS bins + segment IBD
      - ``snipar-rdr snp-grm`` + ``snp-fit --design ... --grm ...`` (or ``snp-rhe`` with genotypes or ``--matrices``)
@@ -229,11 +229,60 @@ the child-weighted fraction of the callable map using the split under
 What goes into the mixed-family estimate?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The command and primary output row are still called ``joint12``.
-For mixed-family IBD analyses, use **one-step GRDR with up to eleven
-estimates**. The default and ``--one-step`` give the same fit.
-The name refers to the two covariance updates. Sibling-contrast REML
-is fitted to convergence in both cases.
+**Read the joint12 row.** For an ordinary quantitative IBD analysis the
+program counts offspring with a phenotype and complete covariates for
+this trait. It selects the fit before calculating heritability or its SE.
+The denominator is all such offspring in the design, including those
+without a usable parental phase call. The same estimator is used for
+any requested deletion fits.
+
+* **At least 90% with both parents genotyped.** Fit the complete-trio
+  RDR likelihood to convergence. Use its fitted score kernel in the joint
+  covariance, refit the numerical weights and retain the other applicable
+  components. The whole-sibship likelihood still takes one step. For
+  example, with 9,000 singleton trios and 1,000 singleton duos, the pool
+  includes the converged trio estimate, DD and DT. With 100% complete
+  trios and measured siblings, sibling sharing still contributes.
+  The QC label is ``trio_converged``.
+* **At least 90% effective duos.** Use separate parental-origin weights
+  if the measured DD or DT pairs have at least two resolved directions
+  in one pair type. Read ``joint12_estimator = origin_resolved``.
+  The selected ``joint12`` row matches ``joint12_origin``. The pooled
+  comparator is ``joint12_pooled`` when estimable. A family that fell back to sibling
+  contrasts because parental origin was unavailable does not count as
+  an effective duo.
+* **Other mixtures.** Use the one-step pool below, labelled ``one_step``.
+  Sibling-contrast REML runs to convergence whenever estimable in all
+  three cases.
+
+The thresholds are practical choices. In a 90% singleton-trio simulation
+with direct heritability 0.40, retaining duos with the converged trio
+estimate gave 9.29% more information than the trio estimate alone
+(95% Monte Carlo interval 2.84–16.15%). The separate weights gained
+0.73% in 10,000 balanced singleton duos (0.33–1.13%) and 0.18% in a
+mixed sample of 9,518 offspring (−0.13 to 0.48%). These experiments
+do not locate a sharp crossover.
+
+**Preparing the design.** At design time the phenotype is unknown.
+``design`` automatically stores origin columns at 90% effective duos
+among all eligible genotyped offspring. If a phenotype is concentrated
+in duo families, use ``design --origin-resolved`` to store the columns
+even below that threshold. Use ``design --no-origin-resolved`` to
+omit them. With siblings, supply a current sibling IBD cache (for
+example, build the design with ``--hbd``) or a matching ``--grm``.
+Check ``origin_cache_policy`` in design QC and ``composition_policy`` in
+fit QC for the counts and reason. Missing inputs, insufficient workspace
+for the additional calculations or an unidentified or nonconverged trio
+fit can lead to the one-step fallback.
+
+**Reproducing earlier analyses.** Use ``joint12 --one-step`` to keep
+the previous pool for any family composition. Use an explicit
+``joint12 --origin-resolved`` for a matched comparison with pooled
+``joint12`` and separate ``joint12_origin`` output. Explicit estimator
+choices, binary outcomes, ancestry contrasts, recovered-copy designs,
+moderation and joint SNP–IBD analyses retain their own fitting rules.
+
+The ordinary mixed-family pool has up to eleven estimates.
 
 * **Two complete-trio estimates** use partial regression (``trio_rdr``)
   and a covariance update (``rdr_fisher``), allowing for parental and
@@ -288,10 +337,20 @@ can enter instead. Each working covariance and each phenotype variance is
 recomputed for the selected components. ``joint12_four`` additionally retains
 the partial RDR score when estimable; ``joint12_raw`` reproduces the original
 all-score fit. The QC JSON records the strategy and each method's weights
-and working pilot. This selection is based on the full genotyped roster.
+and working pilot. The singleton classification uses the full genotyped roster.
 Sibships with a typed sibling whose phenotype is missing still count as
-sibships. On an all-singleton, parent-informative roster containing trios the
+sibships. On an all-singleton, parent-informative roster the
 SQLite cache suffices and ``--grm`` may be omitted.
+
+In 32 matched drops with 10,000 complete single-child trios and 16
+trait panels per drop, adding partial regression to the converged trio
+fit cost 9.33% information on average across four models (95% Monte
+Carlo interval 5.41–13.09% loss). The sibship working covariance is the
+identity for these families and gave the regression almost all the weight.
+Using the generating covariance in the weight calculation gave a gain
+of 0.0014% (−0.045 to 0.048%). This comparison concerns the second
+estimate from the same complete trios. It does not test removing
+siblings or duos.
 
 A single realization of inheritance can be misleading. With regional
 environment and true heritability 0.40 the reduced estimate averaged 0.573
@@ -769,15 +828,15 @@ under ``working_component_diagnostics.contrast_solver``. Origin fits
 for binary outcomes, analyses using fitted IBD covariance, the marker
 operator and explicit pooled validation runs use the exact method. When matching a separate ``joint12``
 fit to ``snp-fit`` in ``report --markers``, use
-``--contrast-solver exact`` for the standalone fit. The site script makes
+``--one-step --contrast-solver exact`` for the standalone fit. The site script makes
 this choice automatically when ``MARKER_PREFIX`` is set.
 
 When to build a diploid IBD matrix
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A previous design without the contrast data can be rebuilt or used with
-``--grm diploid.npz``. For a joint variant and segment analysis, genome-wide
-IBD working covariance or origin-resolved fit, build the diploid matrix on
+``--grm diploid.npz``. For a joint variant and segment analysis or genome-wide
+IBD working covariance, build the diploid matrix on
 the same map and segment calls. For example::
 
    snipar-rdr reml-grm --genotyped genotyped.tsv --segments segments.tsv.gz \
@@ -798,8 +857,10 @@ ordered rows. A zero value retains the original in-memory assembly. The cap
 excludes the final matrix and other process memory. For a numerical check
 of the pooled analysis run ``joint12`` with the same inputs and both
 ``--grm diploid.npz`` and ``--materialize-scores``. This uses more memory.
-The origin-resolved and full IBD working covariance options currently need
-the explicit matrices.
+For an origin-resolved fit, a current design with sibling contrasts
+contains the required IBD entries. The software constructs a sparse
+matrix for measured sibling differences only. Full IBD working
+covariance still requires the external matrix.
 
 Checks on transmitted IBD
 -------------------------
@@ -1186,7 +1247,7 @@ uncertain origin. The All of Us example accepts ``DUO_TRIO_DENOMINATOR=q2``.
 Convergence and choice of components
 ------------------------------------
 
-The :ref:`mixed-family default <rdr_converged_nine>` takes one Fisher
+The :ref:`mixed-family pool <rdr_converged_nine>` ordinarily takes one Fisher
 scoring step for each of two likelihoods and uses a sibship working
 covariance for the joint weights and SE.
 The whole-sibship likelihood uses independent family blocks with
@@ -1206,7 +1267,10 @@ adjusted phenotype variance from the full eligible roster.
    * - Option for ``joint12``
      - Whole-sibship and trio likelihoods
      - Final pool
-   * - No extra option or ``--one-step``
+   * - No extra option
+     - Converge the trio fit at 90% complete trios, otherwise one step each
+     - All applicable estimates, separate origin weights when eligible at 90% effective duos
+   * - ``--one-step``
      - One Fisher step at the starting values
      - Up to eleven, including the squared difference and partial trio regression
    * - ``--converged-nine``
@@ -1402,7 +1466,7 @@ unavailable. Empty directions are omitted. Single-child duos and trios
 split only the DD and TD equations. The sibling and complete-trio
 estimators and the within-versus-between comparison keep their usual roles.
 
-Read ``joint12_origin`` and ``joint12`` in the estimates table for the
+For the explicit comparison, read ``joint12_origin`` and ``joint12`` for the
 resolved and pooled fits on the same phenotypes. The sibling and complete-trio
 comparison terms are shared. Check ``working_component_diagnostics.origin_resolved``
 in the fit QC for origin-specific derivatives, their cross-products,
@@ -1414,6 +1478,13 @@ denominator. A nonempty origin with a near-zero derivative can still provide
 a control through its covariance with other scores. Empty scores are
 omitted. The joint coefficient uses the full working covariance, including
 the reuse of each phenotype product. Working SEs require no deletions.
+For automatic origin fits the component export includes ``score`` and
+``response`` columns. Rows marked ``origin_moment`` are signed moments
+and can have zero response. Their ``h2`` cells are empty. Use the
+``score`` column with ``joint12_weight`` and the matching covariance
+matrix to reproduce the overall estimate and SE. The export retains
+the pooled rows for the within-versus-between comparison.
+
 The origin fit reads additional pair columns and currently uses explicit
 score matrices. For quantitative traits with the usual sibship working
 covariance the automatic sibling-contrast solver uses the same accuracy

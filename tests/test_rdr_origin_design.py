@@ -12,7 +12,8 @@ def write(path, header, rows):
     path.write_text("\n".join(["\t".join(header), *("\t".join(map(str, row)) for row in rows)])+"\n")
 
 
-def build(path, pedigree, typed, segments, labels=None, origins=None, resolved=True, tag="design"):
+def build(path, pedigree, typed, segments, labels=None, origins=None, resolved=True, tag="design",
+          policy="partial"):
     path.mkdir(exist_ok=True)
     write(path/"ped", ["family_id","child_id","mother_id","father_id","block_id"], pedigree)
     write(path/"typed", ["id"], [(s,) for s in typed])
@@ -27,8 +28,9 @@ def build(path, pedigree, typed, segments, labels=None, origins=None, resolved=T
     if origins is not None:
         write(path/"origins", ["child_id","parent_id","chrom","start_cm","end_cm","hap"], origins)
         args += ["--origins",str(path/"origins")]
-    if resolved:
-        args += ["--origin-resolved"]
+    if resolved is not None:
+        args += ["--origin-resolved" if resolved else "--no-origin-resolved"]
+    args += ["--origin-policy", policy]
     main(args)
     return out
 
@@ -88,6 +90,59 @@ def test_duo_sex_from_pedigree_and_optional_direct_labels(tmp_path):
     direct = build(tmp_path,ped,typed,parts,[("x","1",0,10,1),("y","1",0,10,1)],tag="explicit")
     for path in (known,direct):
         np.testing.assert_allclose(origin_rows(path)["x","y"], [.5,.5,0,.5,0,0,0])
+
+
+def cache_choice(path):
+    with sqlite3.connect(path) as db:
+        meta = json.loads(db.execute("SELECT json FROM metadata").fetchone()[0])
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='origin_cross_pairs'")
+        choice = meta["origin_cache_policy"]
+        assert choice["enabled"] == bool(exists.fetchone()) == bool(meta.get("origin_resolved"))
+        return choice
+
+
+def test_auto_origin_cache_after_phase_fallback(tmp_path):
+    # Ten structural duo children. Children 0 and 2 are siblings.
+    # Child 9 has no phase and child 8 has partial phase.
+    # The unsupported child still belongs to the phenotype reference roster.
+    ped = [(f"H{i}",f"c{i}",f"m{i}" if i%2 else "0","0" if i%2 else f"f{i}",f"B{i}")
+           for i in range(10)]
+    ped[2] = ("H0","c2","0","f0","B0")
+    typed = sorted({s for row in ped for s in row[1:4] if s != "0"})
+    segments = [("c0",0,"c1",1,"1",0,10), ("c0",0,"c4",0,"1",0,10)]
+    origins = [(f"c{i}",f"m{i}" if i%2 else f"f{i}","1",0,5 if i==8 else 10,i%2)
+               for i in range(9)]
+    origins[2] = ("c2","f0","1",0,10,0)
+    auto = build(tmp_path,ped,typed,segments,origins=origins,resolved=None)
+    choice = cache_choice(auto)
+    assert choice["request"] == "auto" and choice["enabled"]
+    assert choice["effective_duo_offspring"] == 9 and choice["reference_offspring"] == 10
+    assert choice["fraction"] == choice["threshold"] == .9
+    np.testing.assert_allclose(origin_rows(auto)["c0","c1"], [.5,.5,0,.5,0,0,0])
+    np.testing.assert_allclose(origin_rows(auto)["c0","c4"], [.5,.5,.5,0,0,0,0])
+    fallback = build(tmp_path,ped,typed,segments,origins=origins,resolved=None,
+                     tag="fallback",policy="fallback")
+    choice = cache_choice(fallback)
+    assert not choice["enabled"] and choice["effective_duo_offspring"] == 8
+    assert choice["reason"] == "below_duo_threshold"
+    no_phase = build(tmp_path,ped,typed,segments,resolved=None,tag="no_phase")
+    assert cache_choice(no_phase)["reason"] == "no_usable_duos"
+
+
+def test_auto_origin_labels_and_explicit_opt_out_preserve_pooled_scores(tmp_path):
+    ped = [("H2","x","0","xf","A"),("H3","y","ym","0","B")]
+    typed = ["x","xf","y","ym"]
+    parts = [("x",1,"y",0,"1",0,10)]
+    labels = [("x","1",0,10,1),("y","1",0,10,1)]
+    auto = build(tmp_path,ped,typed,parts,labels,resolved=None)
+    pooled = build(tmp_path,ped,typed,parts,labels,resolved=False,tag="disabled")
+    assert cache_choice(auto)["enabled"]
+    disabled = cache_choice(pooled)
+    assert not disabled["enabled"] and disabled["request"] == "off"
+    with sqlite3.connect(auto) as left, sqlite3.connect(pooled) as right:
+        assert left.execute("SELECT * FROM cross_pairs").fetchall() == right.execute(
+            "SELECT * FROM cross_pairs").fetchall()
+    np.testing.assert_allclose(origin_rows(auto)["x","y"], [.5,.5,0,.5,0,0,0])
 
 
 def test_contradictory_parent_copies_rejected(tmp_path):

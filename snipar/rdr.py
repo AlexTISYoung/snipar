@@ -50,6 +50,35 @@ def _reference(pedigree, genotyped):
     return sorted(roster)
 
 
+def _origin_cache_policy(args, families, roster):
+    """Plan the optional transmission columns before reading IBD segments.
+
+    A partially phased family counts as a duo only if family_input retained
+    the typed side under the chosen origin policy. The phenotype reference
+    roster also includes children whose phase supplies no usable transmission.
+    """
+    from .rdr_power.policy import DUO_THRESHOLD
+
+    requested = getattr(args, "origin_resolved", None)
+    duos = sum(len(f.kids) for f in families if f.mode == "duo")
+    fraction = duos / len(roster)
+    if requested is not None:
+        enabled, reason = requested, "explicit_request"
+    elif getattr(args, "copy_reference", False):
+        enabled, reason = False, "copy_reference"
+    elif not duos:
+        enabled, reason = False, "no_usable_duos"
+    elif fraction < DUO_THRESHOLD:
+        enabled, reason = False, "below_duo_threshold"
+    elif len(families) < 2:
+        enabled, reason = False, "no_between_family_comparison"
+    else:
+        enabled, reason = True, "duo_threshold_met"
+    return dict(request="auto" if requested is None else ("on" if requested else "off"),
+                enabled=enabled, reason=reason, effective_duo_offspring=duos,
+                reference_offspring=len(roster), fraction=fraction, threshold=DUO_THRESHOLD)
+
+
 def build_design(args):
     """Build an immutable SQLite cache. Publish via an atomic link to a new path."""
     out = Path(args.out)
@@ -69,13 +98,11 @@ def build_design(args):
     qc["one_parent_origin_fractions"] = []
     mask, length, origins = ibd.mask_and_origins(args.mask, args.origins)
     origin_maps = None
-    resolve = getattr(args, "origin_resolved", False)
     labels = getattr(args, "origin_labels", None)
-    if resolve or labels:
-        # Direct paternal-copy labels also supply child-parent calls for typed duos.
-        maps = rdr_origins.prepare(args.pedigree, mask, origins, labels, typed=set(rdr_inputs.participant_ids(args.genotyped)))
-        if resolve:
-            origin_maps = maps
+    if labels:
+        # Direct labels also supply typed-side calls for the pooled analysis.
+        origin_maps = rdr_origins.prepare(args.pedigree, mask, origins, labels,
+                                          typed=set(rdr_inputs.participant_ids(args.genotyped)))
     families, nodes = ibd.family_input(args, mask, length, origins, qc, allow_empty=True)
     if getattr(args, "copy_reference", False):
         from .rdr_copies import configure
@@ -83,6 +110,13 @@ def build_design(args):
     roster = _reference(args.pedigree, args.genotyped)
     if not roster:
         raise ValueError("no genotyped child has an observed sibling or biological parent")
+    qc["origin_cache_policy"] = _origin_cache_policy(args, families, roster)
+    resolve = qc["origin_cache_policy"]["enabled"]
+    if resolve and origin_maps is None:
+        origin_maps = rdr_origins.prepare(args.pedigree, mask, origins,
+                                          typed=set(rdr_inputs.participant_ids(args.genotyped)))
+    if not resolve:
+        origin_maps = None
     if posterior_siblings and not getattr(args,"hbd",None):
         from collections import Counter
         sizes = Counter(row[2] for row in roster)

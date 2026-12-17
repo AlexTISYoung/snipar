@@ -51,7 +51,7 @@ def read_edges(path, design, *, stream=False):
         roster=db.execute("SELECT family,"+mode_column+" FROM people ORDER BY person").fetchall()
         fam=[z[0] for z in roster]
         modes={z[1] for z in roster}
-        singleton=(len(fam)==len(set(fam)) and modes <= {"duo","trio"} and "trio" in modes)
+        singleton=(len(fam)==len(set(fam)) and modes <= {"duo","trio"})
     source = dict(stream=Path(path), metadata=design.metadata) if stream else {}
     return dict(zip(("i","j","chan","q","r"),arrays),ids=design.ids,sib=sib,**source,
                 parent_modes=np.asarray([z[1] for z in roster]), singleton_parent_design=singleton),np.asarray(fam)
@@ -101,7 +101,13 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
              native_anchor=False, matrix_free_anchor=False, lanczos="auto", converged_kernels=False, one_step=False, converged_nine=False,
              he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
-             trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False):
+             trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False,
+             converge_trio=False, primary_origin=False):
+    if converge_trio and (one_step or converged_nine or converged_components or converged_kernels
+                           or ibd_working_weights or return_fixed_anchor):
+        raise ValueError("Automatic trio convergence cannot override an explicit estimator")
+    if primary_origin and not origin_resolved:
+        raise ValueError("Primary origin weights require the origin bank")
     if trio_score not in {'adjusted', 'omit', 'raw'}:
         raise ValueError('trio_score must be adjusted, omit or raw')
     # Explicit origin scores also support the pooled solver policy. Fits
@@ -191,14 +197,14 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             solver = "dense" if dense_trio_reml else trio_solver
             try:
                 trio_design = TrioDesign.prepare(trios, select, ids, solver=solver,
-                                                 converged=converged_components or use_nine)
+                                                 converged=converged_components or use_nine or converge_trio)
             except MemoryError as err:
-                if not use_nine:
+                if not (use_nine or converge_trio):
                     raise
                 # The automatic solver can have room for the pilot but not
                 # for the likelihood factorization. Both must fit the budget.
-                notes["converged9_fallback"] = str(err)
-                use_nine = False
+                notes["trio_fallback" if converge_trio else "converged9_fallback"] = str(err)
+                use_nine = converge_trio = False
                 trio_design = TrioDesign.prepare(trios, select, ids, solver=solver, converged=False)
             notes["trio_solver"] = trio_design.diagnostics
             try:
@@ -207,8 +213,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                 notes['rdr_fisher']=str(err)
             if rdr is None:
                 use_nine = False
-            if not (converged_components or use_nine) or rdr is None:
+            if not (converged_components or use_nine or converge_trio) or rdr is None:
                 del trio_design
+    if converge_trio and rdr is None:
+        notes["trio_fallback"] = notes.get("rdr_fisher", "no estimable complete-trio covariance")
+        converge_trio = False
     kernels.append(rdr)
     # Ordinary RDR and its covariance score already use complete trios.
     # Keep the disjoint regression for the within/between test only. Retain
@@ -243,26 +252,26 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             kernels.append(extra)
             component_names.append(DISJOINT)
     component_fits = {}
-    if converged_components or use_nine:
+    if converged_components or use_nine or converge_trio:
         from .converged import BlockREML
-        kernel_options = {"return_kernel": True} if fitted_influences or use_nine else {}
+        kernel_options = {"return_kernel": True} if fitted_influences or use_nine or converge_trio else {}
         try:
-            if sib is not None:
+            if sib is not None and not converge_trio:
                 component_fits["sibship_fisher"] = BlockREML(design.groups, x, y).fit(
                     sib_params, ("a", "h", "e"), **kernel_options)
             if rdr is not None:
                 component_fits["rdr_fisher"] = trio_design.fit(ids, x, y, trio_params, **kernel_options)
-        except (ValueError, LinAlgError, FloatingPointError) as err:
-            if not use_nine:
+        except (ValueError, LinAlgError, FloatingPointError, MemoryError) as err:
+            if not (use_nine or converge_trio):
                 raise
             # Install neither fitted kernel if one component was not estimable.
-            notes["converged9_fallback"] = str(err)
+            notes["trio_fallback" if converge_trio else "converged9_fallback"] = str(err)
             component_fits.clear()
-            use_nine = False
+            use_nine = converge_trio = False
         finally:
             if rdr is not None:
                 del trio_design
-    if use_nine:
+    if use_nine or converge_trio:
         converged_components = converged_kernels = fitted_influences = True
     if converged_components:
         if not component_fits and not ibd_working_weights:
@@ -497,7 +506,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         for key in ("joint12", "joint12_no_raw_tt"):
             if key in group:
                 group[key] = [j for j in group[key] if labels[j] not in {"trio_rdr", "within"}]
-    if converged_components and not use_nine:
+    if converged_components and not (use_nine or converge_trio):
         sibling_he = {"within", "within_sum"}
         for base in ("existing", "joint12", "joint12_origin"):
             if base not in group:
@@ -566,6 +575,15 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             estimates[name]["one_step_h2_at_same_weights"] = float(w @ pilot_values[ix])
         if name.startswith("joint12_origin"):
             estimates[name]["response_weights"] = dict(zip([labels[k] for k in ix], (w*response[ix]).tolist()))
+    if primary_origin:
+        # All downstream consumers (including the sharing comparison and
+        # covariance export) read joint12. Retain the pooled comparator.
+        if "joint12" in estimates:
+            estimates["joint12_pooled"] = estimates["joint12"]
+            pilots["joint12_pooled"] = pilots["joint12"]
+        estimates["joint12"] = estimates["joint12_origin"].copy()
+        pilots["joint12"] = pilots["joint12_origin"]
+        group["joint12"] = group["joint12_origin"]
     if he_reml_comparisons or he_reml_fixed is not None:
         from .he_reml import comparisons
         extra, notes["he_reml_comparisons"] = comparisons(
@@ -619,7 +637,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
     if joint12 and "joint12" in estimates:
-        if use_nine:
+        if primary_origin:
+            estimator = "origin_resolved"
+        elif converge_trio:
+            estimator = "trio_converged"
+        elif use_nine:
             estimator = "converged9"
         elif ibd_working_weights:
             estimator = "ibd_working_weights"
@@ -649,7 +671,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if ADJUSTED_TT in labels:
         diagnostics["pair_counts"][ADJUSTED_TT] = notes["between_trios"]["pairs"]
         diagnostics["derivatives"][ADJUSTED_TT] = notes["between_trios"]["sum_squares"]
-    if (joint12 and not singleton and not ibd_working_weights and (use_nine or not converged_components)
+    if (joint12 and not singleton and not primary_origin and not ibd_working_weights and (use_nine or not converged_components)
             and group.get("existing") and group.get("joint12")):
         from .information import describe
         nested = [j for j in group["existing"] if j in group["joint12"]]
@@ -736,7 +758,7 @@ def main(argv=None, joint12=False):
                             'Working weights and working SEs still use their pilot Fisher kernels.')
         kernel_method = p.add_mutually_exclusive_group()
         kernel_method.add_argument('--one-step', action='store_true',
-                       help='Use the default mixed-family pool of up to eleven estimates. Take one '
+                       help='Disable automatic family-composition selection. Take one '
                             'whole-sibship and one trio Fisher step and converge sibling-contrast REML.')
         kernel_method.add_argument('--converged-nine', action='store_true',
                        help='Mixed-family sensitivity analysis. Fit all three likelihoods to convergence, '
@@ -864,9 +886,6 @@ def main(argv=None, joint12=False):
         if args.ibd_se_seed < 0:
             p.error("--ibd-se-seed must be nonnegative")
     checkpoints = None
-    if args.fit_checkpoints is not None:
-        from .fit_checkpoint import FitCheckpoints
-        checkpoints = FitCheckpoints(args, joint12)
     optional_fit = {}
     if joint12:
         if args.converged_nine:
@@ -929,17 +948,50 @@ def main(argv=None, joint12=False):
         grm = (kin, {key: i for i, key in enumerate(kin_ids)})
     yy,xx=phenotypes(des,args.phenotypes,args.trait,args.covariates, **rdr_inputs.sample_options(args))
     valid=np.isfinite(yy)&np.isfinite(xx).all(axis=1)
-    stream = joint12 and not (args.materialize_scores or args.origin_resolved or
-                              args.ibd_working_se or args.ibd_working_weights)
-    data,fam=read_edges(args.design,des,stream=stream)
+    ids=np.asarray(des.ids)[valid]; y=yy[valid]; x=xx[valid]
     trio=read_trios(args.trio_grms,des)
-    if getattr(args, "origin_resolved", False):
-        data["origin_edges"] = read_origin_edges(args.design, des)
-    ids=np.asarray(des.ids)[valid]; fam=fam[valid]; y=yy[valid]; x=xx[valid]
     try:
         binary, binary_counts = rdr_liability.single(args,y,x)
     except (ValueError, OSError, csv.Error) as exc:
         p.error(str(exc))
+    auto_origin = False
+    if joint12:
+        from . import policy
+        route = policy.choose(args, des, valid, trio, binary=bool(binary_counts) or binary is not None)
+        if route["selected"] == "trio_rich":
+            optional_fit["converge_trio"] = True
+        auto_origin = route["selected"] == "origin"
+    stream = joint12 and not (args.materialize_scores or args.origin_resolved or
+                              args.ibd_working_se or args.ibd_working_weights)
+    # Decide from measured pairs before materializing the ordinary pair table.
+    origins = None
+    if auto_origin:
+        try:
+            origins = read_origin_edges(args.design, des)
+            if not policy.informative(origins, valid):
+                route.update(selected="standard", reason="fewer than two resolved directions in DD or DT")
+                origins = None
+        except MemoryError:
+            origins = None
+            route.update(selected="standard", reason="origin columns exceeded available memory")
+        auto_origin = origins is not None
+    data,fam=read_edges(args.design,des,stream=stream and not auto_origin)
+    fam=fam[valid]
+    if auto_origin:
+        data["origin_edges"] = origins
+        optional_fit["primary_origin"] = True
+    elif getattr(args, "origin_resolved", False):
+        data["origin_edges"] = read_origin_edges(args.design, des)
+    if (grm is None and "origin_edges" in data and not data["singleton_parent_design"]
+            and des.metadata.get("sibling_contrast_cache") == 1):
+        from .stream import sibling_kinship
+        grm = sibling_kinship(args.design, des, data, valid)
+        route["sibling_source"] = "design"
+    if args.fit_checkpoints is not None:
+        from .fit_checkpoint import FitCheckpoints
+        if joint12:
+            args.composition_method = route["selected"]
+        checkpoints = FitCheckpoints(args, joint12)
     certificate_mib = getattr(args, "ibd_psd_budget_mib", None)
     if (certificate_mib is None and getattr(args, "ibd_working_weights", False)
             and args.jackknife_groups >= 3 and 8 * kin.nnz >= kin.shape[0]**2):
@@ -970,7 +1022,7 @@ def main(argv=None, joint12=False):
         extra = dict(return_fixed_anchor=True, native_anchor=True, matrix_free_anchor=True) if anchor else {}
         fitted, details = estimate(args.design,data,fam[mask],trio,ids[mask],y[mask],x[mask],args.sib_working,args.rdr_working,
                         grm,joint12=joint12,duo_trio_denominator=getattr(args, "duo_trio_denominator", "qr"),
-                        origin_resolved=getattr(args,"origin_resolved",False),
+                        origin_resolved=auto_origin or getattr(args,"origin_resolved",False),
                         converged_components=getattr(args,"converged_components",False),
                         ibd_working_weights=getattr(args,"ibd_working_weights",False),
                         ibd_working_se=full and getattr(args,"ibd_working_se",False),
@@ -992,6 +1044,17 @@ def main(argv=None, joint12=False):
 
     result,qc=roster_fit("full", np.ones(len(y),bool), full=True)
     qc.update(trait=args.trait, covariates=args.covariates)
+    if joint12:
+        qc["composition_policy"] = route
+        failure = qc["working_component_diagnostics"].get("trio_fallback")
+        if failure:
+            optional_fit.pop("converge_trio", None)
+            route.update(selected="standard", reason=f"trio REML unavailable ({failure})")
+        if route["selected"] == "standard" and (
+            failure or route.get("duo_fraction", 0) >= policy.DUO_THRESHOLD
+            or route.get("trio_fraction", 0) >= policy.TRIO_THRESHOLD
+        ):
+            print(f"Warning: {route['reason']}. Using the pooled one-step estimator.", file=sys.stderr)
     fallback = qc["working_component_diagnostics"].get("converged9_fallback")
     if fallback:
         print(f"Warning: mixed-family REML unavailable ({fallback}). Using the one-step pool.", file=sys.stderr)
@@ -1131,7 +1194,8 @@ def main(argv=None, joint12=False):
     primary = 'joint12_origin' if getattr(args,'origin_resolved',False) else ('joint12' if joint12 else 'joint')
     print(f"{primary} h2={result[primary]['h2']:.6g}, {len(y)} offspring, {qc['sibling_pairs']} measured sibling pairs")
     if joint12 and qc.get("joint12_estimator") and primary == "joint12":
-        print(f"Estimator {qc['joint12_estimator']} ({qc['joint12_component_count']} pooled scores)")
+        print(f"Estimator {qc['joint12_estimator']} ({qc['joint12_component_count']} scores)")
+        print("Estimator selection: " + route["reason"])
     if 'ancestry' in qc:
         a = qc['ancestry']
         print(f"Ancestry adjustment h2={a['adjusted']:.6g} (working SE {a['adjusted_se']:.5g}), "
