@@ -168,3 +168,57 @@ def test_origin_only_singleton_first_stage_can_survive_pooled_cancellation():
     assert "joint12" not in fits
     np.testing.assert_allclose(sum(fits["joint12_origin"]["response_weights"].values()),1.)
     assert qc["working_component_diagnostics"]["origin_resolved"]["working_covariance"]["covariance_rank"] == 1
+
+
+@pytest.mark.parametrize("channel,label,symmetric", [
+    (1, "sib_sib", True), (2, "sib_duo", False), (3, "sib_trio", False),
+    (4, "duo_duo", True), (5, "duo_trio", False), (6, "trio_trio", True),
+])
+def test_origin_grouping_precedes_scaling_and_projection(channel, label, symmetric):
+    """Check the actual pair products, including overlapping PM and MP and U."""
+    from snipar.rdr_power.bank import pooled_origin_combinations
+    ids = np.array(list("abcd"))
+    i, j = np.triu_indices(len(ids), 1)
+    a = np.array([[1., 3, -2, 1, .5], [0, -2, 2, 0, 0], [1, 1, 1, -1, -2],
+                  [1, 0, 3, -1, 0], [0, 4, 1, 3, 2], [1, 1, 4, 0, 1]])
+    # The input owner keeps immutable, ordered columns across refits.
+    a.setflags(write=False)
+    q = a.sum(1)
+    r = np.arange(1., 7)
+    edge = dict(ids=ids, i=i, j=j, q_origin=a, q=q, r=r, chan=np.full(len(i), channel))
+    z = np.array([2., -1., .3, -.4])
+    raw = np.stack([a[:, 0], a[:, 1]+a[:, 2], a[:, 3], a[:, 4]], axis=1) if symmetric else a
+    order = ["PP", "mixed", "MM", "U"] if symmetric else list(ORIGINS)
+    norms = np.linalg.norm(raw, axis=0)
+    names, ops, d, stages = origin_bank(edge, ids)
+    assert names == [label + ":" + k for k in order]
+    assert stages[label]["origin_order"] == order
+    np.testing.assert_allclose(stages[label]["sum_qo_qp"], raw.T @ raw)
+    vals = np.array([op.values(z) for op in ops])
+    np.testing.assert_allclose(vals * norms, raw.T @ (z[i]*z[j]), atol=1e-13)
+    np.testing.assert_allclose(d * norms, raw.T @ r, atol=1e-13)
+    combo = pooled_origin_combinations([label] + names, stages)[0]
+    recovered = sum(weight*vals[pos-1] for pos, weight in combo)
+    np.testing.assert_allclose(recovered, q @ (z[i]*z[j]) / (q @ r))
+    # Changing arbitrary same-type family order may exchange PM and MP on
+    # any subset of pairs. The resulting fitted kernels must be identical.
+    if symmetric:
+        flipped = a.copy()
+        flipped[i % 2 == 0, 1:3] = a[i % 2 == 0, 2:0:-1]
+        other = dict(edge, q_origin=flipped, i=np.where(i % 2, i, j), j=np.where(i % 2, j, i))
+        _, rev, resp, _ = origin_bank(other, ids)
+        np.testing.assert_array_equal(resp, d)
+        for left, right in zip(ops, rev):
+            np.testing.assert_array_equal(left.matrix.toarray(), right.matrix.toarray())
+
+
+def test_mixed_origin_cancellation_and_unresolved_fallback():
+    ids = np.array(list("abc"))
+    i, j = np.triu_indices(3, 1)
+    a = np.array([[0., 1, -1, 0, 2], [1., 3, -3, 0, -1], [0., 0, 0, 0, 2]])
+    edge = dict(ids=ids, i=i, j=j, q_origin=a, q=a.sum(1), r=np.ones(3), chan=np.full(3, 4))
+    names, _, _, qc = origin_bank(edge, ids)
+    assert names == ["duo_duo:PP", "duo_duo:U"]
+    assert qc["duo_duo"]["sum_qo_squared"][1] == 0
+    edge["chan"][:] = 6
+    assert not origin_bank(edge, ids, include_trio_trio=False)[0]

@@ -252,6 +252,39 @@ def fit_contrast(kernel, family, residuals, x, scores, combinations=None, *, acc
     return result
 
 
+def fit_origin_contrast(kernel, family, residuals, x, scores, combinations, request, **options):
+    """Apply the pooled solver policy to explicit parental-origin scores.
+
+    Unlike packed channels, several origin matrices may contribute on one
+    pair. Evaluate their individual cross-traces with the same probes.
+    """
+    from . import contrast_plan, lanczos
+
+    t = sibling_basis(family)
+    u = fixed_space(t, x - x.mean(axis=0))
+    pairs = sum(score.matrix.nnz for score in scores) // 2
+    nnz = kernel.nnz if sparse.issparse(kernel) else kernel.size
+    plan = contrast_plan.choose(t.shape[0], u.shape[1], pairs, nnz, request=request)
+
+    def exact():
+        return fit_contrast(kernel, family, residuals, x, scores, combinations,
+                            accelerated=True, **options)
+
+    def iterative(settings):
+        reduced = t @ kernel @ t.T
+        if plan.sparse:
+            reduced = sparse.csr_matrix(reduced)
+        elif sparse.issparse(reduced):
+            reduced = reduced.toarray(order="F")
+        else:
+            reduced = np.asfortranarray(reduced)
+        other = dict(enumerate(scores))
+        return lanczos.evaluate(t, x, residuals, None, reduced, other, (), list(other), {},
+                                settings, fixed_basis=u)
+
+    return contrast_plan.solve(plan, exact, iterative)
+
+
 def extend_gram(old, contrast):
     """Insert the fitted contrast slope before the common variance denominator."""
     n = old.shape[1] - 1

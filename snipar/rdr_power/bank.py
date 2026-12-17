@@ -95,11 +95,19 @@ def gls_mean_kernel(ids, target_ids, matrix, u):
     return embedded_kernel(ids,target_ids,mat,basis,correction)
 
 
+# Cache order is fixed. An asymmetric pair is stored in S, D, T order.
 ORIGINS = ("PP", "PM", "MP", "MM", "U")
+SYMMETRIC_ORIGINS = ("PP", "mixed", "MM", "U")
+SYMMETRIC_PAIRS = frozenset(("sib_sib", "duo_duo", "trio_trio"))
 
 
-def origin_bank(data, ids, *, duo_trio_denominator="qr"):
+def origin_bank(data, ids, *, duo_trio_denominator="qr", include_trio_trio=True):
     """Raw origin moments and their response to one common additive variance.
+
+    For two families of the same type the order of the endpoints is
+    arbitrary. Sum PM and MP on each edge *before* taking norms or
+    cross-products. For different types the endpoints have distinct roles.
+    Unresolved intervals remain a separate score in either case.
 
     Each upper-triangle score is q_o / ||q_o||. Its first stage is against
     the pooled realized R, or against the complete q for the Q² duo–trio fit.
@@ -120,6 +128,8 @@ def origin_bank(data, ids, *, duo_trio_denominator="qr"):
     n = len(ids)
     for channel in range(1, 7):
         family_type = BASIC[channel]
+        if family_type == "trio_trio" and not include_trio_trio:
+            continue
         rows = np.flatnonzero(keep & (data["chan"] == channel))
         if not len(rows):
             continue
@@ -131,15 +141,23 @@ def origin_bank(data, ids, *, duo_trio_denominator="qr"):
             raise ValueError(f"Nonfinite origin scores or targets in {family_type}")
         if not np.allclose(origin.sum(axis=1), pooled, rtol=1e-7, atol=1e-10):
             raise ValueError(f"Origin scores do not sum to the pooled score in {family_type}")
+        order = ORIGINS
+        if family_type in SYMMETRIC_PAIRS:
+            # Advanced indexing above made a private copy. In particular
+            # a second fit or deletion must see the original cache columns.
+            origin[:, 1] += origin[:, 2]
+            origin[:, 2:4] = origin[:, 3:5]
+            origin = origin[:, :4]
+            order = SYMMETRIC_ORIGINS
         stage = origin.T @ target
         products = origin.T @ origin
         stages[family_type] = {
             "target": "pooled_q" if target is pooled else "realized_R",
-            "pooled": float(pooled @ target), "by_origin": dict(zip(ORIGINS, stage.tolist())),
-            "edge_rows": len(rows), "origin_order": list(ORIGINS),
+            "pooled": float(pooled @ target), "by_origin": dict(zip(order, stage.tolist())),
+            "edge_rows": len(rows), "origin_order": list(order),
             "sum_qo_squared": products.diagonal().tolist(), "sum_qo_qp": products.tolist(),
         }
-        for column, kind in enumerate(ORIGINS):
+        for column, kind in enumerate(order):
             values = origin[:, column]
             present = values != 0
             if not present.any():
@@ -161,7 +179,7 @@ def pooled_origin_combinations(labels, stages):
         if channel not in pos or abs(denominator) < 1e-14:
             continue
         pieces = []
-        for origin, norm2 in zip(ORIGINS, stage["sum_qo_squared"]):
+        for origin, norm2 in zip(stage["origin_order"], stage["sum_qo_squared"]):
             if norm2 > 0:
                 pieces.append((pos[f"{channel}:{origin}"], np.sqrt(norm2) / denominator))
         if pieces:

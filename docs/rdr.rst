@@ -762,9 +762,12 @@ An explicitly requested Lanczos fit remains exact at or below 256
 residual contrasts or the number of probes or steps, whichever is
 largest. Above this threshold it stops on a failed numerical check.
 
-Explicit score matrices, parental-origin equations, fitted IBD weighting
-and the IBD operator used with measured markers need the full contrast
-operator and use the exact method. When matching a separate ``joint12``
+For quantitative parental-origin fits with the sibship working model,
+the program uses the same solver policy and evaluates each origin
+matrix against the same set of probes. Its solver record is directly
+under ``working_component_diagnostics.contrast_solver``. Origin fits
+for binary outcomes, analyses using fitted IBD covariance, the marker
+operator and explicit pooled validation runs use the exact method. When matching a separate ``joint12``
 fit to ``snp-fit`` in ``report --markers``, use
 ``--contrast-solver exact`` for the standalone fit. The site script makes
 this choice automatically when ``MARKER_PREFIX`` is set.
@@ -1354,19 +1357,50 @@ labels also supply typed-parent calls on their supported intervals. For a
 sibship with one typed parent, the baseline on the observed side is the
 parental mean, and the baseline on the other side is the full-sibling mean.
 
-Each family pair has five signed scores (PP, PM, MP, MM and unresolved).
-For a mixed pair the first endpoint is ordered by availability, from siblings
-with no typed parents through duos to trios. Ties use family ID in lexical
-order. An interval is labelled by sex when all genotyped siblings used by
-the family design have biological orientation in that family, at both ends
-of the comparison. Otherwise its contribution enters the unresolved score.
-The signed contributions sum to the pooled score even when opposing terms
-cancel. Rebuild from haplotype segments to obtain this design.
+The design stores five signed columns per pair, PP, PM, MP, MM and
+unresolved (U). You can reuse an existing origin-enabled design. If it
+contains only pooled sharing, rebuild it from the haplotype segments.
+A segment can be labelled only where every genotyped sibling used in the
+contrast has a biological orientation on both sides of the pair. Any
+remaining contribution goes to U.
 
-The default origin fit keeps the complete-trio RDR estimates in the
-pooled analysis. It reserves the regression between distinct complete
-families for the sharing test. Single-child duos and trios split the
-duo–duo and duo–trio equations only.
+The fit uses one heritability parameter. It gives the following transmission
+products separate weights, refitting their joint covariance for the trait.
+S denotes a sibship with no genotyped parent, D a family with one and T
+a family with both.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 34 41
+
+   * - Pair types
+     - Resolved scores
+     - Meaning
+   * - DD, SS
+     - PP, mixed, MM
+     - Mixed is PM + MP on each pair before scaling.
+   * - TD, ST, SD
+     - PP, PM, MP, MM
+     - P and M refer to endpoints ordered by availability, S before D before T.
+   * - TT
+     - Complete-trio RDR
+     - The standard fit excludes an additional raw TT transmission score.
+       If explicitly requested for a legacy analysis, its grouping is
+       PP, mixed, MM.
+
+For example, exchanging two duos cannot change the weight assigned to
+a paternal–maternal product. For a trio and a duo, the cache records
+the duo first. ``duo_trio:PM`` means paternal in the duo and maternal in
+the trio. ``duo_trio:MP`` is a different observable product. In a
+symmetric pair the two terms can reinforce or cancel, so the program
+adds them before calculating the first stage and the sampling covariance.
+Earlier versions kept both directions for same-type pairs in family ID order.
+
+U remains a separate score when present. In particular, an unphased
+sibship can contribute signed sharing even when parental labels are
+unavailable. Empty directions are omitted. Single-child duos and trios
+split only the DD and TD equations. The sibling and complete-trio
+estimators and the within-versus-between comparison keep their usual roles.
 
 Read ``joint12_origin`` and ``joint12`` in the estimates table for the
 resolved and pooled fits on the same phenotypes. The sibling and complete-trio
@@ -1379,8 +1413,13 @@ pooled transmission score. These derivatives sum to the selected pooled
 denominator. A nonempty origin with a near-zero derivative can still provide
 a control through its covariance with other scores. Empty scores are
 omitted. The joint coefficient uses the full working covariance, including
-the reuse of each phenotype product. The jackknife refits the weights and
-slope on each deletion.
+the reuse of each phenotype product. Working SEs require no deletions.
+The origin fit reads additional pair columns and currently uses explicit
+score matrices. For quantitative traits with the usual sibship working
+covariance the automatic sibling-contrast solver uses the same accuracy
+checks and fallback policy as the pooled fit. Use
+``--contrast-solver exact`` for a spectral comparison. Budget more time
+and memory for the additional columns than for the streamed pooled fit.
 
 In 32 gene drops on a 9,518-offspring mixed-family roster with sex-specific
 recombination maps, the geometric mean ratio of squared paternal-paternal

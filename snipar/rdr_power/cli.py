@@ -104,10 +104,14 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
              trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False):
     if trio_score not in {'adjusted', 'omit', 'raw'}:
         raise ValueError('trio_score must be adjusted, omit or raw')
-    if lanczos == "auto" and ("stream" not in edges or return_fixed_anchor):
+    # Explicit origin scores also support the pooled solver policy. Fits
+    # requiring an explicit influence operator retain the spectral route.
+    origin_solver = (origin_resolved and not (ibd_working_se or ibd_working_weights
+                                               or return_fixed_anchor or binary_outcome is not None))
+    if lanczos == "auto" and not origin_solver and ("stream" not in edges or return_fixed_anchor):
         lanczos = None
-    if lanczos is not None and ("stream" not in edges or return_fixed_anchor):
-        raise ValueError("Lanczos requires streamed joint12 without a marker anchor")
+    if lanczos is not None and not origin_solver and ("stream" not in edges or return_fixed_anchor):
+        raise ValueError("Lanczos requires streamed joint12 or quantitative origin scores without a marker anchor or fitted IBD weights")
     if converged_kernels and (ibd_working_weights or return_fixed_anchor):
         raise ValueError("Converged kernels with sibship weights cannot use fitted IBD weights or a fixed marker anchor")
     if native_anchor and (not return_fixed_anchor or ibd_working_weights or converged_components or origin_resolved):
@@ -308,7 +312,8 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         if "q_origin" not in resolved:
             raise ValueError("Expected origin-specific IBD columns from design --origin-resolved")
         new_labels, new_scores, derivatives, origin_stages = origin_bank(
-            resolved, ids, duo_trio_denominator=duo_trio_denominator)
+            resolved, ids, duo_trio_denominator=duo_trio_denominator,
+            include_trio_trio=not guarded)
         labels.extend(new_labels)
         scored.extend(new_scores)
         response = np.r_[response, derivatives]
@@ -409,15 +414,22 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
             combinations = None
             if origin_resolved and "origin_edges" not in edges:
                 combinations = pooled_origin_combinations(labels, origin_stages)
-            contrast = fit_contrast(subkin, families, e, x, scored, combinations, accelerated=origin_resolved or ibd_working_weights,
-                                    retain_influence=ibd_working_se or ibd_working_weights or native_anchor or blocks is not None,
-                                    fixed_pilot=anchor_pilot, **dense_options)
+            if origin_solver and lanczos is not None:
+                from .contrast import fit_origin_contrast
+                contrast, notes["contrast_solver"] = fit_origin_contrast(
+                    subkin, families, e, x, scored, combinations, lanczos, **dense_options)
+            else:
+                contrast = fit_contrast(
+                    subkin, families, e, x, scored, combinations,
+                    accelerated=origin_resolved or ibd_working_weights,
+                    retain_influence=ibd_working_se or ibd_working_weights or native_anchor or blocks is not None,
+                    fixed_pilot=anchor_pilot, **dense_options)
         if contrast is None:
             notes["contrast_reml"] = "Insufficient variable IBD after sibling and covariate projection"
         else:
             if reduced is None:
                 contrast.setdefault("method", "exact")
-                notes["contrast_solver"] = dict(used="exact", reason="explicit_score_matrices")
+                notes.setdefault("contrast_solver", dict(used="exact", reason="explicit_score_matrices"))
             if native_anchor:
                 fixed_contrast = contrast["influence"]
             elif return_fixed_anchor:
@@ -562,6 +574,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         estimates.update(extra)
     if origin_resolved:
         notes["origin_resolved"] = dict(
+            grouping="same type: PP, mixed=PM+MP, MM; different types: PP, PM, MP, MM; U separate",
             response=dict(zip(labels, response.tolist())), stages=origin_stages,
             normalization="raw origin score q_o / sqrt(sum(q_o**2)); legacy scores have unit response",
             working_covariance=origin_weight_diagnostics,
@@ -756,7 +769,7 @@ def main(argv=None, joint12=False):
         solver = p.add_mutually_exclusive_group()
         solver.add_argument('--contrast-solver', choices=('auto', 'exact', 'lanczos'), default='auto',
                             help='Automatically choose exact diagonalization or controlled Lanczos for '
-                                 'pooled streaming based on contrast count, sparsity and memory. '
+                                 'pooled streaming and quantitative origin fits with sibship weights. '
                                  'Other designs use exact calculations.')
         solver.add_argument('--contrast-lanczos', dest='contrast_solver', action='store_const',
                             const='lanczos', help='Alias for --contrast-solver lanczos.')
@@ -776,7 +789,9 @@ def main(argv=None, joint12=False):
                        help='Rademacher probes for the IBD SE trace (at least 16); zero gives an exact trace. Samples up to 384 use exact traces.')
         p.add_argument('--ibd-se-seed', type=int, default=87131, help='Seed for IBD working-SE trace probes.')
         p.add_argument('--origin-resolved', action='store_true',
-                       help='Jointly weight the PP, PM, MP, MM and unresolved cross-family transmission scores. Requires a design built with --origin-resolved.')
+                       help="Weight PP, mixed and MM for same-type pairs, separating PM from MP for "
+                            "different family types. Unresolved sharing is separate. Requires a "
+                            "design built with --origin-resolved.")
         p.add_argument('--trio-score', choices=('adjusted', 'omit', 'raw'), default='adjusted',
                        help='Use the adjusted disjoint-trio regression only in the within-versus-between '
                             'test (default). Omit skips it there too. Raw reproduces the historical '
@@ -868,8 +883,8 @@ def main(argv=None, joint12=False):
         options = {k: getattr(args, "contrast_"+k) for k in ("depth", "probes", "seed")
                    if getattr(args, "contrast_"+k) is not None}
         if args.contrast_solver == "lanczos":
-            if args.materialize_scores or args.origin_resolved or args.ibd_working_se or args.ibd_working_weights:
-                p.error("--contrast-solver lanczos requires streamed joint12 with the sibship working model")
+            if args.materialize_scores or args.ibd_working_se or args.ibd_working_weights:
+                p.error("--contrast-solver lanczos requires streamed joint12 or quantitative origin scores with the sibship working model")
             from .lanczos import Settings
             try:
                 optional_fit["lanczos"] = Settings(**options)

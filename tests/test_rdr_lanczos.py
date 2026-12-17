@@ -170,3 +170,28 @@ def test_spectrum_retry_never_densifies_large_contrasts(monkeypatch):
     monkeypatch.setattr(lanczos, "eigsh", fail)
     with pytest.raises(ArithmeticError, match="after retry"):
         lanczos.evaluate(t, x, y, None, reduced, {}, [], [], [], lanczos.Settings())
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_explicit_origin_contrast_same_probes_and_overlapping_scores(dense):
+    """A separate parental-origin score can share entries with the pooled score."""
+    t, x, y, k, i, j, _, v, _, other = sample(5, n=384)
+    family = np.repeat(np.arange(k.shape[0]), 2)
+    kin = (t.T @ k @ t).tocsr()
+    z = sparse.csr_matrix((v, (i, j)), shape=kin.shape)
+    signed = Quadratic((z + z.T).tocsr())
+    mix = Quadratic(signed.matrix - .3 * other[0].matrix,
+                    other[0].basis, -.3 * other[0].correction)
+    scores = [other[0], signed, mix]
+    settings = lanczos.Settings()
+    if dense:
+        kin = kin.toarray()
+    result, note = contrast.fit_origin_contrast(kin, family, y, x, scores, {}, settings)
+    expected = lanczos.evaluate(t, x, y, None, k.copy(), dict(enumerate(scores)),
+                                (), [0, 1, 2], {}, settings)
+    assert note["used"] == "controlled_lanczos"
+    assert note["storage"] == ("dense" if dense else "csr")
+    for field in ("a", "e", "traces", "trace_self"):
+        np.testing.assert_allclose(result[field], expected[field], atol=1e-8)
+    np.testing.assert_allclose(result["traces"][2],
+                               result["traces"][1] - .3 * result["traces"][0], atol=1e-9)
