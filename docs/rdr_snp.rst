@@ -221,8 +221,10 @@ Choosing the IBD equation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 For a single trait, the default joint fit uses ``--ibd-anchor joint12-native``. This
-retains the phenotype's pooled GRDR combination, including the sibling
-contrast evaluated at convergence wherever it is available. The software
+retains the phenotype's pooled GRDR combination, including the
+:ref:`converged nine <rdr_converged_nine>` for eligible mixed samples.
+To match an independent IBD run, use the same measured roster, phenotype
+and covariates and specify ``--contrast-solver exact`` in ``joint12``. The software
 checks that the resulting quadratic form divided by the residual phenotype
 variance reproduces the separate GRDR estimate. It then calculates the
 response of this equation to **each** fitted marker, IBD and nuisance
@@ -230,14 +232,17 @@ kernel. Treating the GRDR estimate as unexplained variance and adding it
 to SNP heritability would count much of the same signal twice.
 
 Earlier versions used the same pilot equation for every phenotype.
-Specify ``--ibd-anchor joint12`` for that weighting method. It uses an additive fraction of 0.4, sibling
-correlation of 0.2 and a fixed derivative for the sibling contrast. Both
-choices follow the complete-trio policy of the current pooled estimator.
-Neither adds a second regression restricted to distinct complete families.
-The :doc:`sharing test <rdr_sharing>` uses that regression. Single-child duos and trios
-use the reduced score set. Both choices report the same separate,
-phenotype-specific IBD estimate on the measured roster. Rebuild old
-analysis comparisons with the same release before checking agreement.
+Specify ``--ibd-anchor joint12`` for that weighting method. It uses
+an additive fraction of 0.4, sibling correlation of 0.2 and a fixed
+derivative for the sibling contrast. The accompanying IBD-only
+comparison uses the earlier one-step pool with phenotype-specific
+weights and an iterated sibling contrast. To reproduce that comparison,
+run ``joint12 --one-step --contrast-solver exact`` on the same roster.
+The IBD-only results under the two anchor choices can therefore differ.
+
+Both choices reserve the regression restricted to distinct complete
+families for the :doc:`sharing test <rdr_sharing>`. Single-child duos
+and trios use the reduced score set.
 
 In an earlier 12-component analysis of 1,024 matched simulated outcomes on one mixed family design with equal
 fractions of 0.4 on common markers and residual IBD, carrying the pooled

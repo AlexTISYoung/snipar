@@ -332,8 +332,10 @@ def test_disjoint_trio_regression_and_marker_anchor(tmp_path):
     assert qr["derivatives"]["trio_trio_adjusted"] == info["sum_squares"] > 0
     w = ref["joint12"]["weights"]
     # The adjusted disjoint pairs enter only the between-family comparison.
-    # Both complete-trio estimators still contribute to the marker anchor.
-    assert {"trio_rdr", "rdr_fisher"} <= w.keys()
+    # The native anchor uses the primary converged pool, including the sum.
+    assert qr["joint12_estimator"] == "converged9"
+    assert {"rdr_fisher", "sibship_fisher", "within_sum"} <= w.keys()
+    assert not {"trio_rdr", "within"}.intersection(w)
     assert not {"trio_trio", "trio_trio_adjusted", "trio_trio_disjoint"}.intersection(w)
     assert qr["sharing_test"]["available"]
     between = qr["sharing_test"]["weights"]["between"]

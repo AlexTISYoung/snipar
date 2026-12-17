@@ -121,6 +121,7 @@ qc = json.loads(Path("ibd_fit.qc.json").read_text())
 j12 = rows["joint12"]
 print(f"Primary IBD GRDR (joint12): h2 = {float(j12['h2']):.3f} "
       f"(working SE = {float(j12['working_se']):.3f})")
+print("Pooling method", qc["joint12_estimator"], "with", qc["joint12_component_count"], "components")
 decision = qc["working_component_diagnostics"]["pair_evaluation"]["contrast_solver"]
 print("Sibling contrast solver:", decision["used"], decision["reason"])
 print("Active component weights:", {k: round(v, 3) for k, v in qc["weights"]["joint12"].items()})

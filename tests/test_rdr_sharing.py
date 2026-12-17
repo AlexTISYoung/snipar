@@ -59,7 +59,7 @@ def test_absent_and_invalid_scores_do_not_break_heritability():
         sharing.from_qc({"components": {"within": 0.2, "sib_sib": 0.4}})
 
 
-@pytest.mark.parametrize("option", ["standard", "q2", "converged", "fitted", "omit", "mixed"])
+@pytest.mark.parametrize("option", ["standard", "q2", "converged", "kernels", "fitted", "omit", "mixed"])
 def test_sharing_replay_and_cache(tmp_path, option):
     d = design_at(tmp_path, complete_pairs=option == "mixed")
     args = [
@@ -78,6 +78,8 @@ def test_sharing_replay_and_cache(tmp_path, option):
         args.extend(["--grm", str(tmp_path / "king.npz"), "--ibd-working-weights"])
     if option == "converged":
         args.append("--converged-components")
+    if option == "kernels":
+        args.append("--converged-kernels")
     if option == "q2":
         args.extend(["--duo-trio-denominator", "q2"])
     if option == "omit":

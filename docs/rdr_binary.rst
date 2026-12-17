@@ -78,16 +78,17 @@ appropriate choice here.
      - Liability SE
    * - Unselected
      - 83/288
-     - 0.343
-     - 0.613
-     - 1.039
+     - 0.241
+     - 0.431
+     - 1.036
    * - Supplied
      - 0.12
-     - 0.343
-     - 0.467
-     - 0.792
+     - 0.241
+     - 0.328
+     - 0.789
 
-The large SE is expected in this tiny example. The script verifies that
+Both runs use the :ref:`same mixed-family estimates <rdr_converged_nine>`
+on the observed scale. The large SE is expected in this tiny example. The script verifies that
 the observed estimates agree, that both prevalence values are assigned
 by name and that the three trait pairs are analyzed.
 

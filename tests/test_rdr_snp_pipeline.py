@@ -52,7 +52,8 @@ def simulate_panel(path):
 
 def test_joint_and_snp_only_from_phased_genotypes(tmp_path):
     from test_rdr import check
-    check(tmp_path)
+    # Retain an estimable trio likelihood on each of the three deletions.
+    check(tmp_path,nclans=48)
     simulate_panel(tmp_path)
     hbd = tmp_path / "hbd"
     hbd.write_text("id\tchrom\tstart_cm\tend_cm\n")

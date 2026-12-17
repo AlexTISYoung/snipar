@@ -157,7 +157,7 @@ Junming Guan, T Tan, SM Nehzati, M Bennett, P Turley, DJ Benjamin, [Alexander St
 
 Start with the [family-GWAS and polygenic score examples](docs/family_analyses.rst) or the [heritability and genetic correlation examples](docs/heritability_analyses.rst). The latter include runnable [IBD](docs/examples/grdr_ibd_tutorial.sh) and [array plus IBD](docs/examples/grdr_snp_ibd_tutorial.sh) analyses on simulated families. The pooled fit automatically chooses the sibling solver and records its numerical checks.
 
-The [family segregation guide](docs/rdr.rst) explains how `joint12` combines up to 11 estimates from siblings, duos and trios. The separate [within-versus-between test](docs/rdr_sharing.rst) also uses a regression restricted to distinct complete families. The [All of Us v9 example](examples/rdr_aou/README.md) runs the estimator from phased VCFs and includes a synthetic release for testing.
+The [family segregation guide](docs/rdr.rst) explains how `joint12` combines up to nine estimates after fitting the sibship and complete-trio likelihoods to convergence in mixed samples. Check `joint12_estimator` and `weights.joint12` in the QC JSON for each trait. Use `--one-step` to reproduce the previous mixed-family fit. The separate [within-versus-between test](docs/rdr_sharing.rst) also uses a regression restricted to distinct complete families. The [All of Us v9 example](examples/rdr_aou/README.md) runs the estimator from phased VCFs and includes a synthetic release for testing.
 
 The [guide](docs/guide.rst) explains how to choose a family model. The [command reference](docs/scripts.rst) and [output file reference](docs/output%20files.rst) describe flags and file contents for this checkout.
 

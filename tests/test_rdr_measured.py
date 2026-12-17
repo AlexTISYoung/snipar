@@ -87,7 +87,7 @@ def test_matches_complete_ibd_with_projection(tmp_path, monkeypatch):
         for data, grm in ((lazy, None), (edges, (kin, pos))):
             _, qc = cli.estimate(
                 d.out, data, f, trio, ids, y, x, [0.4, 0.1, 0.5], [0.4, 0., 0., 0.6],
-                grm=grm, joint12=True, duo_trio_denominator=stage, sibling_differences=True,
+                grm=grm, joint12=True, duo_trio_denominator=stage, sibling_differences=True, one_step=True,
             )
             assert qc["sharing_test"]["model"] == sharing.MEASURED_MODEL
             names, estimates, gram = check.pop()

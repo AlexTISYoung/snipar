@@ -132,7 +132,7 @@ def test_mixed_no_raw_trio_score_matches_separate_fit(tmp_path):
         dest.execute("delete from cross_pairs where channel=6")
     def run(database, name, *options):
         prefix=tmp_path/name
-        main([*options,"--design",str(database),"--grm",str(grm),"--phenotypes",str(tmp_path/"ph"),
+        main(["--one-step",*options,"--design",str(database),"--grm",str(grm),"--phenotypes",str(tmp_path/"ph"),
               "--trait","y","--covariates","age","--jackknife-groups","3","--out",str(prefix)],joint12=True)
         with prefix.with_suffix(".estimates.tsv").open() as stream:
             fits={r["method"]:r for r in csv.DictReader(stream,delimiter="\t")}

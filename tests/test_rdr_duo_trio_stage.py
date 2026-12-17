@@ -11,7 +11,8 @@ from test_rdr import check
 
 
 def test_squared_duo_trio_full_estimator_and_group_deletions(tmp_path):
-    check(tmp_path)
+    # Retain an estimable trio likelihood on each of the three deletions.
+    check(tmp_path,nclans=48)
     hbd = tmp_path / "hbd"
     hbd.write_text("id\tchrom\tstart_cm\tend_cm\n")
     grm = tmp_path / "grm.npz"

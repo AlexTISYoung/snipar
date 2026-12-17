@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="980" height="560" viewBox="0 0 980 560" role="img" aria-labelledby="t2 d2">
   <title id="t2">From observed segregation to pooled IBD heritability</title>
-  <desc id="d2">Families with zero, one or two genotyped parents contribute up to 11 estimates. The joint12 command combines three within-sibship estimates, two complete-trio RDR estimates, five between-family transmission regressions and sibling-contrast REML. A separate test compares sharing within sibships and between families.</desc>
+  <desc id="d2">The default mixed-family joint12 fit combines up to nine estimates. Three likelihoods are fitted to convergence. The squared sibling sum and five between-family transmission slopes contribute additional information. The squared difference supplies the weighting pilot and enters the within-versus-between test.</desc>
   <defs>
     <marker id="arr2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L9 5 L0 10 Z" fill="#3a5266"/>
@@ -24,7 +24,7 @@
   <rect width="980" height="560" fill="#ffffff"/>
 
   <text x="18" y="24" class="hdr">1. OBSERVED SEGREGATION</text>
-  <text x="336" y="24" class="hdr">2. UP TO 11 ESTIMATES OF ADDITIVE VARIANCE</text>
+  <text x="336" y="24" class="hdr">2. MIXED FAMILIES · UP TO NINE ESTIMATES</text>
   <text x="774" y="24" class="hdr">3. COMBINATION</text>
 
   <!-- Family types -->
@@ -54,20 +54,20 @@
 
   <!-- 4 Component blocks -->
   <rect class="blk1" x="334" y="40" width="414" height="108" rx="8"/>
-  <text x="348" y="63" class="ttl" style="fill:#1e446b">A. Within-sibship pairs (3 components)</text>
-  <text x="348" y="84" class="txt">1. Regress −½(e(i) − e(j))² on R(i,j) − ½(f(i) + f(j)).</text>
-  <text x="348" y="103" class="txt">2. Regress +½(e(i) + e(j))² on R(i,j) + ½(f(i) + f(j)).</text>
-  <text x="348" y="122" class="txt">3. Fisher score from the sibship covariance model.</text>
+  <text x="348" y="63" class="ttl" style="fill:#1e446b">A. Within sibships (2 components)</text>
+  <text x="348" y="84" class="txt">Regress ½(e(i) + e(j))² on R(i,j) + ½(f(i) + f(j)).</text>
+  <text x="348" y="103" class="txt">Fit whole-sibship REML using observed IBD.</text>
+  <text x="348" y="122" class="txt">The squared difference supplies the pilot and sharing test.</text>
 
   <rect class="blk2" x="334" y="162" width="414" height="96" rx="8"/>
-  <text x="348" y="185" class="ttl" style="fill:#095952">B. Complete-trio RDR (2 components)</text>
-  <text x="348" y="206" class="txt">4. Sparse regression given parental and child–parent IBD.</text>
-  <text x="348" y="225" class="txt">5. Dense Fisher score for the four-component model.</text>
-  <text x="348" y="243" class="txt">   Both use complete families with measured offspring.</text>
+  <text x="348" y="185" class="ttl" style="fill:#095952">B. Complete-trio RDR (1 component)</text>
+  <text x="348" y="206" class="txt">Fit RDR by REML, allowing for parental and child–parent IBD.</text>
+  <text x="348" y="225" class="txt">Include eligible siblings and singletons with both parents typed.</text>
+  <text x="348" y="243" class="txt">Keep partial RDR regression for comparison.</text>
 
   <rect class="blk3" x="334" y="272" width="414" height="140" rx="8"/>
   <text x="348" y="295" class="ttl" style="fill:#9a5011">C. Between-family signed IBD (5 pair classes)</text>
-  <text x="348" y="316" class="txt">6–10. Sib–sib, sib–duo, sib–trio, duo–duo, duo–trio</text>
+  <text x="348" y="316" class="txt">Sib–sib, sib–duo, sib–trio, duo–duo and duo–trio</text>
   <text x="362" y="335" class="math">For each class, divide Σ Q(i,j) e(i) e(j) by Σ Q(i,j) R(i,j).</text>
 
   <text x="348" y="356" class="txt">RDR in block B already uses pairs of complete families.</text>
@@ -75,10 +75,10 @@
   <text x="348" y="392" class="txt">restricted to pairs from distinct complete families.</text>
 
   <rect class="blk4" x="334" y="426" width="414" height="108" rx="8"/>
-  <text x="348" y="449" class="ttl" style="fill:#433270">D. Genomic sibling contrasts</text>
-  <text x="348" y="470" class="txt">11. Compare within-sibship contrasts across families.</text>
-  <text x="348" y="489" class="txt">Choose the exact or controlled Lanczos solver</text>
-  <text x="348" y="507" class="txt">automatically and fit REML to convergence.</text>
+  <text x="348" y="449" class="ttl" style="fill:#433270">D. Genomic sibling contrasts (1 component)</text>
+  <text x="348" y="470" class="txt">Compare within-sibship contrasts across families.</text>
+  <text x="348" y="489" class="txt">The software chooses the exact or controlled Lanczos solver</text>
+  <text x="348" y="507" class="txt">and fits sibling-contrast REML to convergence.</text>
 
   <!-- Joint GLS Combiner -->
   <rect class="gls" x="772" y="40" width="192" height="494" rx="8"/>

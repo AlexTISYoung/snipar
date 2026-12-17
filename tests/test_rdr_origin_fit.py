@@ -90,7 +90,7 @@ def test_origin_cli_and_all_unresolved_equivalence(tmp_path, denominator):
         with (tmp_path/(prefix+".estimates.tsv")).open() as f:
             fits = {row["method"]: row for row in csv.DictReader(f,delimiter="\t")}
         return fits,json.loads((tmp_path/(prefix+".qc.json")).read_text())
-    old, old_qc = run(database,[],"base")
+    old, old_qc = run(database,["--one-step"],"base")
     new, qc = run(database,["--origin-resolved"],"split")
     for field in ["h2","working_se","jackknife_se"]:
         np.testing.assert_allclose(float(old["joint12"][field]),float(new["joint12"][field]),atol=1e-9)

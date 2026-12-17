@@ -58,7 +58,7 @@ def test_native_optional_covariance_adds_se_without_changing_points(tmp_path):
     from snipar.rdr_power.cli import main
     from snipar.rdr_reml_grm import build
     from test_rdr import check
-    check(tmp_path)
+    check(tmp_path,nclans=48)
     hbd=tmp_path/"hbd";hbd.write_text("id\tchrom\tstart_cm\tend_cm\n")
     grm=tmp_path/"grm.npz";build(tmp_path/"gen",tmp_path/"seg",tmp_path/"mask",hbd,grm)
     args=["--design",str(tmp_path/"out"),"--grm",str(grm),"--phenotypes",str(tmp_path/"ph"),
@@ -71,7 +71,7 @@ def test_native_optional_covariance_adds_se_without_changing_points(tmp_path):
     # Compare identical arithmetic paths bit-for-bit. The default pooled
     # path sums each family block as it streams, which changes summation order.
     old,oq=fit("old",["--materialize-scores"])
-    new,nq=fit("updated",["--ibd-working-se"])
+    new,nq=fit("updated",["--ibd-working-se","--ibd-se-probes","0"])
     streamed,sq=fit("automatic",[])
     for k in old:
         for field in old[k]:

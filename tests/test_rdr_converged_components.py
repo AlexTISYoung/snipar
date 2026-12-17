@@ -164,7 +164,7 @@ def test_joint12_converged_normal_entry_and_grouped_refits(tmp_path):
     build(tmp_path/'gen',tmp_path/'seg',tmp_path/'mask',hbd,tmp_path/'grm.npz')
     args = ['--design',str(tmp_path/'out'),'--grm',str(tmp_path/'grm.npz'),
             '--phenotypes',str(tmp_path/'ph'),'--covariates','age','--jackknife-groups','3']
-    main([*args,'--out',str(tmp_path/'pilot')],joint12=True)
+    main([*args,'--one-step','--out',str(tmp_path/'pilot')],joint12=True)
     main([*args,'--converged-components','--out',str(tmp_path/'iterated')],joint12=True)
     def read(name):
         with (tmp_path/f'{name}.estimates.tsv').open() as f:
@@ -214,3 +214,139 @@ def test_dense_block_scores_for_two_targets_and_trial_factor_reuse():
     with pytest.raises(np.linalg.LinAlgError):
         fast.state(-theta,False)
     assert fast.state(theta,False)==nll
+
+
+def test_converged_kernels_cross_covariance(tmp_path):
+    """Check the streamed and explicit covariance against a dense calculation."""
+    import json
+
+    from snipar import rdr
+    from snipar.rdr_power import cli
+    from snipar.rdr_power.contrast import sibling_basis
+    from snipar.rdr_reml_grm import load
+    from test_rdr_pooled_stream import design_at
+
+    design = design_at(tmp_path)
+    flags = ["--design", str(design.out), "--phenotypes", str(tmp_path/"ph"), "--covariates", "age",
+             "--contrast-solver", "exact", "--jackknife-groups", "0"]
+    def run(name, *extra):
+        cli.main([*flags, "--out", str(tmp_path/name), *extra], joint12=True)
+        return json.loads((tmp_path/(name+".qc.json")).read_text())
+
+    qc = run("stream", "--converged-kernels")
+    auto = run("nine")
+    assert auto["joint12_estimator"] == "converged9"
+    assert auto["joint12_component_count"] == 9
+    labels = list(qc["weights"]["joint12"])
+    keep = [i for i, name in enumerate(labels) if name not in {"within", "trio_rdr"}]
+    assert set(auto["weights"]["joint12"]) == {labels[j] for j in keep}
+    assert auto["components"] == pytest.approx(qc["components"])
+    assert auto["h_pilot"] == qc["h_pilot"]
+    assert auto["sharing_test"] == qc["sharing_test"]
+    assert {"within", "trio_rdr"} <= set(auto["component_summary"]["labels"])
+    assert set(auto["working_information"]["baseline_components"]) == {
+        "rdr_fisher", "within_sum", "sibship_fisher"}
+    # Independent generalized least squares on the retained full-fit Gram.
+    trace = np.array(qc["component_summary"]["standardized_trace_gram"])
+    idx = [qc["component_summary"]["labels"].index(labels[j]) for j in keep]
+    a = np.eye(len(trace))[idx]
+    a[:, -1] = -qc["h_pilot"]
+    w = np.linalg.solve(a @ trace @ a.T, np.ones(9))
+    w /= w.sum()
+    assert auto["weights"]["joint12"] == pytest.approx(
+        dict(zip([labels[i] for i in keep], w)), abs=1e-8)
+    explicit = run("nine-explicit", "--materialize-scores", "--grm", str(tmp_path/"king.npz"))
+    assert auto["weights"]["joint12"] == pytest.approx(explicit["weights"]["joint12"], abs=1e-9)
+    old = run("previous", "--one-step")
+    assert old["joint12_estimator"] == "one_step"
+    assert len(old["weights"]["joint12"]) == len(labels) == 11
+    with pytest.raises(SystemExit):
+        run("both", "--one-step", "--converged-kernels")
+    detail = qc["working_component_diagnostics"]["converged_components"]
+    assert detail["working_influences"] == "expected Fisher at converged REML fits"
+    assert qc["component_summary"]["model"] == "sibship"
+    pooled = set(qc["weights"]["joint12"])
+    assert {"trio_rdr", "rdr_fisher", "within", "within_sum"} <= pooled
+    assert set(qc["weights"]["joint12_no_trio_he"]) == pooled - {"trio_rdr"}
+    assert set(qc["weights"]["joint12_no_sibling_he"]) == pooled - {"within", "within_sum"}
+    assert set(qc["weights"]["joint12_no_simple_he"]) == pooled - {"within", "within_sum", "trio_rdr"}
+    direct = run("explicit", "--converged-kernels", "--materialize-scores", "--grm", str(tmp_path/"king.npz"))
+    for key in ("standardized_trace_gram", "covariance"):
+        np.testing.assert_allclose(qc["component_summary"][key], direct["component_summary"][key], atol=1e-9)
+    assert qc["weights"]["joint12"] == pytest.approx(direct["weights"]["joint12"], abs=1e-9)
+    previous = run("old", "--converged-components")
+    assert previous["working_component_diagnostics"]["converged_components"]["working_influences"] == "pilot Fisher kernels"
+    for name in ("rdr_fisher", "sibship_fisher"):
+        assert abs(previous["components"][name]-qc["components"][name]) < 2e-4
+    assert not np.allclose(qc["component_summary"]["covariance"], previous["component_summary"]["covariance"])
+    with pytest.raises(SystemExit):
+        run("conflict", "--converged-kernels", "--ibd-working-weights")
+
+    des = rdr.load_design(design.out)
+    _, fam = cli.read_edges(design.out, des, stream=True)
+    y, x = rdr.phenotypes(des, tmp_path/"ph", "y", ["age"])
+    ids = np.array(des.ids)
+    n = len(y)
+    assert np.isfinite(y).all() and np.isfinite(x).all()
+    x = np.column_stack([np.ones(n), x])
+    trios = cli.read_trios(None, des)
+    t = np.array([list(ids).index(person) for person in trios["ids"]])
+    kin, order = load(tmp_path/"king.npz")
+    rows = np.array([list(order).index(person) for person in ids])
+    r = kin[rows][:, rows].toarray()
+    h = (fam[:, None] == fam).astype(float)
+    v = (1-qc["rho"])*np.eye(n) + qc["rho"]*h
+    def fisher(kernels, theta, fixed):
+        cov = sum(a*k for a,k in zip(theta, kernels))
+        w = np.linalg.inv(cov)
+        wx = w @ fixed
+        p = w - wx @ np.linalg.pinv(fixed.T @ wx) @ wx.T
+        pkp = p @ kernels @ p
+        gram = np.einsum("aij,bji->ab", pkp, kernels)
+        return np.einsum("a,aij->ij", np.linalg.inv(gram)[0], pkp)
+    ops = []
+    def put(idx, matrix):
+        a = np.zeros_like(v)
+        a[np.ix_(idx,idx)] = matrix
+        ops.append(a)
+    trio = np.stack([trios[key].toarray() for key in ("R","B","C")] + [np.eye(len(t))])
+    params = detail["fits"]["rdr_fisher"]["coefficients"]
+    put(t, fisher(trio, [params[k] for k in ("a","b","c","e")], x[t]))
+    members = np.flatnonzero(h.sum(1)>1)
+    family = np.stack([k[np.ix_(members,members)] for k in [r*h, h, np.eye(n)]])
+    params = detail["fits"]["sibship_fisher"]["coefficients"]
+    put(members, fisher(family, [params[k] for k in ("a","h","e")], x[members]))
+    basis = sibling_basis(fam).toarray()
+    z = linalg.null_space((basis @ x).T).T @ basis
+    params = qc["working_component_diagnostics"]["contrast_reml"]
+    contrast = np.stack([z @ r @ z.T, np.eye(len(z))])
+    ops.append(z.T @ fisher(contrast, [params["a"], params["e"]], np.zeros((len(z),0))) @ z)
+    ops.append((np.eye(n)-x @ np.linalg.pinv(x))/n)
+    opv = np.stack(ops) @ v
+    expected = np.einsum("aij,bji->ab", opv, opv)
+    bank = qc["component_summary"]
+    ix = [bank["labels"].index(k) for k in ("rdr_fisher", "sibship_fisher", "contrast_reml")]+[-1]
+    np.testing.assert_allclose(np.asarray(bank["standardized_trace_gram"])[np.ix_(ix,ix)], expected, atol=2e-9)
+
+def test_automatic_fit_is_atomic_when_trio_reml_fails(tmp_path, monkeypatch):
+    import json
+    from snipar.rdr_power import cli
+    from test_rdr_pooled_stream import design_at
+
+    design = design_at(tmp_path)
+    args = ["--design", str(design.out), "--phenotypes", str(tmp_path/"ph"),
+            "--covariates", "age", "--jackknife-groups", "0"]
+    def fail(*args, **kwargs):
+        raise ValueError("singular trio likelihood")
+    monkeypatch.setattr(cli.TrioDesign, "fit", fail)
+    def run(name, *extra):
+        cli.main([*args, "--out", str(tmp_path/name), *extra], joint12=True)
+        return json.loads((tmp_path/(name+".qc.json")).read_text())
+    qc = run("fallback")
+    assert qc["joint12_estimator"] == "one_step"
+    assert qc["working_component_diagnostics"]["converged9_fallback"] == "singular trio likelihood"
+    prior = run("pilot", "--one-step")
+    for key in ["weights", "components", "component_summary", "sharing_test"]:
+        assert qc[key] == prior[key]
+    with pytest.raises(ValueError, match="singular trio likelihood"):
+        run("strict", "--converged-kernels")

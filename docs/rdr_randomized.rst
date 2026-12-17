@@ -143,8 +143,9 @@ Read the pilot
 * ``manifest.json`` records the variants and available parental transmissions.
   ``fit.json`` records the roster size, response, conditioning, seed, probe
   groups and covariance matrices. In a joint run, the default
-  ``--ibd-anchor joint12-native`` carries the phenotype's original GRDR
-  score into the marker fit. Its quadratic form is checked against the
+  ``--ibd-anchor joint12-native`` carries the phenotype's pooled GRDR
+  score into the marker fit, including the :ref:`converged nine
+  <rdr_converged_nine>` when available. Its quadratic form is checked against the
   pooled estimate. Use ``--ibd-anchor joint12`` to reproduce the fixed
   pilot score in earlier comparisons.
 * ``estimates.tsv`` includes a signed estimate, a working sampling SE and

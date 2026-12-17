@@ -376,13 +376,14 @@ def score_bank(
     duo_trio_denominator="qr",
     adjusted=True,
     converged=False,
+    converged_kernels=False,
     disjoint=False,
     sibling_differences=False,
 ):
     """Recompute only the pure scores on a measured roster, with no contrast or trio REML.
 
-    This uses the original projected sibship covariance. When recovering a
-    converged fit its whole-sibship value uses the original pilot influence.
+    Use the original choice of pilot or converged whole-sibship influence
+    under the projected sibship covariance.
     """
     from .bank import BASIC, bank, gls_mean_kernel
     from .sibship import SibshipDesign
@@ -408,8 +409,15 @@ def score_bank(
             fitted = design.kernel(sib_params)
             sib = gls_mean_kernel(ids, ids, fitted.matrix, fitted.u)
         except (ValueError, np.linalg.LinAlgError):
-            if converged:
+            if converged or converged_kernels:
                 raise
+    fit = None
+    if (converged or converged_kernels) and sib is not None:
+        from .converged import BlockREML
+
+        fit = BlockREML(design.groups, x, y).fit(sib_params, ("a", "h", "e"), return_kernel=converged_kernels)
+        if converged_kernels:
+            sib = fit["kernel"]
     tt = (
         adjusted_score(trios, ids, families, len(si), comparison_only=disjoint)[0]
         if adjusted or disjoint
@@ -451,10 +459,7 @@ def score_bank(
         values = np.array([a.values(e) for a in ops]) / vp
         g = gram_terms(ops, np.unique(families, return_inverse=True)[1], x if x.shape[1] > 1 else None)
     labels = [names[i] for i in ix]
-    if converged and sib is not None:
-        from .converged import BlockREML
-
-        fit = BlockREML(design.groups, x, y).fit(sib_params, ("a", "h", "e"))
+    if fit is not None:
         values[labels.index("sibship_fisher")] = fit["coefficients"]["a"] / vp
     traces = (1 - rho) ** 2 * g[0] + 2 * rho * (1 - rho) * g[1] + rho * rho * g[2]
     return labels, values, traces, dict(people=n, sibling_pairs=len(si), rho=rho, reference_variance=vp)
@@ -473,6 +478,7 @@ def recover(qc, database, phenotypes, trio_grms=None, *, sibling_differences=Fal
         raise ValueError("Sibling differences currently support quantitative outcomes only")
     saved = qc["components"]
     sibling_differences = sibling_differences or MEASURED in saved
+    diagnostics = qc.get("working_component_diagnostics", {})
     labels, vals, traces, check = score_bank(
         database,
         data,
@@ -486,7 +492,8 @@ def recover(qc, database, phenotypes, trio_grms=None, *, sibling_differences=Fal
         adjusted=ADJUSTED_TT in saved,
         disjoint=DISJOINT in saved,
         sibling_differences=sibling_differences,
-        converged="converged_components" in qc.get("working_component_diagnostics", {}),
+        converged="converged_components" in diagnostics,
+        converged_kernels=diagnostics.get("converged_components", {}).get("converged_kernels", False),
     )
     for k, a in check.items():
         if not np.isclose(qc[k], a, rtol=2e-8, atol=2e-10):
@@ -542,7 +549,10 @@ def component_summary(labels, values, traces, fit, model):
     the derivative with respect to V_P is linear in the point estimate.
     """
     names = list(fit["weights"])
-    for item in (ADJUSTED_TT, DISJOINT, MEASURED):
+    # Keep scores for replay even when their coefficient in the primary
+    # estimate is zero. In particular, the within test still uses the
+    # sibling difference and the original pilot depends on it.
+    for item in ("within", "trio_rdr", ADJUSTED_TT, DISJOINT, MEASURED):
         if item in labels and item not in names:
             names.append(item)
     labels = list(labels)

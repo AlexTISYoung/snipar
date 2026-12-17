@@ -42,6 +42,13 @@ For at most 384 participants the program computes the trace exactly. Larger samp
 Using the fitted covariance to select the weights
 -------------------------------------------------
 
+The :ref:`mixed-family default <rdr_converged_nine>` already updates
+the three likelihoods and calculates their joint weights under a
+sibship working covariance. With ``--ibd-working-weights``, both the
+covariance model and the eligible scores can change. To compare
+covariance models at the same set of up to eleven scores, use
+``--converged-kernels`` for the sibship-weighted comparison.
+
 Pass ``--ibd-working-weights`` to fit three likelihood components to convergence
 where available (whole sibships, complete trios and sibling contrasts), obtain
 their expected-Fisher score operators at the fitted coefficients, and weight
@@ -193,13 +200,17 @@ joint fit retains its own coverage checks.
 Matched gene drops on 9,518 offspring
 -------------------------------------
 
+This earlier comparison used the historical 12-component estimator.
+For the current comparison of nine and eleven components, see
+:ref:`convergence and choice of components <rdr_component_options>`.
+
 We retained the same pedigree, districts, phenotype and genotype mask in 32 sex-specific gene drops. Each genome was paired with the same 32 trait panels. For each scenario the two estimators use 1,024 matched outcomes, pooled parental origins and the observed duo–trio first stage. The empirical comparison includes estimation of the working weights from each phenotype. Intervals account for the reuse of genomes and trait panels.
 
-.. list-table:: Sampling precision relative to the default pooled estimator
+.. list-table:: Sampling precision relative to the earlier pooled estimator
    :header-rows: 1
 
    * - Trait
-     - SD, default
+     - SD, earlier pooled fit
      - SD, fitted weights
      - Information gain (95% Monte Carlo interval)
    * - Additive
@@ -219,7 +230,7 @@ We retained the same pedigree, districts, phenotype and genotype mask in 32 sex-
      - 0.1785
      - +1.52% (-0.05%, +3.12%)
 
-Information gain is the variance of the default estimate divided by the variance of the fitted-weight estimate, expressed as a percentage change. In the regional scenario the fitted working 95% interval covered the nominal target on 91.9% of outcomes. The corresponding default coverage was 95.4%. The regional data-generating model includes district covariance beyond the fitted three terms.
+Information gain is the variance of the earlier pooled estimate divided by the variance of the fitted-weight estimate, expressed as a percentage change. In the regional scenario the fitted working 95% interval covered the nominal target on 91.9% of outcomes. The corresponding coverage for the earlier pooled fit was 95.4%. The regional data-generating model includes district covariance beyond the fitted three terms.
 
 Holding the converged score kernels fixed, switching from sibship weights to fitted IBD weights gained 0.39% information for the additive trait (95% Monte Carlo interval -0.06% to +0.85%). The gain from both changes was equivalent to about 130 additional offspring (40 to 220) under the locally estimated information growth for this family mix. We use the default pooled fit as the primary analysis for traits of unknown architecture and the fitted-weight option for a matched sensitivity analysis.
 

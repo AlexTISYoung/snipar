@@ -62,8 +62,10 @@ Earlier analyses
 Try ``sharing-test`` with the saved prefix first. A current QC file or an
 older fit that saved the complete ``--ibd-working-weights`` traces suffices.
 Replaying a test preserves the original pooled estimate. To obtain the
-current pooled estimate from a run that gave ``trio_trio_adjusted`` a
-nonzero weight, rerun ``joint12`` with the saved design and phenotypes.
+current :ref:`mixed-family estimate <rdr_converged_nine>` from an earlier
+one-step run, rerun ``joint12`` with the saved design and phenotypes.
+The same applies to older runs that gave ``trio_trio_adjusted`` a nonzero
+weight.
 You can reuse the original segment calls.
 A table of point estimates and marginal SEs alone does not determine the SE
 of the difference. For an older standard fit, use the original design and
@@ -100,9 +102,12 @@ to retain this comparison when there is information to estimate it.
 The :ref:`comparison of sibling differences <rdr_sibling_differences>`
 can add a seventh equation.
 
-Whole-genome contrast REML can use sharing both within and across sibships.
-Ordinary trio RDR can include siblings from complete families. Both stay
-in the common fit when applicable. Only the pure scores enter this test.
+In the converged nine, ``within`` can have a nonzero ``within_weight``
+even though its ``joint12_weight`` is zero. The squared sibling sum remains
+in both pools. The partial trio regression (``trio_rdr``) is available for
+comparison but is outside the nine. The trio covariance model and genomic
+sibling-contrast REML both enter the nine and can use sharing within and
+between families. Only the pure scores enter the equality test.
 Subtracting a sibling estimate from ``joint12`` would compare a part with
 an overlapping whole.
 
