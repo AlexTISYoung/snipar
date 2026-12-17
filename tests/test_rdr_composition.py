@@ -61,7 +61,7 @@ def run(root, tmp, name, mode, extra_count, *options, cache="origins.db", extern
     first = [x for x in rows[1:] if roles[x.split()[0]] == mode]
     other = "trio" if mode == "duo" else "duo"
     rest = [x for x in rows[1:] if roles[x.split()[0]] == other]
-    assert len(first) == 144
+    assert len(first) == (192 if mode == "sib" else 144)
     # Include the same people in the genotype design for all fits.
     ph = tmp / (name + ".ph")
     ph.write_text("\n".join([rows[0], *first, *rest[:extra_count]]) + "\n")
@@ -212,3 +212,107 @@ def test_singleton_trios_keep_the_reduced_combination(roster, tmp_path):
     assert qc["joint12_estimator"] == "trio_converged"
     assert qc["weights"]["joint12"] == pytest.approx({"rdr_fisher": 1})
     assert set(qc["weights"]["joint12_four"]) == {"trio_rdr", "rdr_fisher"}
+
+
+@pytest.mark.parametrize(
+    "external,options",
+    [
+        (False, ()),
+        (True, ("--contrast-solver", "exact")),
+        (True, ("--materialize-scores",)),
+    ],
+)
+def test_sibling_only_primary_and_sharing(roster, tmp_path, external, options):
+    # The cache includes trios and duos. Only sibling families are measured.
+    fit, qc = run(roster, tmp_path, "auto", "sib", 0, *options, external=external)
+    previous, old = run(roster, tmp_path, "old", "sib", 0, "--one-step", *options, external=external)
+    primary = {"within_sum", "contrast_reml"}
+    within = {"within", "within_sum", "sibship_fisher"}
+    bank = within | {"contrast_reml", "sib_sib"}
+    assert qc["composition_policy"]["selected"] == qc["joint12_estimator"] == "sibling_only"
+    assert qc["joint12_component_count"] == 2
+    assert set(qc["weights"]["joint12"]) == primary
+    assert set(old["weights"]["joint12"]) == bank
+    assert qc["h_pilot"] == old["h_pilot"]
+    assert qc["sharing_test"] == old["sharing_test"]
+    assert qc["sharing_test"]["available"]
+    assert set(qc["sharing_test"]["weights"]["within"]) == within
+    assert set(qc["sharing_test"]["weights"]["between"]) == {"sib_sib"}
+    assert not qc["working_information"]["available"]
+    assert fit["sibling"] == previous["sibling"]
+
+    # Recalculate both the primary estimate and the diagnostic from the
+    # exported scores, including uncertainty in the phenotype denominator.
+    with (tmp_path / "auto.components.tsv").open() as f:
+        rows = list(csv.DictReader(f, delimiter="\t"))
+    with (tmp_path / "auto.component_covariance.tsv").open() as f:
+        cov = list(csv.DictReader(f, delimiter="\t"))
+    names = [row["component"] for row in rows]
+    assert set(names) == bank
+    assert [row["component"] for row in cov] == names
+    V = np.array([[float(row[k]) for k in names] for row in cov])
+    h = np.array([float(row["h2"]) for row in rows])
+    weights = np.array([float(row["joint12_weight"]) for row in rows])
+    diff = np.array([float(row["within_weight"]) - float(row["between_weight"]) for row in rows])
+    assert all(weights[j] == 0 for j, k in enumerate(names) if k not in primary)
+    assert diff[names.index("contrast_reml")] == 0
+    np.testing.assert_allclose(
+        [weights @ h, weights @ V @ weights],
+        [float(fit["joint12"]["h2"]), float(fit["joint12"]["working_se"]) ** 2],
+    )
+    np.testing.assert_allclose(
+        [diff @ h, diff @ V @ diff], [qc["sharing_test"]["difference"], qc["sharing_test"]["working_se"] ** 2]
+    )
+
+    # Solve independently for the two weights using the previous full-bank Gram.
+    summary = old["component_summary"]
+    g = np.asarray(summary["standardized_trace_gram"])
+    ix = [summary["labels"].index(k) for k in ("within_sum", "contrast_reml")]
+    A = np.eye(len(g))[ix]
+    A[:, -1] = -old["h_pilot"]
+    W = A @ g @ A.T
+    expected = np.linalg.solve(W, np.ones(2))
+    np.testing.assert_allclose(
+        weights[[names.index(k) for k in ("within_sum", "contrast_reml")]], expected / expected.sum()
+    )
+
+
+def test_sibling_selection_and_deletions(roster, tmp_path):
+    active, full = run(
+        roster,
+        tmp_path,
+        "active",
+        "sib",
+        0,
+        "--jackknife-groups",
+        "3",
+        "--jackknife-workers",
+        "1",
+        "--save-jackknife-components",
+        external=False,
+    )
+    assert len(full["jackknife_component_fits"]) == 3
+    for deletion in full["jackknife_component_fits"]:
+        assert set(deletion["weights"]["joint12"]) == {"within_sum", "contrast_reml"}
+    off, qc = run(roster, tmp_path, "off", "sib", 0, "--no-sibling-differences", external=False)
+    for field in ("h2", "working_se"):
+        assert active["joint12"][field] == off["joint12"][field]
+    assert qc["sharing_test"]["available"]
+    assert full["weights"]["joint12"] == qc["weights"]["joint12"]
+    _, mixed = run(roster, tmp_path, "mixed", "sib", 1, external=False)
+    assert mixed["joint12_estimator"] == "one_step"
+    assert "within" in mixed["weights"]["joint12"]
+
+
+def test_sibling_only_fallback_preserves_pool(roster, tmp_path, monkeypatch, capsys):
+    from snipar.rdr_power import contrast
+
+    monkeypatch.setattr(contrast, "fit_contrast", lambda *a, **kw: None)
+    result, qc = run(roster, tmp_path, "fallback", "sib", 0, "--materialize-scores")
+    assert qc["composition_policy"]["selected"] == "standard"
+    assert qc["joint12_estimator"] == "one_step"
+    assert "contrast_reml" in qc["composition_policy"]["reason"]
+    assert "Sibling-only fit unavailable" in capsys.readouterr().err
+    base, old = run(roster, tmp_path, "ref", "sib", 0, "--one-step", "--materialize-scores")
+    assert result["joint12"] == base["joint12"]
+    assert qc["sharing_test"] == old["sharing_test"]

@@ -102,7 +102,11 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
              native_anchor=False, matrix_free_anchor=False, lanczos="auto", converged_kernels=False, one_step=False, converged_nine=False,
              he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
              trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False,
-             converge_trio=False, primary_origin=False):
+             converge_trio=False, primary_origin=False, sibling_only=False):
+    if sibling_only and (not joint12 or one_step or converged_nine or converged_components
+                         or converged_kernels or converge_trio or origin_resolved or ibd_working_weights
+                         or ibd_working_se or binary_outcome is not None or return_fixed_anchor):
+        raise ValueError("The sibling-only pool requires a standard quantitative joint12 fit")
     if converge_trio and (one_step or converged_nine or converged_components or converged_kernels
                            or ibd_working_weights or return_fixed_anchor):
         raise ValueError("Automatic trio convergence cannot override an explicit estimator")
@@ -499,10 +503,20 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         group["joint12_origin"] = keep_primary + origin_subset
         if not group["joint12_origin"] or not np.any(response[group["joint12_origin"]]):
             raise ValueError("No informative response in the origin-resolved joint estimator")
+    if sibling_only:
+        # Select only after forming the complete score bank and the ordinary
+        # squared-difference pilot. The sharing test still needs the bank.
+        selected = ("within_sum", "contrast_reml")
+        missing = [k for k in selected if k not in labels]
+        if missing:
+            notes["sibling_fallback"] = "unavailable " + ", ".join(missing)
+            sibling_only = False
+        else:
+            group["joint12"] = [labels.index(k) for k in selected]
+            strategy = "sibling_sum_and_contrast"
     if use_nine:
-        # Selection is deliberately late. Keep regression 5 for h0 and the
-        # within-vs-between test, and 1 for the complete-trio comparator.
-        # Regression 6 is the squared sum and stays in the final estimator.
+        # Keep the difference for the pilot and the sharing test, and the
+        # partial regression for the trio comparator. Retain the sum in the pool.
         for key in ("joint12", "joint12_no_raw_tt"):
             if key in group:
                 group[key] = [j for j in group[key] if labels[j] not in {"trio_rdr", "within"}]
@@ -637,7 +651,9 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
                           working_component_diagnostics=notes,working_pilots=pilots,
                           joint12_strategy=strategy if joint12 else None)
     if joint12 and "joint12" in estimates:
-        if primary_origin:
+        if sibling_only:
+            estimator = "sibling_only"
+        elif primary_origin:
             estimator = "origin_resolved"
         elif converge_trio:
             estimator = "trio_converged"
@@ -671,7 +687,12 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if ADJUSTED_TT in labels:
         diagnostics["pair_counts"][ADJUSTED_TT] = notes["between_trios"]["pairs"]
         diagnostics["derivatives"][ADJUSTED_TT] = notes["between_trios"]["sum_squares"]
-    if (joint12 and not singleton and not primary_origin and not ibd_working_weights and (use_nine or not converged_components)
+    if sibling_only:
+        # The comparator includes the difference regression and whole-sibship
+        # step. Comparing only the intersection would silently change it to 7.
+        diagnostics["working_information"] = dict(
+            available=False, reason="The sibling comparator is not nested in the sum and contrast fit")
+    elif (joint12 and not singleton and not primary_origin and not ibd_working_weights and (use_nine or not converged_components)
             and group.get("existing") and group.get("joint12")):
         from .information import describe
         nested = [j for j in group["existing"] if j in group["joint12"]]
@@ -758,7 +779,8 @@ def main(argv=None, joint12=False):
                             'Working weights and working SEs still use their pilot Fisher kernels.')
         kernel_method = p.add_mutually_exclusive_group()
         kernel_method.add_argument('--one-step', action='store_true',
-                       help='Disable automatic family-composition selection. Take one '
+                       help='Disable automatic family-composition selection. Keep all five eligible '
+                            'scores in sibling-only samples. Take one '
                             'whole-sibship and one trio Fisher step and converge sibling-contrast REML.')
         kernel_method.add_argument('--converged-nine', action='store_true',
                        help='Mixed-family sensitivity analysis. Fit all three likelihoods to convergence, '
@@ -960,6 +982,8 @@ def main(argv=None, joint12=False):
         route = policy.choose(args, des, valid, trio, binary=bool(binary_counts) or binary is not None)
         if route["selected"] == "trio_rich":
             optional_fit["converge_trio"] = True
+        elif route["selected"] == "sibling_only":
+            optional_fit["sibling_only"] = True
         auto_origin = route["selected"] == "origin"
     stream = joint12 and not (args.materialize_scores or args.origin_resolved or
                               args.ibd_working_se or args.ibd_working_weights)
@@ -1050,8 +1074,12 @@ def main(argv=None, joint12=False):
         if failure:
             optional_fit.pop("converge_trio", None)
             route.update(selected="standard", reason=f"trio REML unavailable ({failure})")
+        sibling_failure = qc["working_component_diagnostics"].get("sibling_fallback")
+        if sibling_failure:
+            optional_fit.pop("sibling_only", None)
+            route.update(selected="standard", reason=f"Sibling-only fit unavailable ({sibling_failure})")
         if route["selected"] == "standard" and (
-            failure or route.get("duo_fraction", 0) >= policy.DUO_THRESHOLD
+            failure or sibling_failure or route.get("duo_fraction", 0) >= policy.DUO_THRESHOLD
             or route.get("trio_fraction", 0) >= policy.TRIO_THRESHOLD
         ):
             print(f"Warning: {route['reason']}. Using the pooled one-step estimator.", file=sys.stderr)
@@ -1093,6 +1121,9 @@ def main(argv=None, joint12=False):
         def refit(group):
             try:
                 reduced,reduced_qc=roster_fit(f"delete-{int(group)}", jk!=group)
+                if (qc.get("joint12_estimator") == "sibling_only"
+                        and reduced_qc.get("joint12_estimator") != "sibling_only"):
+                    raise ValueError("Deleting the group removed a required sibling-only component")
                 if full_components:
                     retained = reduced_qc["working_component_diagnostics"].get("converged_components", {}).get("fits", {})
                     if retained.keys() != full_components.keys():

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="940" height="470" viewBox="0 0 940 470" role="img" aria-labelledby="t4 d4">
   <title id="t4">Practitioner decision guide for choosing a GRDR estimator and solver</title>
-  <desc id="d4">Decision guide mapping cohort family composition (mixed 0/1/2-parent families, pure full-sibships, singleton duos and trios, complete trios only) and scientific target (total IBD heritability, typed array or WGS variance partitioning, bivariate direct genetic correlation and multi-cohort meta-analysis) to recommended snipar-rdr commands and scalability flags.</desc>
+  <desc id="d4">Decision guide mapping cohort family composition (mixed 0/1/2-parent families, pure full-sibships, samples with at least 90% effective duos or at least 90% complete trios) and scientific target (total IBD heritability, typed array or WGS variance partitioning, bivariate direct genetic correlation and multi-cohort meta-analysis) to recommended snipar-rdr commands and scalability flags.</desc>
   <defs>
     <marker id="arr4" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <path d="M0 0 L9 5 L0 10 Z" fill="#3a5266"/>
@@ -26,7 +26,7 @@
 
   <!-- Branch 1: Total IBD h2 -->
   <rect class="card-ibd" x="16" y="92" width="292" height="362" rx="8"/>
-  <text x="30" y="118" class="ttl" style="fill:#1e446b">1. Total direct heritability (IBD tracts)</text>
+  <text x="30" y="118" class="ttl" style="fill:#1e446b">1. Quantitative traits (IBD heritability)</text>
   <line x1="30" y1="129" x2="292" y2="129" stroke="#b6cadf"/>
 
   <text x="30" y="150" class="ttl">• Mixed 0-, 1-, 2-parent cohort:</text>
@@ -36,18 +36,18 @@
 
   <text x="30" y="229" class="ttl">• Siblings without typed parents</text>
   <text x="30" y="248" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="265" class="txt">  Start with the sibling mean reference.</text>
-  <text x="30" y="281" class="txt">  Check copy recovery separately.</text>
+  <text x="30" y="265" class="txt">  Combine the squared sibling sum</text>
+  <text x="30" y="281" class="txt">  and sibling-contrast REML.</text>
 
-  <text x="30" y="308" class="ttl">• Singleton duos + trios (no sibs):</text>
+  <text x="30" y="308" class="ttl">• At least 90% effective duos</text>
   <text x="30" y="327" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="344" class="txt">  Use --converged-components</text>
-  <text x="30" y="360" class="txt">  if nearly all have both parents.</text>
+  <text x="30" y="344" class="txt">  Use separate parental-origin weights</text>
+  <text x="30" y="360" class="txt">  when the data support them.</text>
 
-  <text x="30" y="387" class="ttl">• Only single-child trios</text>
-  <text x="30" y="406" class="cmd" style="fill:#1e446b">snipar-rdr reml --no-household</text>
-  <text x="30" y="423" class="txt">  Four RDR variance components.</text>
-  <text x="30" y="439" class="txt">  Supply pedigree and diploid GRM.</text>
+  <text x="30" y="387" class="ttl">• At least 90% complete trios</text>
+  <text x="30" y="406" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
+  <text x="30" y="423" class="txt">  Fit trio REML to convergence.</text>
+  <text x="30" y="439" class="txt">  Keep other eligible components.</text>
 
   <!-- Branch 2: Array / WGS + IBD -->
   <rect class="card-snp" x="324" y="92" width="292" height="362" rx="8"/>

@@ -50,7 +50,7 @@ Analysis workflow and choosing an estimator
      - Uses the measured family composition to select trio convergence or separate parental-origin weights. Other mixtures use the one-step pool with iterated sibling-contrast REML. The software selects the solvers automatically. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
      - ``snipar-rdr joint12`` with sibling means
-     - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
+     - For quantitative traits, combine the squared-sum regression and sibling-contrast REML. Keep the separate within- and between-family estimates for the test. See :ref:`sibling-only samples <rdr_sibling_only>`.
    * - Singleton parent–offspring duos + complete trios (one child per family)
      - ``snipar-rdr joint12`` (automatic selection)
      - Uses the reduced design (``duo_duo``, ``duo_trio``, ``rdr_fisher``/``trio_rdr``) to avoid near cancellation of correlated estimates.
@@ -68,10 +68,10 @@ For the full set of commands and output checks, see the
 :doc:`simulated IBD tutorial <rdr_ibd_tutorial>`.
 
 .. figure:: figures/grdr_segregation_and_joint12.svg
-   :alt: The mixed-family fit combines the squared sibling sum, three REML estimates and five between-family transmission slopes.
+   :alt: The mixed-family fit combines three within-sibship estimates, two complete-trio estimates, five between-family transmission regressions and sibling-contrast REML.
    :width: 100%
 
-   **How GRDR combines information from relatives.** We divide the available estimates of direct additive variance by the same phenotype variance :math:`\widehat{V}_P` and combine them by generalized least squares.
+   **How GRDR combines information in a mixed sample.** We divide the available estimates of direct additive variance by the same phenotype variance :math:`\widehat{V}_P` and combine them by generalized least squares.
 
 Summary of ``snipar-rdr`` subcommands
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -226,7 +226,7 @@ the child-weighted fraction of the callable map using the split under
 
 .. _rdr_converged_nine:
 
-What goes into the mixed-family estimate?
+Which estimates does joint12 combine?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 **Read the joint12 row.** For an ordinary quantitative IBD analysis the
@@ -236,6 +236,11 @@ The denominator is all such offspring in the design, including those
 without a usable parental phase call. The same estimator is used for
 any requested deletion fits.
 
+* **Siblings with no genotyped parents.** If every measured offspring
+  belongs to a sibship with neither parent genotyped, combine the
+  squared-sum regression and sibling-contrast REML. The QC label is
+  ``sibling_only``. See :ref:`how the two estimates work together <rdr_sibling_only>`.
+  A family with a genotyped parent still counts as such if phase is missing.
 * **At least 90% with both parents genotyped.** Fit the complete-trio
   RDR likelihood to convergence. Use its fitted score kernel in the joint
   covariance, refit the numerical weights and retain the other applicable
@@ -252,8 +257,8 @@ any requested deletion fits.
   contrasts because parental origin was unavailable does not count as
   an effective duo.
 * **Other mixtures.** Use the one-step pool below, labelled ``one_step``.
-  Sibling-contrast REML runs to convergence whenever estimable in all
-  three cases.
+
+Sibling-contrast REML runs to convergence whenever estimable in all four cases.
 
 The thresholds are practical choices. In a 90% singleton-trio simulation
 with direct heritability 0.40, retaining duos with the converged trio
@@ -297,10 +302,10 @@ The ordinary mixed-family pool has up to eleven estimates.
   sibling differences within and across families.
 
 **Check the fit for each phenotype.** In the QC JSON, ``joint12_estimator``
-is ``one_step`` for this fit. ``joint12_component_count`` gives the number
-in the pool and ``weights.joint12`` lists the weights. A sample of sibling
-pairs without parents can supply up to five components. Samples of
-single-child duos and trios have a separate reduced combination.
+identifies the fit, ``joint12_component_count`` gives the number in the pool
+and ``weights.joint12`` lists their weights. The same design can give
+different choices across traits if different people have phenotypes.
+Samples of single-child duos and trios have a separate reduced combination.
 
 For comparison, ``--converged-nine`` iterates both covariance fits,
 updates their score kernels and weights, and drops the partial trio
@@ -321,6 +326,57 @@ This extra slope can appear in ``*.components.tsv`` with a zero
 ``joint12_weight``. The sibling-contrast likelihood already uses
 between-family information from these differences. Use
 ``--no-sibling-differences`` to reproduce the earlier test.
+
+.. _rdr_sibling_only:
+
+Sibling-only samples
+~~~~~~~~~~~~~~~~~~~~
+
+Suppose two siblings have both been measured for height. The squared
+sum of their adjusted heights tells us how the variance of the family
+mean depends on their IBD sharing. Their height difference removes
+effects common to the family. Sibling-contrast REML uses variation
+in these differences and their covariance across related families.
+For larger sibships it uses all independent contrasts.
+
+Run ``snipar-rdr joint12`` as usual. For a quantitative trait with only
+sibling families, look for these entries in the fit QC.
+
+* ``joint12_estimator`` is ``sibling_only`` and ``joint12_component_count`` is 2.
+* ``weights.joint12`` contains ``within_sum`` (component 7) and
+  ``contrast_reml`` (9). The software estimates their weights jointly.
+  The SE includes their sampling covariance and the uncertainty in
+  their common phenotype variance.
+
+The squared-difference regression (``within``, 6) still supplies the
+pilot for weighting. The :ref:`within-versus-between test <rdr_sibling_test>`
+uses additional scores. A zero ``joint12_weight`` in
+``*.components.tsv`` can therefore be expected. See the
+:ref:`worked example <rdr_sibling_example>` for all three sets of weights.
+
+**Check how many siblings have phenotypes.** A measured child whose
+siblings are all missing the trait can contribute to the adjustment for
+covariates, the phenotype variance and the between-family regression
+(``sib_sib``, 5). The family supplies neither a measured sibling sum
+nor a phenotype contrast. If many families have just one measured
+child, also run ``joint12 --one-step`` with a different output prefix.
+This reproduces the earlier combination of up to five sibling estimates.
+If either 7 or 9 is unavailable, automatic selection falls back to the
+estimable one-step pool. Check ``composition_policy.reason`` and
+``working_component_diagnostics.sibling_fallback`` in QC.
+
+**Evidence for the choice.** We compared the two combinations on the
+same simulated phenotypes. All genotyped siblings were measured and
+94% of sibships contained two children. Across seven models, the
+change in information using 7 and 9 in place of all five was −0.40%
+(95% Monte Carlo interval −2.22% to +1.45%) in 8,545 siblings and
++1.70% (−0.51% to +3.96%) in an independent sample of 10,000.
+Information here is the inverse sampling variance of heritability.
+The estimates had similar precision in these designs. A sample with
+many large sibships may behave differently.
+
+Single-child duos and trios
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 A cohort of parent–child duos and complete trios with exactly one genotyped
 offspring per home requires a different choice of scores. In two complete
@@ -916,8 +972,11 @@ sharing **between families**. The standard fit writes ``*.sharing.tsv``,
 independent cohorts. For a direct test with a family exposure or parental
 score see :doc:`rdr_axc`.
 
-The QC JSON includes ``working_information`` when the comparison is
-identified. Its three groups are the between-family equations involving
+The QC JSON reports ``working_information.available = false`` for
+``sibling_only``. Its two-component pool omits some of the estimates in
+the reference fit, so the usual breakdown of added information does
+not apply. In a mixed sample, when the comparison is identified,
+see ``working_information``. Its three groups are the between-family equations involving
 one-parent families, the remaining between-family equations and the
 sibling-contrast likelihood. Each increment averages its additional
 precision across the possible orders. The denominator is the precision
@@ -1283,7 +1342,7 @@ adjusted phenotype variance from the full eligible roster.
      - Converged points with pilot Fisher kernels
      - Up to eleven with the earlier pilot weights and SE calculation
 
-All four fits use converged sibling-contrast REML where available.
+All these fits use converged sibling-contrast REML where available.
 Use the same eligible offspring and separate output prefixes. Specifying
 ``--origin-resolved``, ``--ibd-working-weights`` or the legacy
 ``--trio-score raw`` requests a separate analysis with its own pooling rule.
@@ -1305,7 +1364,7 @@ and is on the direct variance scale. Old component keys
 ``sibship_fisher`` and ``rdr_fisher`` identify the two replacements throughout
 the output. ``one_step_h2_at_same_weights`` substitutes the one-step
 coefficients at the weights of the indicated row. Use ``--one-step``
-to recompute the default weights as well.
+to recompute the pooled one-step weights as well.
 
 The default solver can split disconnected complete-trio families into
 blocks. To request a dense solver for a converged trio likelihood, use

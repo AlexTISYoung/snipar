@@ -549,13 +549,9 @@ def component_summary(labels, values, traces, fit, model):
     the derivative with respect to V_P is linear in the point estimate.
     """
     names = list(fit["weights"])
-    # Keep scores for replay even when their coefficient in the primary
-    # estimate is zero. In particular, the within test still uses the
-    # sibling difference and the original pilot depends on it.
-    # The origin fit uses raw moments with signed derivatives. Retain
-    # the pooled terms as well for the separate within/between test.
-    between = BETWEEN if "response_weights" in fit else (ADJUSTED_TT,)
-    for item in ("within", "trio_rdr", *between, DISJOINT, MEASURED):
+    # Export the complete comparison, even when the common estimate uses
+    # just the sum and contrast or splits the between-family origin scores.
+    for item in (*WITHIN, "trio_rdr", *BETWEEN, DISJOINT, MEASURED):
         if item in labels and item not in names:
             names.append(item)
     labels = list(labels)

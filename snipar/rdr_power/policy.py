@@ -33,7 +33,6 @@ def choose(args, design, valid, trios, *, binary=False):
             args.converged_kernels,
             args.ibd_working_weights,
             args.ibd_working_se,
-            args.materialize_scores,
             args.trio_score != "adjusted",
             args.dense_trio_reml,
             args.duo_trio_denominator != "qr",
@@ -62,6 +61,13 @@ def choose(args, design, valid, trios, *, binary=False):
         ntrio = int(expected.sum())
         nduo = int((modes[valid] == "duo").sum())
         record.update(trios=ntrio, effective_duos=nduo, trio_fraction=ntrio / n, duo_fraction=nduo / n)
+        # A duo with missing phase can have effective_mode="sib". It still
+        # has a typed parent. Use the structural design of this trait's
+        # complete cases, independent of how the score matrices are stored.
+        if np.all(structural[valid] == "sib"):
+            return decision("sibling_only", "no genotyped parents among measured offspring")
+        if args.materialize_scores:
+            return decision("standard", "explicit score matrices for a parental design")
         if ntrio / n >= TRIO_THRESHOLD:
             if trios is None or ntrio < 4 or not np.array_equal(expected, np.isin(ids, trios["ids"])):
                 return decision("standard", "complete-trio matrices unavailable or incomplete")

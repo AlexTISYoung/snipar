@@ -46,7 +46,7 @@ A cohort with only one source keeps the corresponding estimate and SE.
      - Within and between estimates, their SEs and sampling covariance, the
        signed difference, interval, null SE, Z statistic and two-sided P value.
    * - ``*.components.tsv``
-     - Per-score estimates and working SEs, the original pooled weights and
+     - Per-score estimates and working SEs, the common estimate's weights and
        both sets of weights for the comparison. A score used only here has
        zero weight in the original pooled fit.
    * - ``*.component_covariance.tsv``
@@ -62,9 +62,10 @@ Earlier analyses
 Try ``sharing-test`` with the saved prefix first. A current QC file or an
 older fit that saved the complete ``--ibd-working-weights`` traces suffices.
 Replaying a test preserves the original pooled estimate. To obtain the
-current :ref:`mixed-family estimate <rdr_converged_nine>` from a converged
-nine run or from an older fit that gave ``trio_trio_adjusted`` a nonzero
-weight, repeat ``joint12`` with the saved design and phenotypes.
+current :ref:`combined estimate <rdr_converged_nine>` from a previous
+five-component sibling fit, a converged nine run or an older fit that
+gave ``trio_trio_adjusted`` a nonzero weight, repeat ``joint12`` with
+the saved design and phenotypes.
 You can reuse the original segment calls.
 A table of point estimates and marginal SEs alone does not determine the SE
 of the difference. For an older standard fit, use the original design and
@@ -86,6 +87,46 @@ in :doc:`rdr_axc`.
 
 Which scores enter?
 -------------------
+
+.. _rdr_sibling_test:
+
+Siblings with neither parent genotyped
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+For an ordinary :ref:`quantitative sibling-only analysis <rdr_sibling_only>`,
+open ``*.components.tsv``. Each weight column answers a different question.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 36 36
+
+   * - Weight column
+     - Scores
+     - What they estimate
+   * - ``joint12_weight``
+     - ``within_sum`` (7) and ``contrast_reml`` (9)
+     - Heritability under a common parameter
+   * - ``within_weight``
+     - ``within`` (6), ``within_sum`` (7) and ``sibship_fisher`` (8)
+     - Heritability from variation in sharing within sibships
+   * - ``between_weight``
+     - ``sib_sib`` (5) and, when distinct, ``measured_siblings``
+     - Heritability from transmission sharing between families
+
+The test compares the last two estimates. Sibling-contrast REML uses
+sharing both within and between families, so it enters only the common
+estimate. When all genotyped siblings have phenotypes, ``sib_sib`` already
+compares the same sibling deviations as ``measured_siblings``. The
+software counts this information once. With missing phenotypes the
+:ref:`additional comparison <rdr_sibling_differences>` can be distinct.
+
+For the same sample, ``joint12 --one-step`` changes the common estimate
+to use up to five scores. It keeps the within and between calculations
+and their covariance unchanged. See the :ref:`example with saved output
+<rdr_sibling_example>`.
+
+Mixed families
+~~~~~~~~~~~~~~
 
 The within-sibship estimate pools the squared sibling difference, the
 squared sum and the whole-sibship covariance score. The second estimate pools
@@ -109,6 +150,9 @@ sibling-contrast REML both enter the nine and can use sharing within and
 between families. Only the pure scores enter the equality test.
 Subtracting a sibling estimate from ``joint12`` would compare a part with
 an overlapping whole.
+
+Calculating the difference
+~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Weights are estimated separately in the two groups under the same working
 covariance. Each set sums to one. Write :math:`h_W^2` and :math:`h_B^2` for

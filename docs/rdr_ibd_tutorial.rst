@@ -130,6 +130,41 @@ effects vary with that particular exposure. The paired test above asks the
 broader question of whether the two estimates differ. See
 :doc:`rdr_axc` for the assumptions for imputed parental scores.
 
+.. _rdr_sibling_example:
+
+Optional check with siblings alone
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+In this simulation, the children in families ``f0`` and ``f5`` have
+neither parent genotyped. To see how the choice of estimate depends on
+the measured sample, run these commands from ``grdr_ibd_demo``. The
+filter uses the ID convention in this example only.
+
+.. code-block:: bash
+
+   awk 'NR == 1 || $1 ~ /f[05]k/' phenotypes.tsv > siblings.tsv
+   snipar-rdr joint12 --design design.sqlite --phenotypes siblings.tsv \
+       --pheno trait_y --covariates age --out siblings_auto
+   snipar-rdr joint12 --design design.sqlite --phenotypes siblings.tsv \
+       --pheno trait_y --covariates age --one-step --out siblings_one
+
+Both runs use 144 measured offspring in 72 sibships. In
+``siblings_auto.qc.json``, ``joint12_estimator`` is ``sibling_only``.
+Read ``siblings_auto.components.tsv`` across each row.
+
+* ``joint12_weight`` gives about 0.057 to the squared sum and 0.943 to
+  sibling-contrast REML. Their combined estimate is −0.031 (SE 0.649).
+* ``within_weight`` combines the squared difference, the squared sum and
+  the whole-sibship covariance score. ``between_weight`` combines
+  ``sib_sib`` and ``measured_siblings``. These two scores differ because
+  the third child in each ``f5`` family has a genotype but no phenotype.
+
+The explicit ``--one-step`` fit combines five scores and gives −0.004
+(SE 0.638). The two ``*.sharing.tsv`` files give the same within-minus-
+between difference of 0.700 (SE 1.624). This small example illustrates
+which scores enter each estimate. See :ref:`the larger simulations
+<rdr_sibling_only>` for the precision comparison.
+
 6. Combine results across studies
 ----------------------------------
 
