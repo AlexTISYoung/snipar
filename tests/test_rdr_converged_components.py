@@ -234,7 +234,7 @@ def test_converged_kernels_cross_covariance(tmp_path):
         return json.loads((tmp_path/(name+".qc.json")).read_text())
 
     qc = run("stream", "--converged-kernels")
-    auto = run("nine")
+    auto = run("nine", "--converged-nine")
     assert auto["joint12_estimator"] == "converged9"
     assert auto["joint12_component_count"] == 9
     labels = list(qc["weights"]["joint12"])
@@ -255,9 +255,17 @@ def test_converged_kernels_cross_covariance(tmp_path):
     w /= w.sum()
     assert auto["weights"]["joint12"] == pytest.approx(
         dict(zip([labels[i] for i in keep], w)), abs=1e-8)
-    explicit = run("nine-explicit", "--materialize-scores", "--grm", str(tmp_path/"king.npz"))
+    explicit = run("nine-explicit", "--converged-nine", "--materialize-scores", "--grm", str(tmp_path/"king.npz"))
     assert auto["weights"]["joint12"] == pytest.approx(explicit["weights"]["joint12"], abs=1e-9)
-    old = run("previous", "--one-step")
+    old = run("default")
+    forced = run("one", "--one-step")
+    for key in ("components", "weights", "sharing_test", "component_summary"):
+        assert old[key] == forced[key]
+    assert old["joint12_component_count"] == 11
+    assert "converged_components" not in old["working_component_diagnostics"]
+    for incompatible in ("--one-step", "--converged-kernels", "--converged-components", "--origin-resolved"):
+        with pytest.raises(SystemExit):
+            run("invalid", "--converged-nine", incompatible)
     assert old["joint12_estimator"] == "one_step"
     assert len(old["weights"]["joint12"]) == len(labels) == 11
     with pytest.raises(SystemExit):
@@ -328,7 +336,7 @@ def test_converged_kernels_cross_covariance(tmp_path):
     ix = [bank["labels"].index(k) for k in ("rdr_fisher", "sibship_fisher", "contrast_reml")]+[-1]
     np.testing.assert_allclose(np.asarray(bank["standardized_trace_gram"])[np.ix_(ix,ix)], expected, atol=2e-9)
 
-def test_automatic_fit_is_atomic_when_trio_reml_fails(tmp_path, monkeypatch):
+def test_converged_nine_fit_is_atomic_when_trio_reml_fails(tmp_path, monkeypatch):
     import json
     from snipar.rdr_power import cli
     from test_rdr_pooled_stream import design_at
@@ -342,7 +350,7 @@ def test_automatic_fit_is_atomic_when_trio_reml_fails(tmp_path, monkeypatch):
     def run(name, *extra):
         cli.main([*args, "--out", str(tmp_path/name), *extra], joint12=True)
         return json.loads((tmp_path/(name+".qc.json")).read_text())
-    qc = run("fallback")
+    qc = run("fallback", "--converged-nine")
     assert qc["joint12_estimator"] == "one_step"
     assert qc["working_component_diagnostics"]["converged9_fallback"] == "singular trio likelihood"
     prior = run("pilot", "--one-step")

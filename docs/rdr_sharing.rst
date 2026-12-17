@@ -62,10 +62,9 @@ Earlier analyses
 Try ``sharing-test`` with the saved prefix first. A current QC file or an
 older fit that saved the complete ``--ibd-working-weights`` traces suffices.
 Replaying a test preserves the original pooled estimate. To obtain the
-current :ref:`mixed-family estimate <rdr_converged_nine>` from an earlier
-one-step run, rerun ``joint12`` with the saved design and phenotypes.
-The same applies to older runs that gave ``trio_trio_adjusted`` a nonzero
-weight.
+current :ref:`mixed-family estimate <rdr_converged_nine>` from a converged
+nine run or from an older fit that gave ``trio_trio_adjusted`` a nonzero
+weight, repeat ``joint12`` with the saved design and phenotypes.
 You can reuse the original segment calls.
 A table of point estimates and marginal SEs alone does not determine the SE
 of the difference. For an older standard fit, use the original design and
@@ -102,7 +101,7 @@ to retain this comparison when there is information to estimate it.
 The :ref:`comparison of sibling differences <rdr_sibling_differences>`
 can add a seventh equation.
 
-In the converged nine, ``within`` can have a nonzero ``within_weight``
+With ``--converged-nine``, ``within`` can have a nonzero ``within_weight``
 even though its ``joint12_weight`` is zero. The squared sibling sum remains
 in both pools. The partial trio regression (``trio_rdr``) is available for
 comparison but is outside the nine. The trio covariance model and genomic

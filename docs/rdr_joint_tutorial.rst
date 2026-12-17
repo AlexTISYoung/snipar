@@ -45,8 +45,6 @@ VCF build. Keep the two coordinate systems distinct.
    :start-after: # 3. Build family-centered SNP matrices and fit Joint SNP + Residual IBD model
    :end-before: # 4.
 
-The native IBD equation uses the same :ref:`mixed-family pooling rule
-<rdr_converged_nine>` as ``joint12`` on these offspring.
 Read ``joint_fit.fitted_components.tsv``. With the supplied seed, the
 rounded results are
 
@@ -63,29 +61,28 @@ rounded results are
      - 0.181
      - Array fitted alone
    * - ``common_snp``
-     - 0.273
+     - 0.271
      - 0.184
      - Array conditional on IBD
    * - ``residual_ibd``
-     - 0.495
-     - 0.540
+     - 0.545
+     - 0.530
      - Remaining coefficient on IBD
    * - ``total``
-     - 0.767
-     - 0.533
+     - 0.816
+     - 0.523
      - Sum of the two joint coefficients
 
-The fitted total uses the coefficients before rounding,
-:math:`0.27294 + 0.49450 = 0.76744`. The SNP-only estimate is
+The fitted total is :math:`0.271 + 0.545`. The SNP-only estimate is
 already a separate fit. The residual IBD coefficient can include
 imperfect tagging and model error. It cannot by itself identify the
 variance of all withheld variants.
 
 Open ``joint_fit.fitted_covariance.tsv``. If the two joint estimates
 have sampling covariance :math:`c`, the standard error of the sum is
-:math:`\sqrt{0.184^2+0.540^2+2c}`. The file also accounts for the
+:math:`\sqrt{0.184^2+0.530^2+2c}`. The file also accounts for the
 overlap with the array-only estimate. The change in the array
-coefficient was approximately −0.019 (SE 0.022).
+coefficient was approximately −0.021 (SE 0.022).
 
 3. Repeat from the VCF without storing SNP matrices
 ---------------------------------------------------
@@ -107,7 +104,7 @@ VCF or the origin file. The joint fit still needs its IBD design and GRM.
 The script checks agreement between ``rhe_saved/fitted_components.tsv``
 and the streamed results, allowing for rounding in the stored matrices.
 Compare ``rhe_fit/fitted_components.tsv`` with the first fit. The
-randomized calculation gave 0.770 (SE 0.530) for the total here.
+randomized calculation gave 0.815 (SE 0.521) for the total here.
 The difference between numerical algorithms on one simulated trait
 does not measure bias or interval coverage. Use the
 :doc:`randomized method guide <rdr_randomized>` for numerical checks.

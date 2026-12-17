@@ -42,10 +42,10 @@ For at most 384 participants the program computes the trace exactly. Larger samp
 Using the fitted covariance to select the weights
 -------------------------------------------------
 
-The :ref:`mixed-family default <rdr_converged_nine>` already updates
-the three likelihoods and calculates their joint weights under a
-sibship working covariance. With ``--ibd-working-weights``, both the
-covariance model and the eligible scores can change. To compare
+The :ref:`mixed-family default <rdr_converged_nine>` updates the
+whole-sibship and complete-trio likelihoods once and calculates
+weights under a sibship working covariance. With ``--ibd-working-weights``,
+both the covariance model and the likelihood updates change. To compare
 covariance models at the same set of up to eleven scores, use
 ``--converged-kernels`` for the sibship-weighted comparison.
 

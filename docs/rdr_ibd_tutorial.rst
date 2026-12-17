@@ -70,25 +70,20 @@ estimate. A small mean imbalance alone cannot validate segment calling.
    :end-before: # 6.
 
 Read the ``joint12`` row of ``ibd_fit.estimates.tsv``. For the supplied
-seed, the estimated heritability is about 0.046 (working SE 0.395).
+seed, the estimated heritability is about 0.051 (working SE 0.393).
 A wide interval is expected here. The simulation is deliberately small.
 
-In ``ibd_fit.qc.json``, check that ``joint12_estimator`` is
-``converged9``. The nine entries in ``weights.joint12`` include
-``rdr_fisher``, ``sibship_fisher``, ``contrast_reml`` and
-``within_sum``. A sibling comparison and a between-family comparison
-can involve the same child. The weights account for that overlap.
-Inspect the solver in
+In ``ibd_fit.qc.json``, check that ``joint12_estimator`` is ``one_step``
+and ``joint12_component_count`` is 11. Then look at ``weights.joint12``. A sibling comparison
+and a between-family comparison can involve the same child. The weights
+allow for that overlap. Inspect the actual algorithm in
 ``working_component_diagnostics.pair_evaluation.contrast_solver``.
 The 144 contrasts in this example use the exact solver.
 
-Open ``ibd_fit.components.tsv``. The squared sibling difference
-(``within``) and partial trio regression (``trio_rdr``) each have
-zero weight in the combined estimate. The difference still contributes
-to the within-sibship estimate in step 5. A separate regression restricted
-to distinct complete families enters the between-family estimate there.
-See :ref:`the alternative pools <rdr_component_options>` to reproduce a
-one-step analysis or retain both regressions at convergence.
+The command name stays the same across releases. In this example,
+``weights.joint12`` has 11 entries, including ``trio_rdr`` and ``rdr_fisher``.
+The regression between distinct complete families is reserved for the
+comparison in step 5.
 
 4. Prepare a local summary
 ---------------------------
@@ -109,18 +104,18 @@ a local file. Apply your study's disclosure rules before sharing results.
    :start-after: # 7. Replay the paired comparison, then test a measured family exposure.
    :end-before: python -
 
-Open ``ibd_fit.sharing.tsv``. The sibling estimate is 0.331 (SE 0.536).
+Open ``ibd_fit.sharing.tsv``. The sibling estimate is 0.322 (SE 0.536).
 The between-family estimate is −0.151 (SE 0.563). Both use the same
 outcome and some of the same children. Subtract twice their sampling
-covariance (−0.000514) from the sum of their sampling variances.
+covariance (−0.000504) from the sum of their sampling variances.
 Taking the square root gives the SE of 0.779 for the difference of
-0.481. The test of equality gives *P* = 0.536.
+0.473. The test of equality gives *P* = 0.543.
 
 The first ``sharing-test`` command recovers this row from the saved fit.
 The second omits the comparison of :ref:`sibling differences across
 families <rdr_sibling_differences>`. In ``original.sharing.tsv`` the
-sibling estimate is still 0.331. The between-family estimate becomes
-0.436 (SE 0.638), giving a difference of −0.106 (SE 0.833).
+sibling estimate is still 0.322. The between-family estimate becomes
+0.436 (SE 0.638), giving a difference of −0.114 (SE 0.833).
 The extra equation received weight 0.380 in the default between-family
 estimate. Adding it changed the difference by 0.587 (paired SE 0.301).
 

@@ -31,7 +31,7 @@
 
   <text x="30" y="150" class="ttl">• Mixed 0-, 1-, 2-parent cohort:</text>
   <text x="30" y="169" class="cmd" style="fill:#1e446b">snipar-rdr joint12</text>
-  <text x="30" y="186" class="txt">  Pool up to 9 estimates at convergence.</text>
+  <text x="30" y="186" class="txt">  Pool up to 11 estimates.</text>
   <text x="30" y="202" class="txt">  The sibling solver is automatic.</text>
 
   <text x="30" y="229" class="ttl">• Siblings without typed parents</text>

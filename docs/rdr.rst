@@ -47,7 +47,7 @@ Analysis workflow and choosing an estimator
      - Notes & paired evidence
    * - Mixed 0-, 1-, and 2-parent nuclear families (unknown trait architecture)
      - ``snipar-rdr joint12`` (default ``--trio-score adjusted``)
-     - Combines up to nine estimates after convergence of the sibship and trio likelihoods. The software selects the solvers automatically. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
+     - Combines up to eleven estimates, including one Fisher scoring step each for sibships and complete trios and iterated sibling-contrast REML. The software selects the solvers automatically. Use ``--ibd-working-weights`` with ``--grm`` for a separate covariance analysis.
    * - Pure full-sibling pairs/sibships (neither parent genotyped)
      - ``snipar-rdr joint12`` with sibling means
      - Up to five components. With at least three siblings, compare the optional ``design --copy-reference`` with sibling means after checking the phased states and supplying ``--sibling-states`` and ``--mask``.
@@ -230,45 +230,41 @@ What goes into the mixed-family estimate?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 The command and primary output row are still called ``joint12``.
-In a mixed sample, GRDR now fits three likelihoods to convergence and
-pools **up to nine estimates**. No extra option is required. This rule
-applies when there are measured offspring outside complete trios and both
-the whole-sibship and complete-trio likelihoods are estimable.
+For mixed-family IBD analyses, use **one-step GRDR with up to eleven
+estimates**. The default and ``--one-step`` give the same fit.
+The name refers to the two covariance updates. Sibling-contrast REML
+is fitted to convergence in both cases.
 
-* **Complete-trio RDR** (``rdr_fisher``) estimates how the covariance of
-  two offspring varies with their IBD, allowing for parental and
+* **Two complete-trio estimates** use partial regression (``trio_rdr``)
+  and a covariance update (``rdr_fisher``), allowing for parental and
   child–parent sharing.
-* **Within sibships**, ``sibship_fisher`` fits the covariance of all
-  measured siblings together. The regression of the squared sibling
-  phenotype sum (``within_sum``) has its own weight.
-* **Sibling-contrast REML** (``contrast_reml``) uses the covariance of
-  sibling differences within and across families.
+* **Three within-sibship estimates** use the squared phenotype difference
+  (``within``), the squared sum (``within_sum``) and a covariance update
+  using all measured siblings together (``sibship_fisher``).
 * **Five transmission regressions** compare offspring from different
   families when at least one family lacks a parental genotype. The
   possible pairs are sib–sib, sib–duo, sib–trio, duo–duo and duo–trio.
-
-The partial trio regression (``trio_rdr``) and the squared sibling
-difference (``within``) use information also present in the fitted
-likelihoods. Both remain available for comparison. Their weights in the
-nine-component fit are zero. The squared difference still supplies the
-heritability pilot for weighting when available and contributes to the
-within-sibship estimate in the sharing test.
+* **Sibling-contrast REML** (``contrast_reml``) uses the covariance of
+  sibling differences within and across families.
 
 **Check the fit for each phenotype.** In the QC JSON, ``joint12_estimator``
-is ``converged9`` for this analysis. ``joint12_component_count`` gives
-the number of estimates in the pool and ``weights.joint12`` lists them.
-A missing family type can leave fewer than nine. A study of siblings
-without genotyped parents retains its own pool of up to five estimates.
-Designs without both likelihoods retain their design-specific combination.
-If an automatic REML fit fails, inspect
-``working_component_diagnostics.converged9_fallback`` and the component
-diagnostics. The software can use the earlier one-step pool where estimable.
+is ``one_step`` for this fit. ``joint12_component_count`` gives the number
+in the pool and ``weights.joint12`` lists the weights. A sample of sibling
+pairs without parents can supply up to five components. Samples of
+single-child duos and trios have a separate reduced combination.
 
-To update a previous analysis, rerun the phenotype fit with the same
-design, observation mask and covariates and a new output prefix. Reuse the
-same diploid matrix if you supplied one. No new phasing or IBD inference
-is needed. To reproduce the preceding mixed-family default use
-``--one-step``. See :ref:`paired comparisons and options <rdr_component_options>`.
+For comparison, ``--converged-nine`` iterates both covariance fits,
+updates their score kernels and weights, and drops the partial trio
+regression and squared sibling difference from the pool. It requires a
+mixed sample with informative sibships and complete trios. Check for
+``converged9`` in QC. If the fit falls back to one step, check the warning
+and ``working_component_diagnostics.converged9_fallback`` when present.
+``--converged-kernels`` retains both regressions at convergence.
+
+To switch between these fits, use the saved design, observation mask,
+covariates and any matched diploid matrix with a new output prefix.
+Compatible one-step eleven-component results can be reused directly.
+See :ref:`paired comparisons and options <rdr_component_options>`.
 
 For the separate :doc:`test of equality <rdr_sharing>`, the quantitative
 fit also uses measured sibling differences between eligible families.
@@ -838,8 +834,7 @@ Read the ``joint12`` row in ``height_joint12.estimates.tsv``.
 ``additive_variance`` is on the residualized trait's squared scale.
 ``h2`` divides it by the mean squared, covariate-adjusted phenotype residual
 over the eligible measured offspring. Signed estimates can lie outside [0, 1].
-The ``joint`` row omits sibling-contrast REML and can include the two
-regressions left out of the converged nine. The ``existing`` row combines
+The ``joint`` row omits sibling-contrast REML. The ``existing`` row combines
 the available sibling and complete-trio regressions and covariance scores.
 Comparing either row with ``joint12`` can change several components at once.
 
@@ -1077,8 +1072,8 @@ GRDR uses the observed family deviations as instruments for the child's
 own scores. It divides by their cross-product with the child scores.
 Consequently a pooled slope involving duos can differ from a direct
 regression on the deviations. The ancestry calculation holds the GRDR weights
-and covariance kernels fixed at the primary fit. This includes the
-:ref:`converged nine <rdr_converged_nine>` when the design supports it. A trace correction accounts for estimation
+and covariance kernels fixed at the primary fit. It follows the
+:ref:`chosen IBD fit <rdr_converged_nine>`. A trace correction accounts for estimation
 of the predictor and its overlap with the residual fit. The SE conditions
 on the supplied axes and working covariance. Pedigree deletions, if
 requested for the main analysis, do not enter these extra SEs.
@@ -1188,9 +1183,9 @@ uncertain origin. The All of Us example accepts ``DUO_TRIO_DENOMINATOR=q2``.
 Convergence and choice of components
 ------------------------------------
 
-The :ref:`mixed-family default <rdr_converged_nine>` updates the
-likelihood estimates, their sampling covariances and their weights
-together. It keeps the usual sibship working model for the joint SE.
+The :ref:`mixed-family default <rdr_converged_nine>` takes one Fisher
+scoring step for each of two likelihoods and uses a sibship working
+covariance for the joint weights and SE.
 The whole-sibship likelihood uses independent family blocks with
 observed child IBD (including autozygosity on the diagonal), a common
 within-sibship covariance and individual residual variance. It uses families
@@ -1208,12 +1203,12 @@ adjusted phenotype variance from the full eligible roster.
    * - Option for ``joint12``
      - Whole-sibship and trio likelihoods
      - Final pool
-   * - No extra option
-     - Converged, with fitted Fisher kernels
-     - Up to nine estimates, including the squared sibling sum
-   * - ``--one-step``
+   * - No extra option or ``--one-step``
      - One Fisher step at the starting values
      - Up to eleven, including the squared difference and partial trio regression
+   * - ``--converged-nine``
+     - Converged, with fitted Fisher kernels
+     - Up to nine estimates, including the squared sibling sum
    * - ``--converged-kernels``
      - Converged, with fitted Fisher kernels
      - Up to eleven, isolating the effect of convergence relative to ``--one-step``
@@ -1234,7 +1229,7 @@ partial trio HE regression, then recompute the combination weights.
 The corresponding ``_no_sibling_he`` results drop only the two sibling
 HE regressions and retain the partial trio HE regression. All these fits
 retain the applicable converged components. With origin weighting the same
-comparison is available for ``joint12_origin_no_simple_he``. For the default converged nine and the explicit converged fits, the QC
+comparison is available for ``joint12_origin_no_simple_he``. For explicit converged fits, the QC
 field ``working_component_diagnostics.converged_components`` reports the estimates
 at one step and convergence, the fitted variance coefficients, the score
 norm and the number of observations in each likelihood. Its
@@ -1243,7 +1238,7 @@ and is on the direct variance scale. Old component keys
 ``sibship_fisher`` and ``rdr_fisher`` identify the two replacements throughout
 the output. ``one_step_h2_at_same_weights`` substitutes the one-step
 coefficients at the weights of the indicated row. Use ``--one-step``
-to recompute the old weights as well.
+to recompute the default weights as well.
 
 The default solver can split disconnected complete-trio families into
 blocks. To request a dense solver for a converged trio likelihood, use
@@ -1261,7 +1256,7 @@ their limit. These updates require positive observed curvature and pass the
 same likelihood line search. The final score tolerance is the same.
 
 For example, to retain both regression estimates while using the same
-converged likelihoods as the default mixed-family fit, run
+converged likelihoods as ``--converged-nine``, run
 
 .. code-block:: bash
 
@@ -1269,7 +1264,7 @@ converged likelihoods as the default mixed-family fit, run
      --phenotypes phenotype.tsv --pheno height --covariates age male \
      --converged-kernels --jackknife-groups 0 --out height_converged
 
-Both the default converged nine and ``--converged-kernels`` recalculate
+Both ``--converged-nine`` and ``--converged-kernels`` recalculate
 the expected Fisher information at each fit,
 accounting for every nuisance variance coefficient. The sibling-contrast
 likelihood already uses the fitted coefficients. All three estimates
@@ -1316,15 +1311,17 @@ squared sibling difference after convergence gained another 0.49%
 (−0.46% to 1.44%). Dropping them before convergence lost 1.02%
 (−2.26% to 0.24% change). In a separate comparison, restoring the
 squared sum to the converged eight-component estimate gained 1.30%
-(0.13% to 2.49%). These results support the simpler nine-component
-choice, with little evidence for a large precision difference from the
-earlier default.
+(0.13% to 2.49%). The converged nine gained 1.19% relative to the
+one-step eleven (−0.26% to 2.66%). The improvement was uncertain.
 
 For the height-like trait (direct heritability 0.94, sibling correlation
-0.52), the converged nine had sampling SD 0.105 and root mean squared
-working SE 0.116. Its 95% intervals covered the target in 96.7% of
-outcomes. The simulations evaluate this family composition. The same
-gains need not apply to other rosters or trait architectures.
+0.52), the sampling SDs were 0.1063, 0.1068 and 0.1051 for one-step
+eleven, converged eleven and converged nine. The corresponding root
+mean squared working SEs were 0.1115, 0.1136 and 0.1156, with 95%
+coverage of 95.5%, 95.9% and 96.7%. We prefer one-step eleven for
+mixed samples because it required less computation and gave working
+SEs closer to the observed sampling error in this example. These
+comparisons depend on the family composition and trait.
 
 Separate weights for parental origins
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

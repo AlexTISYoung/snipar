@@ -99,7 +99,7 @@ def read_trios(path,design):
 def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_params, grm=None, joint12=False,
              duo_trio_denominator="qr", origin_resolved=False, ibd_working_se=False, ibd_se_probes=128, ibd_se_seed=87131,
              converged_components=False, ibd_working_weights=False, return_fixed_anchor=False, *,
-             native_anchor=False, matrix_free_anchor=False, lanczos="auto", converged_kernels=False, one_step=False,
+             native_anchor=False, matrix_free_anchor=False, lanczos="auto", converged_kernels=False, one_step=False, converged_nine=False,
              he_reml_comparisons=False, he_reml_fixed=None, dense_budget_bytes=None, compressed_working_gram=None, dense_trio_reml=False,
              trio_score='adjusted', trio_solver='auto', binary_outcome=None, sibling_differences=False):
     if trio_score not in {'adjusted', 'omit', 'raw'}:
@@ -130,16 +130,18 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
         raise ValueError("Fitted IBD weights require the observed --grm")
     if one_step and (converged_components or converged_kernels or ibd_working_weights):
         raise ValueError("The one-step estimator cannot be combined with iterated REML options")
-    # Only the pooled, mixed-family IBD design was used to select the nine
-    # scores. Preserve dedicated designs, fixed marker operators and explicit
-    # sensitivity fits. A native operator must reproduce the primary fit.
-    auto_pool = ((joint12 or grm is not None) and not (one_step or converged_components
-                 or converged_kernels or ibd_working_weights or origin_resolved)
-                 and trio_score != "raw" and (not return_fixed_anchor or native_anchor))
+    # A standard fit takes one whole-sibship and one trio scoring step.
+    # Iteration of the sibling-contrast likelihood is independent of this switch.
+    if converged_nine and (one_step or converged_components or converged_kernels or
+                           ibd_working_weights or origin_resolved or trio_score == "raw"
+                           or (return_fixed_anchor and not native_anchor)):
+        raise ValueError("Converged nine requires the pooled, adjusted IBD analysis")
+    if converged_nine and not (joint12 or grm is not None):
+        raise ValueError("Converged nine is available in joint12")
     use_nine = False
     fitted_influences = converged_kernels or ibd_working_weights
     converged_components = converged_components or fitted_influences
-    if dense_trio_reml and not (converged_components or auto_pool):
+    if dense_trio_reml and not (converged_components or converged_nine):
         raise ValueError("The dense trio solver requires converged components or fitted IBD weights")
     if converged_components and not (joint12 or grm is not None):
         raise ValueError("Converged covariance components are available in joint12")
@@ -180,7 +182,7 @@ def estimate(database, edges, families, trios, ids, y, x, sib_params, trio_param
     if trios is not None:
         select=np.flatnonzero(np.isin(trios['ids'],ids))
         if len(select)>=4:
-            use_nine = bool(auto_pool and sib is not None and len(select) < n
+            use_nine = bool(converged_nine and sib is not None and len(select) < n
                             and not edges.get("singleton_parent_design", False))
             solver = "dense" if dense_trio_reml else trio_solver
             try:
@@ -721,9 +723,12 @@ def main(argv=None, joint12=False):
                             'Working weights and working SEs still use their pilot Fisher kernels.')
         kernel_method = p.add_mutually_exclusive_group()
         kernel_method.add_argument('--one-step', action='store_true',
-                       help='Reproduce the previous pooled estimator with one Fisher step for '
-                            'whole-sibship and trio REML. The mixed-family default converges both '
-                            'and pools up to nine components, retaining the squared sibling sum.')
+                       help='Use the default mixed-family pool of up to eleven estimates. Take one '
+                            'whole-sibship and one trio Fisher step and converge sibling-contrast REML.')
+        kernel_method.add_argument('--converged-nine', action='store_true',
+                       help='Mixed-family sensitivity analysis. Fit all three likelihoods to convergence, '
+                            'recalculate weights and omit the squared-difference and partial trio '
+                            'regressions from the pool. Check joint12_estimator for fallback.')
         kernel_method.add_argument('--converged-kernels', action='store_true',
                        help='Converge both likelihoods with fitted Fisher kernels but retain all '
                             'eleven scores when available, including the trio and sibling difference regressions.')
@@ -849,6 +854,11 @@ def main(argv=None, joint12=False):
         checkpoints = FitCheckpoints(args, joint12)
     optional_fit = {}
     if joint12:
+        if args.converged_nine:
+            if args.converged_components or args.origin_resolved or args.trio_score == "raw":
+                p.error("--converged-nine requires pooled IBD without --converged-components, "
+                        "--origin-resolved or --trio-score raw")
+            optional_fit["converged_nine"] = True
         if args.one_step:
             if args.converged_components or args.dense_trio_reml:
                 p.error("--one-step cannot be used with iterated REML options")
@@ -973,6 +983,9 @@ def main(argv=None, joint12=False):
     if qc.get("joint12_estimator") == "one_step":
         # In particular, a numerically reduced full fit must not silently
         # switch back to the nine-score estimator on a deletion.
+        if optional_fit.pop("converged_nine", False) and not fallback:
+            print("Warning: --converged-nine requires informative sibships and complete trios. "
+                  "Using the design-specific one-step pool.", file=sys.stderr)
         optional_fit["one_step"] = True
     if binary_counts:
         qc["binary_outcome"] = binary_counts
